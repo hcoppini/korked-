@@ -1,0 +1,5 @@
+# Progress Log
+
+- Last visited: 2026-11-30T18:46:00Z
+- Status: Starting targeted E2E check (`T1-BLD-02,T1-BLD-03,T1-BLD-04,T1-BLD-05,T1-ENT-01,T1-MAP-06`) and static case/feature inventory verification.
+- Running command: `node e2e/run.mjs --tier=1 --case=T1-BLD-02,T1-BLD-03,T1-BLD-04,T1-BLD-05,T1-ENT-01,T1-MAP-06 --json`

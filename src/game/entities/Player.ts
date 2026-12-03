@@ -1,0 +1,1656 @@
+import * as THREE from 'three';
+import { GameConfig } from '../config/GameConfig.js';
+import { InputManager } from '../../engine/input/InputManager.js';
+import { audioSynth } from '../../engine/audio/AudioSynth.js';
+import { toColliderSet } from '../types/WorldTypes.js';
+import type { ArenaBox, ColliderSet } from '../types/WorldTypes.js';
+import type {
+  CombatState,
+  DamageResult,
+  GameMode,
+  IWeaponViewmodel,
+  MovementEvents,
+  ProjectileTarget,
+  WardrobeFinish,
+  WeaponActionCallbacks,
+  WeaponUpgradeStats,
+  WeaponViewmodelState,
+} from '../types/CombatTypes.js';
+
+export interface PlayerOptions {
+  callbacks?: WeaponActionCallbacks;
+  events?: MovementEvents;
+  viewmodel?: IWeaponViewmodel;
+}
+
+export class Player {
+  public position: THREE.Vector3 = new THREE.Vector3(0, GameConfig.player.cameraHeight, 0);
+  public yaw: number = 0;
+  public pitch: number = 0;
+  public velocity: THREE.Vector3 = new THREE.Vector3();
+  public isGrounded: boolean = true;
+
+  // Combat State
+  public gameMode: GameMode = 'survival';
+  public hasCork: boolean = true;
+  public isRushActive: boolean = false;
+  public rushTimer: number = 0;
+  public feathers: number = GameConfig.player.maxFeathers;
+  public invulnTimer: number = 0;
+  public fizzPressure: number = 100;
+  public railgunCharge: number = 0;
+  public isChargingRailgun: boolean = false;
+  public wingGlideRemaining: number = GameConfig.player.wingGlideDuration;
+  public isGliding: boolean = false;
+  public focusSlowMoRemaining: number = GameConfig.player.focusSlowMoDuration;
+  public isInfraredActive: boolean = false;
+  public worldTimeScale: number = 1.0;
+  public weaponUpgrades: WeaponUpgradeStats = { ...GameConfig.weaponUpgrades };
+  public elevatedCampTimer: number = 0;
+  public wardrobeFinish: WardrobeFinish = 'rosso';
+
+  // Viewmodel (Popgun & Toothpick fallback + optional external IWeaponViewmodel)
+  public weaponPivot: THREE.Group;
+  private popgunMesh: THREE.Group;
+  private toothpickMesh: THREE.Group;
+  private viewmodel: IWeaponViewmodel | null = null;
+  private stabProgress: number = 0;
+  private isStabbing: boolean = false;
+  private toothpickCooldownTimer: number = 0;
+  private snapPopCooldownTimer: number = 0;
+  private userBaseFov: number = GameConfig.player.baseFov;
+  private wasGliding: boolean = false;
+  private consecutiveAwningBounces: number = 0;
+
+  // Movement & Camera Feel State
+  private headBobTimer: number = 0;
+  private bobWeight: number = 0;
+  private coyoteTimer: number = GameConfig.player.coyoteTime;
+  private jumpBufferTimer: number = 0;
+  private airFlapsRemaining: number = GameConfig.player.maxAirFlaps;
+  private prevSpaceDown: boolean = false;
+
+  private recoilPitch: number = 0;
+  private killKickPitch: number = 0;
+  private killKickRoll: number = 0;
+  private stabKickPitch: number = 0;
+  private landDipOffset: number = 0;
+  private strafeTiltAngle: number = 0;
+
+  // Momentum Crouch-Slide State
+  public isSliding: boolean = false;
+  private slideTimer: number = 0;
+  private slideCooldownTimer: number = 0;
+  private slideDirX: number = 0;
+  private slideDirZ: number = -1;
+  private slideEyeOffset: number = 0;
+  private slideTiltAngle: number = 0;
+  private prevSlideDown: boolean = false;
+
+  // Skill Bhop & Air-Dodge State
+  private landedTimer: number = 1.0;
+  private timedBhopTimer: number = 0;
+  private airDodgesRemaining: number = 1;
+  private airDodgeTimer: number = 0;
+  private airDodgeTilt: number = 0;
+  private shivChargeCooldownTimer: number = 0;
+  private shivChargeLungeTimer: number = 0;
+  private canalUpdraftCooldown: number = 0;
+
+  // Core Refs & Callbacks
+  private camera: THREE.PerspectiveCamera;
+  private scene: THREE.Scene;
+  private input: InputManager;
+  private callbacks: WeaponActionCallbacks | null = null;
+  private events: MovementEvents | null = null;
+  private legacyOnFireCork: ((startPos: THREE.Vector3, direction: THREE.Vector3) => void) | null = null;
+  private legacyOnToothpickStab: ((hitTarget: THREE.Object3D | null) => void) | null = null;
+
+  // Body Hitbox Mesh (isolated in scene, not camera or level colliders)
+  private bodyMesh: THREE.Mesh;
+  private bodyGeometry: THREE.CylinderGeometry;
+  private bodyMaterial: THREE.MeshBasicMaterial;
+  private disposed: boolean = false;
+
+  // Cached ColliderSet Conversion (zero per-frame Box3 allocations)
+  private lastRawCollidersRef: THREE.Object3D[] | null = null;
+  private lastRawCollidersLen: number = -1;
+  private cachedColliderSet: ColliderSet | null = null;
+
+  // Cached Floor Bounds from ColliderSet (zero hot-loop allocations)
+  private lastFloorCheckColliderSet: ColliderSet | null = null;
+  private lastFloorCheckBankLen: number = -1;
+  private lastFloorCheckMoveLen: number = -1;
+  private hasFloorBounds: boolean = false;
+  private floorMinX: number = -Infinity;
+  private floorMaxX: number = Infinity;
+  private floorMinZ: number = -Infinity;
+  private floorMaxZ: number = Infinity;
+  private floorTopY: number = 0;
+  private readonly tmpFloorBox: THREE.Box3 = new THREE.Box3();
+
+  // Pre-allocated Scratch Objects (zero hot-loop allocations)
+  private readonly tmpDir: THREE.Vector3 = new THREE.Vector3();
+  private readonly tmpOrigin: THREE.Vector3 = new THREE.Vector3();
+  private readonly viewmodelState: WeaponViewmodelState = {
+    hasCork: true,
+    isRush: false,
+    isStabbing: false,
+    stabProgress: 0,
+    moveSpeedRatio: 0,
+    isGrounded: true,
+    bobPhase: 0,
+    fizzPressure: 1,
+    railgunCharge: 0,
+    isChargingRailgun: false,
+    isGliding: false,
+    wardrobeFinish: 'rosso',
+    isInfraredActive: false,
+    focusSlowMoRatio: 1,
+  };
+
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    scene: THREE.Scene,
+    input: InputManager,
+    onFireCork: (startPos: THREE.Vector3, direction: THREE.Vector3) => void,
+    onToothpickStab: (hitTarget: THREE.Object3D | null) => void,
+    options?: PlayerOptions
+  );
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    scene: THREE.Scene,
+    input: InputManager,
+    options: PlayerOptions
+  );
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    scene: THREE.Scene,
+    input: InputManager,
+    callbacksOrOnFire:
+      | ((startPos: THREE.Vector3, direction: THREE.Vector3) => void)
+      | PlayerOptions,
+    onToothpickStab?: (hitTarget: THREE.Object3D | null) => void,
+    options?: PlayerOptions
+  ) {
+    this.camera = camera;
+    this.scene = scene;
+    this.input = input;
+
+    let resolvedOptions: PlayerOptions | undefined;
+    if (typeof callbacksOrOnFire === 'function') {
+      this.legacyOnFireCork = callbacksOrOnFire;
+      this.legacyOnToothpickStab = onToothpickStab ?? null;
+      resolvedOptions = options;
+      this.callbacks = options?.callbacks ?? null;
+    } else {
+      resolvedOptions = callbacksOrOnFire;
+      this.callbacks = callbacksOrOnFire.callbacks ?? null;
+    }
+
+    this.events = resolvedOptions?.events ?? null;
+    this.viewmodel = resolvedOptions?.viewmodel ?? null;
+
+    // Lock Euler order to 'YXZ' so pitch/yaw/roll never gimbal-warp
+    this.camera.rotation.order = 'YXZ';
+    this.camera.position.copy(this.position);
+
+    this.weaponPivot = new THREE.Group();
+    this.camera.add(this.weaponPivot);
+    if (this.camera.parent !== this.scene) {
+      this.scene.add(this.camera);
+    }
+
+    this.popgunMesh = this.createPopgunMesh();
+    this.toothpickMesh = this.createToothpickMesh();
+
+    this.weaponPivot.add(this.popgunMesh);
+    this.weaponPivot.add(this.toothpickMesh);
+
+    // Invisible raycastable player body hitbox (placed in scene, not camera)
+    this.bodyGeometry = new THREE.CylinderGeometry(
+      GameConfig.player.playerRadius,
+      GameConfig.player.playerRadius,
+      GameConfig.player.bodyHeight,
+      8
+    );
+    this.bodyMaterial = new THREE.MeshBasicMaterial({ visible: false });
+    this.bodyMesh = new THREE.Mesh(this.bodyGeometry, this.bodyMaterial);
+    this.bodyMesh.name = 'player_body_hitbox';
+    this.bodyMesh.castShadow = false;
+    this.bodyMesh.receiveShadow = false;
+    this.scene.add(this.bodyMesh);
+    this.syncBodyMesh();
+
+    this.updateWeaponVisibility();
+
+    // Bind left click to Shoot/Stab, right click to Railgun charge (or Shiv Charge in Classic/Rush)
+    this.input.onShoot(() => {
+      if (!this.disposed) {
+        this.tryShoot();
+      }
+    });
+    this.input.onAltFire(() => {
+      if (!this.disposed) {
+        this.handleAltFireStart();
+      }
+    });
+    this.input.onAltFireRelease(() => {
+      if (!this.disposed) {
+        this.handleAltFireRelease();
+      }
+    });
+  }
+
+  public setBaseFov(fov: number): void {
+    if (!Number.isFinite(fov)) return;
+    this.userBaseFov = Math.max(
+      GameConfig.player.minFov,
+      Math.min(GameConfig.player.maxFov, fov)
+    );
+  }
+
+  public getBaseFov(): number {
+    return this.userBaseFov;
+  }
+
+  public setGameMode(mode: GameMode): void {
+    this.gameMode = mode;
+  }
+
+  public setWardrobeFinish(finish: WardrobeFinish): void {
+    this.wardrobeFinish = finish;
+  }
+
+  public getWorldTimeScale(): number {
+    return this.worldTimeScale;
+  }
+
+  public onKillFocusGain(
+    amount: number = GameConfig.player.focusKillRechargeBonus
+  ): void {
+    if (this.disposed) return;
+    const bonus = Math.max(0, amount) * this.weaponUpgrades.focusRechargeMult;
+    this.focusSlowMoRemaining = Math.min(
+      GameConfig.player.focusSlowMoDuration,
+      this.focusSlowMoRemaining + bonus
+    );
+  }
+
+  public resetWeaponUpgrades(): void {
+    this.weaponUpgrades = { ...GameConfig.weaponUpgrades };
+  }
+
+  public applyWeaponUpgrade(patch: Partial<WeaponUpgradeStats>): void {
+    if (patch.snapPopFireRateMult !== undefined && Number.isFinite(patch.snapPopFireRateMult)) {
+      this.weaponUpgrades.snapPopFireRateMult = Math.max(0.1, patch.snapPopFireRateMult);
+    }
+    if (patch.snapPopSpreadCount !== undefined && Number.isFinite(patch.snapPopSpreadCount)) {
+      this.weaponUpgrades.snapPopSpreadCount = Math.max(1, Math.round(patch.snapPopSpreadCount));
+    }
+    if (patch.railgunBoreMult !== undefined && Number.isFinite(patch.railgunBoreMult)) {
+      this.weaponUpgrades.railgunBoreMult = Math.max(0.1, patch.railgunBoreMult);
+    }
+    if (patch.focusRechargeMult !== undefined && Number.isFinite(patch.focusRechargeMult)) {
+      this.weaponUpgrades.focusRechargeMult = Math.max(0.1, patch.focusRechargeMult);
+    }
+    if (patch.snapPopBonusBounces !== undefined && Number.isFinite(patch.snapPopBonusBounces)) {
+      this.weaponUpgrades.snapPopBonusBounces = Math.max(0, Math.round(patch.snapPopBonusBounces));
+    }
+    if (patch.coolerBlastMult !== undefined && Number.isFinite(patch.coolerBlastMult)) {
+      this.weaponUpgrades.coolerBlastMult = Math.max(0.5, patch.coolerBlastMult);
+    }
+  }
+
+  public getFocusSlowMoRatio(): number {
+    return Math.max(
+      0,
+      Math.min(
+        1,
+        this.focusSlowMoRemaining / Math.max(0.01, GameConfig.player.focusSlowMoDuration)
+      )
+    );
+  }
+
+  public refundFizz(amount: number): void {
+    if (this.disposed || !Number.isFinite(amount) || amount <= 0) return;
+    this.fizzPressure = Math.max(0, Math.min(100, this.fizzPressure + amount));
+    this.hasCork = this.fizzPressure > 0;
+    if (this.isRushActive && this.fizzPressure >= GameConfig.combat.snapPopCost) {
+      this.isRushActive = false;
+      this.rushTimer = 0;
+      this.isStabbing = false;
+      this.stabProgress = 0;
+      this.toothpickMesh.position.z = -0.38;
+      this.updateWeaponVisibility();
+      this.viewmodel?.triggerReloadPop();
+      this.callbacks?.onRushEnd?.();
+    } else {
+      this.updateWeaponVisibility();
+    }
+  }
+
+  private createPopgunMesh(): THREE.Group {
+    const group = new THREE.Group();
+    const barrelGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.45, 8);
+    barrelGeo.rotateX(Math.PI / 2);
+    const barrelMat = new THREE.MeshLambertMaterial({ color: 0x8b5a2b });
+    const barrel = new THREE.Mesh(barrelGeo, barrelMat);
+
+    const ringGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.06, 8);
+    ringGeo.rotateX(Math.PI / 2);
+    const ringMat = new THREE.MeshLambertMaterial({ color: 0xf1c40f });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.z = -0.22;
+
+    group.add(barrel);
+    group.add(ring);
+    group.position.set(0.22, -0.2, -0.45);
+    return group;
+  }
+
+  private createToothpickMesh(): THREE.Group {
+    const group = new THREE.Group();
+    const pickGeo = new THREE.ConeGeometry(0.018, 0.5, 6);
+    pickGeo.rotateX(-Math.PI / 2);
+    const pickMat = new THREE.MeshLambertMaterial({ color: GameConfig.colors.toothpick });
+    const pick = new THREE.Mesh(pickGeo, pickMat);
+
+    group.add(pick);
+    group.position.set(0.18, -0.16, -0.38);
+    return group;
+  }
+
+  public setViewmodel(vm: IWeaponViewmodel): void {
+    this.viewmodel = vm;
+    this.updateWeaponVisibility();
+  }
+
+  private updateWeaponVisibility(): void {
+    if (this.viewmodel) {
+      this.popgunMesh.visible = false;
+      this.toothpickMesh.visible = false;
+      return;
+    }
+    this.popgunMesh.visible = !this.isRushActive && !this.isStabbing && this.hasCork;
+    this.toothpickMesh.visible = this.isRushActive || this.isStabbing;
+  }
+
+  private syncBodyMesh(): void {
+    const footY = this.position.y - GameConfig.player.cameraHeight;
+    this.bodyMesh.position.set(
+      this.position.x,
+      footY + GameConfig.player.bodyHeight * 0.5,
+      this.position.z
+    );
+    this.bodyMesh.updateMatrixWorld(true);
+  }
+
+  private resolveColliderSet(input: ColliderSet | THREE.Object3D[]): ColliderSet {
+    if (!Array.isArray(input)) {
+      return input;
+    }
+    if (
+      this.cachedColliderSet !== null &&
+      this.lastRawCollidersRef === input &&
+      this.lastRawCollidersLen === input.length
+    ) {
+      return this.cachedColliderSet;
+    }
+    this.lastRawCollidersRef = input;
+    this.lastRawCollidersLen = input.length;
+    this.cachedColliderSet = toColliderSet(input);
+    return this.cachedColliderSet;
+  }
+
+  private updateFloorBounds(colliderSet: ColliderSet): void {
+    const bankWalls = colliderSet.bankWalls;
+    const moveColliders = colliderSet.moveColliders;
+    if (
+      this.lastFloorCheckColliderSet === colliderSet &&
+      this.lastFloorCheckBankLen === bankWalls.length &&
+      this.lastFloorCheckMoveLen === moveColliders.length
+    ) {
+      return;
+    }
+
+    this.lastFloorCheckColliderSet = colliderSet;
+    this.lastFloorCheckBankLen = bankWalls.length;
+    this.lastFloorCheckMoveLen = moveColliders.length;
+    this.hasFloorBounds = false;
+
+    const findFloorIn = (list: THREE.Object3D[]): boolean => {
+      for (let i = 0; i < list.length; i++) {
+        const obj = list[i];
+        if (!obj.userData?.isFloor) continue;
+        obj.updateWorldMatrix(true, true);
+        this.tmpFloorBox.setFromObject(obj);
+        if (!this.tmpFloorBox.isEmpty()) {
+          this.floorMinX = this.tmpFloorBox.min.x;
+          this.floorMaxX = this.tmpFloorBox.max.x;
+          this.floorMinZ = this.tmpFloorBox.min.z;
+          this.floorMaxZ = this.tmpFloorBox.max.z;
+          this.floorTopY = this.tmpFloorBox.max.y;
+          this.hasFloorBounds = true;
+        }
+        return true;
+      }
+      return false;
+    };
+
+    if (!findFloorIn(bankWalls)) {
+      findFloorIn(moveColliders);
+    }
+  }
+
+  private handleAltFireStart(): void {
+    if (this.disposed) return;
+    if (this.gameMode === 'classic' || this.isRushActive) {
+      this.tryShivCharge();
+      return;
+    }
+    if (this.fizzPressure > 0) {
+      this.isChargingRailgun = true;
+      this.isInfraredActive = true;
+      this.railgunCharge = Math.max(this.railgunCharge, 0.05);
+    }
+  }
+
+  private handleAltFireRelease(): void {
+    if (this.disposed || (!this.isChargingRailgun && !this.isInfraredActive)) return;
+    // ULTRAKILL-style cancel: releasing RMB without clicking LMB cancels aim/charge at zero pressure cost
+    this.isChargingRailgun = false;
+    this.isInfraredActive = false;
+    this.railgunCharge = 0;
+  }
+
+  private enterOverdrive(): void {
+    const wasRushing = this.isRushActive;
+    this.hasCork = false;
+    this.isRushActive = true;
+    this.rushTimer = GameConfig.combat.rushDuration;
+    this.isChargingRailgun = false;
+    this.isInfraredActive = false;
+    this.railgunCharge = 0;
+    this.updateWeaponVisibility();
+    if (!wasRushing) {
+      this.callbacks?.onRushStart?.();
+    }
+  }
+
+  private fireRailgun(): void {
+    this.fizzPressure = 0;
+    this.hasCork = false;
+    this.isChargingRailgun = false;
+    this.isInfraredActive = false;
+    this.railgunCharge = 0;
+    this.recoilPitch = Math.min(0.14, this.recoilPitch + 0.085);
+    this.viewmodel?.triggerFireKick();
+
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(this.tmpDir);
+    this.tmpOrigin.copy(this.camera.position).addScaledVector(this.tmpDir, 0.4);
+
+    if (this.callbacks) {
+      this.callbacks.onFireCork(this.tmpOrigin.clone(), this.tmpDir.clone(), 'railgun');
+    } else if (this.legacyOnFireCork) {
+      this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpDir.clone());
+    }
+
+    // Zero IN_FLIGHT dead-clicks: immediately enter Toothpick Overdrive while cork ricochets 5x
+    this.enterOverdrive();
+  }
+
+  public tryShoot(): boolean {
+    if (this.disposed) return false;
+
+    if (this.isRushActive && !this.isStabbing && this.toothpickCooldownTimer <= 0) {
+      this.isStabbing = true;
+      this.stabProgress = 0;
+      this.toothpickCooldownTimer = GameConfig.combat.toothpickCooldown;
+      this.stabKickPitch = -0.035;
+
+      // Forward horizontal lunge micro-impulse along look heading
+      const fwdX = -Math.sin(this.yaw);
+      const fwdZ = -Math.cos(this.yaw);
+      this.velocity.x += fwdX * GameConfig.player.lungeImpulse;
+      this.velocity.z += fwdZ * GameConfig.player.lungeImpulse;
+
+      this.viewmodel?.triggerStab();
+
+      this.camera.updateMatrixWorld();
+      this.camera.getWorldDirection(this.tmpDir);
+      this.tmpOrigin.copy(this.camera.position);
+
+      if (this.callbacks) {
+        this.callbacks.onToothpickStab(this.tmpOrigin.clone(), this.tmpDir.clone());
+      } else {
+        audioSynth.playToothpickStab();
+        if (this.legacyOnToothpickStab) {
+          this.legacyOnToothpickStab(null);
+        }
+      }
+      return true;
+    }
+
+    if (this.gameMode === 'classic') {
+      if (this.hasCork) {
+        this.hasCork = false;
+        this.fizzPressure = 0;
+        this.updateWeaponVisibility();
+        this.triggerFireRecoil();
+        this.viewmodel?.triggerFireKick();
+
+        this.camera.updateMatrixWorld();
+        this.camera.getWorldDirection(this.tmpDir);
+        this.tmpOrigin.copy(this.camera.position).addScaledVector(this.tmpDir, 0.4);
+
+        if (this.callbacks) {
+          this.callbacks.onFireCork(this.tmpOrigin.clone(), this.tmpDir.clone(), 'classic');
+        } else if (this.legacyOnFireCork) {
+          this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpDir.clone());
+        }
+        return true;
+      }
+      return false;
+    }
+
+    // Survival Mode: Dual-Function Champagne Popgun (hold RMB to aim/charge, click LMB to fire Railgun)
+    if (this.isChargingRailgun || this.input.isRightMouseDown()) {
+      if (this.isChargingRailgun && this.railgunCharge >= GameConfig.combat.railgunMinCharge) {
+        this.fireRailgun();
+        return true;
+      }
+      return false;
+    }
+
+    if (this.fizzPressure > 0 && this.snapPopCooldownTimer <= 0) {
+      this.fizzPressure = Math.max(0, this.fizzPressure - GameConfig.combat.snapPopCost);
+      this.snapPopCooldownTimer =
+        GameConfig.combat.snapPopCooldown /
+        Math.max(0.1, this.weaponUpgrades.snapPopFireRateMult);
+      this.isChargingRailgun = false;
+      this.isInfraredActive = false;
+      this.railgunCharge = 0;
+      this.triggerFireRecoil();
+      this.viewmodel?.triggerFireKick();
+
+      this.camera.updateMatrixWorld();
+      this.camera.getWorldDirection(this.tmpDir);
+      this.tmpOrigin.copy(this.camera.position).addScaledVector(this.tmpDir, 0.4);
+
+      const spreadCount = Math.max(1, Math.round(this.weaponUpgrades.snapPopSpreadCount));
+      if (this.callbacks) {
+        if (spreadCount === 1) {
+          this.callbacks.onFireCork(this.tmpOrigin.clone(), this.tmpDir.clone(), 'snap');
+        } else {
+          const stepRad = 0.032;
+          const halfSpan = ((spreadCount - 1) * stepRad) * 0.5;
+          for (let i = 0; i < spreadCount; i++) {
+            const angle = i * stepRad - halfSpan;
+            const shotDir = this.tmpDir.clone();
+            if (angle !== 0) {
+              const cosA = Math.cos(angle);
+              const sinA = Math.sin(angle);
+              const nx = shotDir.x * cosA - shotDir.z * sinA;
+              const nz = shotDir.x * sinA + shotDir.z * cosA;
+              shotDir.x = nx;
+              shotDir.z = nz;
+              shotDir.normalize();
+            }
+            this.callbacks.onFireCork(this.tmpOrigin.clone(), shotDir, 'snap');
+          }
+        }
+      } else if (this.legacyOnFireCork) {
+        this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpDir.clone());
+      }
+
+      if (this.fizzPressure <= 0) {
+        this.enterOverdrive();
+      } else {
+        this.hasCork = true;
+        this.updateWeaponVisibility();
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  public tryShivCharge(): boolean {
+    if (this.disposed || this.isStabbing || this.shivChargeCooldownTimer > 0) {
+      return false;
+    }
+
+    this.isStabbing = true;
+    this.stabProgress = 0;
+    this.shivChargeCooldownTimer = GameConfig.player.shivChargeCooldown;
+    this.shivChargeLungeTimer = 0.22;
+    this.toothpickCooldownTimer = Math.max(this.toothpickCooldownTimer, 0.35);
+    this.stabKickPitch = -0.048;
+    this.updateWeaponVisibility();
+
+    // Directional horizontal burst along aim heading (capped at max momentum speed)
+    const fwdX = -Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    const impulse = GameConfig.player.shivChargeImpulse;
+    this.velocity.x += fwdX * impulse;
+    this.velocity.z += fwdZ * impulse;
+
+    const horizCap =
+      GameConfig.player.baseSpeed * GameConfig.player.maxMomentumSpeedMul;
+    const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    if (horizSpeed > horizCap) {
+      const scale = horizCap / horizSpeed;
+      this.velocity.x *= scale;
+      this.velocity.z *= scale;
+    }
+
+    if (!this.isGrounded) {
+      this.velocity.y = Math.max(this.velocity.y, 2.6);
+    }
+
+    this.viewmodel?.triggerStab();
+
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(this.tmpDir);
+    this.tmpOrigin.copy(this.camera.position);
+
+    if (this.callbacks) {
+      this.callbacks.onToothpickStab(this.tmpOrigin.clone(), this.tmpDir.clone());
+    } else {
+      audioSynth.playToothpickStab();
+      if (this.legacyOnToothpickStab) {
+        this.legacyOnToothpickStab(null);
+      }
+    }
+    return true;
+  }
+
+  public triggerFireRecoil(): void {
+    this.recoilPitch = Math.min(0.12, this.recoilPitch + 0.045);
+  }
+
+  public triggerKillKick(isBankShot: boolean = false): void {
+    this.killKickPitch = isBankShot ? 0.055 : 0.032;
+    this.killKickRoll = isBankShot ? 0.045 : 0.022;
+  }
+
+  public onCorkMissed(): void {
+    this.enterOverdrive();
+  }
+
+  public reloadInstant(): void {
+    const wasRushing = this.isRushActive;
+    this.fizzPressure = 100;
+    this.hasCork = true;
+    this.isRushActive = false;
+    this.rushTimer = 0;
+    this.isChargingRailgun = false;
+    this.isInfraredActive = false;
+    this.railgunCharge = 0;
+    this.isStabbing = false;
+    this.stabProgress = 0;
+    this.toothpickMesh.position.z = -0.38;
+    this.updateWeaponVisibility();
+    this.viewmodel?.triggerReloadPop();
+    if (wasRushing) {
+      this.callbacks?.onRushEnd?.();
+    }
+  }
+
+  public takeDamage(): boolean;
+  public takeDamage(damage: number, isRicochet: boolean): DamageResult;
+  public takeDamage(damage?: number, isRicochet?: boolean): boolean | DamageResult {
+    const isLegacyCall = damage === undefined;
+    if (this.invulnTimer > 0 || this.feathers <= 0) {
+      return isLegacyCall ? false : { killed: false, armorBroken: false };
+    }
+
+    let killed = false;
+    let armorBroken = false;
+
+    // v2 Fair Chaos: cap any enemy hit (even ricochet) at 1 Feather max (or classic 1-hit only in classic mode)
+    if (isRicochet && this.gameMode === 'classic') {
+      armorBroken = this.feathers > 0;
+      this.feathers = 0;
+      killed = true;
+    } else {
+      const effectiveDamage = damage ?? GameConfig.combat.directDamage;
+      if (effectiveDamage > 0) {
+        this.feathers = Math.max(0, this.feathers - 1);
+        armorBroken = true;
+        killed = this.feathers <= 0;
+      }
+    }
+
+    this.invulnTimer = GameConfig.player.invulnDuration;
+
+    if (isLegacyCall || !this.callbacks) {
+      audioSynth.playFeatherBreak();
+    }
+
+    if (isLegacyCall) {
+      return killed;
+    }
+    return { killed, armorBroken };
+  }
+
+  public getCombatState(): CombatState {
+    if (this.hasCork) return 'LOADED';
+    if (this.isRushActive) return 'RUSH';
+    return 'IN_FLIGHT';
+  }
+
+  public getPosition(out?: THREE.Vector3): THREE.Vector3 {
+    return (out ?? new THREE.Vector3()).copy(this.position);
+  }
+
+  public getHeadPosition(out?: THREE.Vector3): THREE.Vector3 {
+    return (out ?? new THREE.Vector3()).copy(this.camera.position);
+  }
+
+  public getBodyTarget(onHit: ProjectileTarget['onHit']): ProjectileTarget {
+    return {
+      id: 'player',
+      mesh: this.bodyMesh,
+      getTargetCenter: (out: THREE.Vector3) => out.copy(this.bodyMesh.position),
+      isAlive: () => this.feathers > 0,
+      onHit,
+    };
+  }
+
+  public resetForRespawn(spawnPos: THREE.Vector3): void {
+    this.position.set(
+      spawnPos.x,
+      spawnPos.y + GameConfig.player.cameraHeight,
+      spawnPos.z
+    );
+    this.velocity.set(0, 0, 0);
+    this.isGrounded = true;
+    this.coyoteTimer = GameConfig.player.coyoteTime;
+    this.jumpBufferTimer = 0;
+    this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
+    this.prevSpaceDown = false;
+    this.feathers = GameConfig.player.maxFeathers;
+    this.invulnTimer = 0;
+    this.toothpickCooldownTimer = 0;
+    this.recoilPitch = 0;
+    this.killKickPitch = 0;
+    this.killKickRoll = 0;
+    this.stabKickPitch = 0;
+    this.landDipOffset = 0;
+    this.strafeTiltAngle = 0;
+    this.isSliding = false;
+    this.slideTimer = 0;
+    this.slideCooldownTimer = 0;
+    this.slideEyeOffset = 0;
+    this.slideTiltAngle = 0;
+    this.prevSlideDown = false;
+    this.landedTimer = 1.0;
+    this.timedBhopTimer = 0;
+    this.airDodgesRemaining = 1;
+    this.airDodgeTimer = 0;
+    this.airDodgeTilt = 0;
+    this.shivChargeCooldownTimer = 0;
+    this.shivChargeLungeTimer = 0;
+    this.canalUpdraftCooldown = 0;
+    this.isStabbing = false;
+    this.stabProgress = 0;
+    this.snapPopCooldownTimer = 0;
+    this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
+    this.isGliding = false;
+    this.wasGliding = false;
+    this.focusSlowMoRemaining = GameConfig.player.focusSlowMoDuration;
+    this.isInfraredActive = false;
+    this.worldTimeScale = 1.0;
+    this.resetWeaponUpgrades();
+    this.consecutiveAwningBounces = 0;
+    this.elevatedCampTimer = 0;
+    this.bobWeight = 0;
+    this.reloadInstant();
+    this.syncBodyMesh();
+    this.camera.position.copy(this.position);
+    this.camera.rotation.z = 0;
+    if (Math.abs(this.camera.fov - this.userBaseFov) > 1e-4) {
+      this.camera.fov = this.userBaseFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  public update(dt: number, levelColliders: ColliderSet | THREE.Object3D[]): void {
+    if (this.disposed) return;
+
+    const clampedDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
+
+    // 1. Mouse Look (zoom-matched sensitivity when FOV narrows during Railgun aim)
+    const { dx, dy } = this.input.consumeDeltas();
+    let zoomSensScale = 1.0;
+    if (this.camera.fov < this.userBaseFov && this.userBaseFov > 1) {
+      zoomSensScale =
+        Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) /
+        Math.tan(THREE.MathUtils.degToRad(this.userBaseFov * 0.5));
+    }
+    const effectiveSensitivity = GameConfig.player.mouseSensitivity * zoomSensScale;
+    this.yaw -= dx * effectiveSensitivity;
+    this.pitch -= dy * effectiveSensitivity;
+    const maxPitch = Math.PI / 2.2;
+    this.pitch = Math.max(-maxPitch, Math.min(maxPitch, this.pitch));
+
+    // 2. Combat & Cooldown Timers
+    if (this.isRushActive) {
+      this.rushTimer -= clampedDt;
+      if (this.rushTimer <= 0) {
+        this.reloadInstant();
+      }
+    }
+
+    if (this.invulnTimer > 0) {
+      this.invulnTimer = Math.max(0, this.invulnTimer - clampedDt);
+    }
+
+    if (this.toothpickCooldownTimer > 0) {
+      this.toothpickCooldownTimer = Math.max(0, this.toothpickCooldownTimer - clampedDt);
+    }
+
+    if (this.snapPopCooldownTimer > 0) {
+      this.snapPopCooldownTimer = Math.max(0, this.snapPopCooldownTimer - clampedDt);
+    }
+
+    // Railgun charge progression + Prada Infrared + Focus Slow-Mo drain + instant melee shortcut (F / E)
+    if (this.gameMode === 'survival' && !this.isRushActive && this.fizzPressure > 0) {
+      if (this.input.isRightMouseDown()) {
+        this.isChargingRailgun = true;
+        this.isInfraredActive = true;
+        this.railgunCharge = Math.min(
+          1.0,
+          this.railgunCharge + clampedDt / GameConfig.combat.railgunChargeTime
+        );
+        if (this.focusSlowMoRemaining > 0) {
+          this.focusSlowMoRemaining = Math.max(0, this.focusSlowMoRemaining - clampedDt);
+        }
+      } else if (this.isChargingRailgun || this.isInfraredActive) {
+        this.handleAltFireRelease();
+      }
+    } else {
+      this.isChargingRailgun = false;
+      this.isInfraredActive = false;
+      this.railgunCharge = 0;
+    }
+
+    if (this.input.consumeKeyPress('KeyF') || this.input.consumeKeyPress('KeyE')) {
+      this.tryShivCharge();
+    }
+
+    if (this.slideCooldownTimer > 0) {
+      this.slideCooldownTimer = Math.max(0, this.slideCooldownTimer - clampedDt);
+    }
+
+    if (this.shivChargeCooldownTimer > 0) {
+      this.shivChargeCooldownTimer = Math.max(0, this.shivChargeCooldownTimer - clampedDt);
+    }
+
+    if (this.shivChargeLungeTimer > 0) {
+      this.shivChargeLungeTimer = Math.max(0, this.shivChargeLungeTimer - clampedDt);
+    }
+
+    if (this.airDodgeTimer > 0) {
+      this.airDodgeTimer = Math.max(0, this.airDodgeTimer - clampedDt);
+    }
+
+    if (this.canalUpdraftCooldown > 0) {
+      this.canalUpdraftCooldown = Math.max(0, this.canalUpdraftCooldown - clampedDt);
+    }
+
+    // 3. Expressive Ground & Air Kinematics (Zero Vector3 allocations)
+    let forwardInput = 0;
+    if (this.input.isKeyDown('KeyW')) forwardInput += 1;
+    if (this.input.isKeyDown('KeyS')) forwardInput -= 1;
+
+    let strafeInput = 0;
+    if (this.input.isKeyDown('KeyD')) strafeInput += 1;
+    if (this.input.isKeyDown('KeyA')) strafeInput -= 1;
+
+    const hasMoveInput = forwardInput !== 0 || strafeInput !== 0;
+    let wishX = 0;
+    let wishZ = 0;
+
+    if (hasMoveInput) {
+      const inputLen = Math.hypot(forwardInput, strafeInput);
+      const normFwd = forwardInput / inputLen;
+      const normStrafe = strafeInput / inputLen;
+
+      const sinYaw = Math.sin(this.yaw);
+      const cosYaw = Math.cos(this.yaw);
+      wishX = normStrafe * cosYaw - normFwd * sinYaw;
+      wishZ = -normStrafe * sinYaw - normFwd * cosYaw;
+    }
+
+    const maxSpeed =
+      GameConfig.player.baseSpeed * (this.isRushActive ? GameConfig.player.rushSpeedMul : 1.0);
+    const accel = this.isGrounded ? GameConfig.player.groundAccel : GameConfig.player.airAccel;
+    const decel = this.isGrounded ? GameConfig.player.groundDecel : GameConfig.player.airDecel;
+
+    // Pre-read jump timing so a fresh Space press on touchdown skips ground friction (skill bhop)
+    const spaceDown = this.input.isKeyDown('Space');
+    const spaceJustPressed =
+      this.input.consumeKeyPress('Space') || (spaceDown && !this.prevSpaceDown);
+    this.prevSpaceDown = spaceDown;
+
+    if (this.isGrounded) {
+      this.landedTimer += clampedDt;
+      this.coyoteTimer = GameConfig.player.coyoteTime;
+      this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
+      this.airDodgesRemaining = 1;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - clampedDt);
+    }
+
+    if (spaceJustPressed) {
+      this.jumpBufferTimer = GameConfig.player.jumpBufferTime;
+      this.timedBhopTimer = GameConfig.player.bhopWindow;
+    } else {
+      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - clampedDt);
+      this.timedBhopTimer = Math.max(0, this.timedBhopTimer - clampedDt);
+    }
+
+    const willTimedBhop =
+      this.isGrounded &&
+      this.jumpBufferTimer > 0 &&
+      this.timedBhopTimer > 0 &&
+      this.landedTimer <= GameConfig.player.bhopWindow;
+
+    // 3b. Momentum Crouch-Slide (Shift / C / Ctrl grounded) & Mid-Air Dodge (airborne)
+    const slideDown =
+      this.input.isKeyDown('ShiftLeft') ||
+      this.input.isKeyDown('ShiftRight') ||
+      this.input.isKeyDown('KeyC') ||
+      this.input.isKeyDown('ControlLeft');
+    const slideJustPressed =
+      this.input.consumeKeyPress('ShiftLeft') ||
+      this.input.consumeKeyPress('ShiftRight') ||
+      this.input.consumeKeyPress('KeyC') ||
+      this.input.consumeKeyPress('ControlLeft') ||
+      (slideDown && !this.prevSlideDown);
+    this.prevSlideDown = slideDown;
+
+    const currentHorizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    if (
+      slideJustPressed &&
+      !this.isGrounded &&
+      this.airDodgesRemaining > 0
+    ) {
+      this.airDodgesRemaining -= 1;
+      this.airDodgeTimer = 0.22;
+      this.airDodgeTilt = strafeInput !== 0 ? -strafeInput * 0.08 : 0.05;
+
+      const dodgeDirX = hasMoveInput ? wishX : -Math.sin(this.yaw);
+      const dodgeDirZ = hasMoveInput ? wishZ : -Math.cos(this.yaw);
+      const maxMomentumSpeed =
+        GameConfig.player.baseSpeed * GameConfig.player.maxMomentumSpeedMul;
+      const dodgeSpeed = Math.min(
+        maxMomentumSpeed,
+        Math.max(currentHorizSpeed, maxSpeed * GameConfig.player.airDodgeSpeedMul)
+      );
+      this.velocity.x = dodgeDirX * dodgeSpeed;
+      this.velocity.z = dodgeDirZ * dodgeSpeed;
+      this.velocity.y = Math.max(this.velocity.y, 2.2);
+      this.events?.onAirDodge?.();
+    } else if (
+      slideJustPressed &&
+      this.isGrounded &&
+      !this.isSliding &&
+      this.slideCooldownTimer <= 0 &&
+      currentHorizSpeed > 2.5
+    ) {
+      this.isSliding = true;
+      this.slideTimer = GameConfig.player.slideDuration;
+      if (hasMoveInput) {
+        this.slideDirX = wishX;
+        this.slideDirZ = wishZ;
+      } else {
+        this.slideDirX = this.velocity.x / currentHorizSpeed;
+        this.slideDirZ = this.velocity.z / currentHorizSpeed;
+      }
+      const boostSpeed = Math.max(
+        currentHorizSpeed * 1.15,
+        maxSpeed * GameConfig.player.slideSpeedMul
+      );
+      this.velocity.x = this.slideDirX * boostSpeed;
+      this.velocity.z = this.slideDirZ * boostSpeed;
+      this.events?.onSlide?.();
+    }
+
+    if (this.isSliding) {
+      this.slideTimer -= clampedDt;
+      if (!this.isGrounded || this.slideTimer <= 0) {
+        this.isSliding = false;
+        this.slideCooldownTimer = GameConfig.player.slideCooldown;
+      } else {
+        // Gradual slide friction + slight lateral steerability
+        const slideFrac = Math.max(0, this.slideTimer / GameConfig.player.slideDuration);
+        const targetSlideSpeed =
+          maxSpeed * (0.72 + (GameConfig.player.slideSpeedMul - 0.72) * slideFrac);
+        const rightX = Math.cos(this.yaw);
+        const rightZ = -Math.sin(this.yaw);
+        const steer = strafeInput * 3.5 * clampedDt;
+        const nextDirX = this.slideDirX + rightX * steer;
+        const nextDirZ = this.slideDirZ + rightZ * steer;
+        const dirLen = Math.hypot(nextDirX, nextDirZ);
+        if (dirLen > 1e-4) {
+          this.slideDirX = nextDirX / dirLen;
+          this.slideDirZ = nextDirZ / dirLen;
+        }
+        this.velocity.x = this.slideDirX * targetSlideSpeed;
+        this.velocity.z = this.slideDirZ * targetSlideSpeed;
+      }
+    } else if (!this.isGrounded) {
+      // Quake/Source-style directional air acceleration preserves excess horizontal momentum
+      if (hasMoveInput) {
+        const airWishCap = maxSpeed * 1.1;
+        const currentAlongWish = this.velocity.x * wishX + this.velocity.z * wishZ;
+        const addSpeed = airWishCap - currentAlongWish;
+        if (addSpeed > 0) {
+          const accelSpeed = Math.min(addSpeed, accel * clampedDt);
+          this.velocity.x += wishX * accelSpeed;
+          this.velocity.z += wishZ * accelSpeed;
+        }
+      } else if (currentHorizSpeed > 0) {
+        const nextSpeed = Math.max(0, currentHorizSpeed - decel * clampedDt);
+        const ratio = nextSpeed / currentHorizSpeed;
+        this.velocity.x *= ratio;
+        this.velocity.z *= ratio;
+      }
+    } else if (
+      willTimedBhop ||
+      (this.landedTimer <= GameConfig.player.bhopWindow && currentHorizSpeed > maxSpeed)
+    ) {
+      // Preserve incoming landing momentum during the brief bhop timing grace window
+      if (hasMoveInput && currentHorizSpeed <= maxSpeed * 1.02) {
+        const airWishCap = maxSpeed;
+        const currentAlongWish = this.velocity.x * wishX + this.velocity.z * wishZ;
+        const addSpeed = airWishCap - currentAlongWish;
+        if (addSpeed > 0) {
+          const accelSpeed = Math.min(addSpeed, accel * clampedDt);
+          this.velocity.x += wishX * accelSpeed;
+          this.velocity.z += wishZ * accelSpeed;
+        }
+      }
+    } else if (this.shivChargeLungeTimer > 0) {
+      // Carry forward lunge impulse cleanly instead of instant ground-brake clamp
+      if (currentHorizSpeed > 0) {
+        const lungeDrag = 10.0 * clampedDt;
+        const nextSpeed = Math.max(0, currentHorizSpeed - lungeDrag);
+        const ratio = nextSpeed / currentHorizSpeed;
+        this.velocity.x *= ratio;
+        this.velocity.z *= ratio;
+      }
+    } else if (hasMoveInput) {
+      const targetVx = wishX * maxSpeed;
+      const targetVz = wishZ * maxSpeed;
+      const dvx = targetVx - this.velocity.x;
+      const dvz = targetVz - this.velocity.z;
+      const dvLen = Math.hypot(dvx, dvz);
+      const maxStepVel = accel * clampedDt;
+
+      if (dvLen <= maxStepVel || dvLen === 0) {
+        this.velocity.x = targetVx;
+        this.velocity.z = targetVz;
+      } else {
+        const ratio = maxStepVel / dvLen;
+        this.velocity.x += dvx * ratio;
+        this.velocity.z += dvz * ratio;
+      }
+    } else {
+      const horizSpeedSq = this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z;
+      if (horizSpeedSq > 0) {
+        const horizSpeed = Math.sqrt(horizSpeedSq);
+        const nextSpeed = Math.max(0, horizSpeed - decel * clampedDt);
+        const ratio = nextSpeed / horizSpeed;
+        this.velocity.x *= ratio;
+        this.velocity.z *= ratio;
+      }
+    }
+
+    // 4. Jump Buffer, Coyote Time, Skill Bhop & Mid-Air Pigeon Flap
+    if (this.jumpBufferTimer > 0 && (this.isGrounded || this.coyoteTimer > 0)) {
+      if (this.isSliding) {
+        this.isSliding = false;
+        this.slideCooldownTimer = GameConfig.player.slideCooldown;
+      }
+      if (willTimedBhop) {
+        const preJumpSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+        if (preJumpSpeed >= maxSpeed * 0.85) {
+          const maxMomentumSpeed =
+            GameConfig.player.baseSpeed * GameConfig.player.maxMomentumSpeedMul;
+          const boosted = Math.min(
+            maxMomentumSpeed,
+            preJumpSpeed * GameConfig.player.bhopBoostMul
+          );
+          const scale = boosted / preJumpSpeed;
+          this.velocity.x *= scale;
+          this.velocity.z *= scale;
+        }
+      }
+      this.velocity.y = GameConfig.player.jumpForce;
+      this.isGrounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.timedBhopTimer = 0;
+      this.events?.onJump?.();
+    } else if (
+      spaceJustPressed &&
+      !this.isGrounded &&
+      this.coyoteTimer <= 0 &&
+      this.airFlapsRemaining > 0
+    ) {
+      this.velocity.y = Math.max(this.velocity.y, GameConfig.player.flapForce);
+      this.airFlapsRemaining--;
+      this.jumpBufferTimer = 0;
+      this.events?.onFlap?.();
+    }
+
+    // Apex-Only Mid-Air Wing-Glide (Hold Space while airborne & falling: velocity.y <= 0)
+    if (
+      !this.isGrounded &&
+      this.velocity.y <= 0 &&
+      spaceDown &&
+      this.wingGlideRemaining > 0
+    ) {
+      this.isGliding = true;
+      if (!this.wasGliding) {
+        this.events?.onWingGlideStart?.();
+      }
+      this.wingGlideRemaining = Math.max(0, this.wingGlideRemaining - clampedDt);
+      this.velocity.y -= GameConfig.player.wingGlideGravity * clampedDt;
+      if (this.velocity.y < GameConfig.player.wingGlideMaxFallSpeed) {
+        this.velocity.y = GameConfig.player.wingGlideMaxFallSpeed;
+      }
+    } else {
+      this.isGliding = false;
+      if (!this.isGrounded) {
+        if (
+          this.isInfraredActive &&
+          this.focusSlowMoRemaining > 0 &&
+          this.velocity.y <= 4.0
+        ) {
+          this.velocity.y -=
+            GameConfig.player.gravity *
+            GameConfig.player.focusAirGravityScale *
+            clampedDt;
+          if (this.velocity.y < GameConfig.player.focusAirMaxFallSpeed) {
+            this.velocity.y = GameConfig.player.focusAirMaxFallSpeed;
+          }
+        } else {
+          this.velocity.y -= GameConfig.player.gravity * clampedDt;
+        }
+      }
+    }
+    this.wasGliding = this.isGliding;
+
+    // 5. Corner-Safe Cylinder-vs-AABB Sliding & Vertical Prop / Perch / Bounce-Pad Collision
+    const colliderSet = this.resolveColliderSet(levelColliders);
+    this.integrateAndCollide(clampedDt, colliderSet);
+    this.syncBodyMesh();
+
+    // 5b. Aggression-Tied Focus Slow-Mo Recharge & World Time-Scale Smoothing
+    if (!this.isInfraredActive && this.focusSlowMoRemaining < GameConfig.player.focusSlowMoDuration) {
+      const speedForFocus = Math.hypot(this.velocity.x, this.velocity.z);
+      const isHighSpeed =
+        this.isSliding ||
+        this.isGliding ||
+        this.airDodgeTimer > 0 ||
+        speedForFocus >= GameConfig.player.baseSpeed * GameConfig.player.focusHighSpeedThresholdMul;
+      const speedMult = isHighSpeed ? GameConfig.player.focusHighSpeedRechargeMul : 1.0;
+      const recharge =
+        GameConfig.player.focusPassiveRechargeRate *
+        speedMult *
+        this.weaponUpgrades.focusRechargeMult *
+        clampedDt;
+      this.focusSlowMoRemaining = Math.min(
+        GameConfig.player.focusSlowMoDuration,
+        this.focusSlowMoRemaining + recharge
+      );
+    }
+
+    const targetTimeScale =
+      this.isInfraredActive && this.focusSlowMoRemaining > 0
+        ? GameConfig.player.focusSlowMoScale
+        : 1.0;
+    const timeScaleAlpha = Math.min(1, clampedDt * GameConfig.player.focusTimeScaleLerpSpeed);
+    this.worldTimeScale = THREE.MathUtils.lerp(
+      this.worldTimeScale,
+      targetTimeScale,
+      timeScaleAlpha
+    );
+    if (Math.abs(this.worldTimeScale - targetTimeScale) < 1e-3) {
+      this.worldTimeScale = targetTimeScale;
+    }
+
+    // Anti-camp elevated perch tracker
+    const postFootY = this.position.y - GameConfig.player.cameraHeight;
+    const postSpeedForCamp = Math.hypot(this.velocity.x, this.velocity.z);
+    if (postFootY >= 2.5 && postSpeedForCamp < 2.8) {
+      this.elevatedCampTimer += clampedDt;
+    } else {
+      this.elevatedCampTimer = Math.max(0, this.elevatedCampTimer - clampedDt * 2.5);
+    }
+
+    // 6. Head-Bob, Waddle, Crouch-Slide Camera Drop & Camera Kick Decay
+    const postHorizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    const targetBobWeight =
+      this.isGrounded && !this.isSliding && postHorizSpeed > 0.25
+        ? Math.min(1, postHorizSpeed / GameConfig.player.baseSpeed)
+        : 0;
+
+    const bobLerp = Math.min(1, clampedDt * 12);
+    this.bobWeight = THREE.MathUtils.lerp(this.bobWeight, targetBobWeight, bobLerp);
+    if (this.bobWeight < 1e-4 && targetBobWeight === 0) {
+      this.bobWeight = 0;
+    }
+
+    if (this.isGrounded && !this.isSliding && postHorizSpeed > 0.25) {
+      const prevStep = Math.floor(this.headBobTimer / Math.PI);
+      const bobFreq =
+        GameConfig.player.headBobSpeed * (this.isRushActive ? 1.5 : 1.0);
+      this.headBobTimer += clampedDt * bobFreq;
+      const nextStep = Math.floor(this.headBobTimer / Math.PI);
+      if (nextStep !== prevStep) {
+        this.events?.onStep?.(this.isRushActive);
+      }
+    }
+
+    const bobOffset =
+      Math.sin(this.headBobTimer) * GameConfig.player.headBobAmount * this.bobWeight;
+    const waddleOffset =
+      Math.cos(this.headBobTimer * 0.5) * GameConfig.player.pigeonWalkWaddle * this.bobWeight;
+
+    const targetSlideEye = this.isSliding
+      ? -(GameConfig.player.cameraHeight - GameConfig.player.slideHeight)
+      : 0;
+    this.slideEyeOffset = THREE.MathUtils.lerp(
+      this.slideEyeOffset,
+      targetSlideEye,
+      Math.min(1, clampedDt * 16)
+    );
+    if (Math.abs(this.slideEyeOffset) < 1e-4 && targetSlideEye === 0) {
+      this.slideEyeOffset = 0;
+    }
+
+    const targetSlideTilt = this.isSliding ? 0.055 : 0;
+    this.slideTiltAngle = THREE.MathUtils.lerp(
+      this.slideTiltAngle,
+      targetSlideTilt,
+      Math.min(1, clampedDt * 14)
+    );
+    if (Math.abs(this.slideTiltAngle) < 1e-4 && targetSlideTilt === 0) {
+      this.slideTiltAngle = 0;
+    }
+
+    const kickDecay = Math.min(1, clampedDt * 16);
+    this.recoilPitch = this.decayToZero(this.recoilPitch, kickDecay);
+    this.killKickPitch = this.decayToZero(this.killKickPitch, kickDecay);
+    this.killKickRoll = this.decayToZero(this.killKickRoll, kickDecay);
+    this.stabKickPitch = this.decayToZero(this.stabKickPitch, kickDecay);
+    this.airDodgeTilt = this.decayToZero(this.airDodgeTilt, Math.min(1, clampedDt * 12));
+    this.landDipOffset = this.decayToZero(this.landDipOffset, Math.min(1, clampedDt * 14));
+
+    const targetStrafeTilt = -strafeInput * GameConfig.player.strafeTilt;
+    this.strafeTiltAngle = THREE.MathUtils.lerp(
+      this.strafeTiltAngle,
+      targetStrafeTilt,
+      Math.min(1, clampedDt * 12)
+    );
+    if (Math.abs(this.strafeTiltAngle) < 1e-4 && targetStrafeTilt === 0) {
+      this.strafeTiltAngle = 0;
+    }
+
+    this.camera.position.set(
+      this.position.x,
+      this.position.y + bobOffset + this.landDipOffset + this.slideEyeOffset,
+      this.position.z
+    );
+
+    const maxEffectivePitch = Math.PI / 2 - 0.01;
+    const effectivePitch = Math.max(
+      -maxEffectivePitch,
+      Math.min(
+        maxEffectivePitch,
+        this.pitch + this.recoilPitch + this.killKickPitch + this.stabKickPitch
+      )
+    );
+    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.x = effectivePitch;
+    this.camera.rotation.z =
+      waddleOffset +
+      this.strafeTiltAngle +
+      this.killKickRoll +
+      this.slideTiltAngle +
+      this.airDodgeTilt;
+
+    // 7. Dirty-Gated Rush + Slide + Air Dodge + Wing-Glide Focus FOV Kick
+    const targetFov =
+      this.userBaseFov +
+      (this.isRushActive ? GameConfig.player.rushFovBonus : 0) +
+      (this.isSliding ? GameConfig.player.slideFovBonus : 0) +
+      (this.airDodgeTimer > 0 ? GameConfig.player.airDodgeFovBonus : 0) +
+      (this.isChargingRailgun
+        ? GameConfig.player.wingGlideFovOffset * Math.max(0.35, this.railgunCharge)
+        : 0);
+    if (this.camera.fov !== targetFov) {
+      let nextFov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, clampedDt * 10));
+      if (Math.abs(targetFov - nextFov) <= 1e-3) {
+        nextFov = targetFov;
+      }
+      if (nextFov !== this.camera.fov) {
+        this.camera.fov = nextFov;
+        this.camera.updateProjectionMatrix();
+      }
+    }
+
+    // 8. Toothpick Stab Animation & Viewmodel Seam
+    if (this.isStabbing) {
+      this.stabProgress += clampedDt * 7.0;
+      if (!this.viewmodel) {
+        const lunge = Math.sin(Math.min(1, this.stabProgress) * Math.PI) * 0.35;
+        this.toothpickMesh.position.z = -0.38 - lunge;
+      }
+      if (this.stabProgress >= 1.0) {
+        this.isStabbing = false;
+        this.stabProgress = 0;
+        this.toothpickMesh.position.z = -0.38;
+        this.updateWeaponVisibility();
+      }
+    }
+
+    if (this.viewmodel) {
+      this.viewmodelState.hasCork = this.hasCork;
+      this.viewmodelState.isRush = this.isRushActive;
+      this.viewmodelState.isStabbing = this.isStabbing;
+      this.viewmodelState.stabProgress = this.stabProgress;
+      this.viewmodelState.moveSpeedRatio =
+        maxSpeed > 0 ? Math.min(1.5, postHorizSpeed / maxSpeed) : 0;
+      this.viewmodelState.isGrounded = this.isGrounded;
+      this.viewmodelState.bobPhase = this.headBobTimer;
+      this.viewmodelState.fizzPressure = this.fizzPressure / 100;
+      this.viewmodelState.railgunCharge = this.railgunCharge;
+      this.viewmodelState.isChargingRailgun = this.isChargingRailgun;
+      this.viewmodelState.isGliding = this.isGliding;
+      this.viewmodelState.wardrobeFinish = this.wardrobeFinish;
+      this.viewmodelState.isInfraredActive = this.isInfraredActive;
+      this.viewmodelState.focusSlowMoRatio = this.getFocusSlowMoRatio();
+      this.viewmodel.update(clampedDt, this.viewmodelState);
+    }
+  }
+
+  private decayToZero(value: number, alpha: number): number {
+    if (value === 0) return 0;
+    const next = THREE.MathUtils.lerp(value, 0, alpha);
+    return Math.abs(next) < 1e-4 ? 0 : next;
+  }
+
+  private integrateAndCollide(dt: number, colliderSet: ColliderSet): void {
+    const cameraHeight = GameConfig.player.cameraHeight;
+    const radius = GameConfig.player.playerRadius;
+    const bodyHeight = GameConfig.player.bodyHeight;
+    const radiusSq = radius * radius;
+    const boxes = colliderSet.arenaBoxes;
+
+    const prevFootY = this.position.y - cameraHeight;
+    const prevHeadY = prevFootY + bodyHeight;
+    const stepUpHeight = 0.2;
+
+    let curX = this.position.x;
+    let curZ = this.position.z;
+
+    const totalDx = this.velocity.x * dt;
+    const totalDz = this.velocity.z * dt;
+    const moveDist = Math.hypot(totalDx, totalDz);
+    const maxStep = radius * 0.5;
+    const subSteps = Math.max(1, Math.ceil(moveDist / maxStep));
+    const stepDx = totalDx / subSteps;
+    const stepDz = totalDz / subSteps;
+
+    // Horizontal sub-stepped cylinder-vs-AABB sliding collision
+    for (let s = 0; s < subSteps; s++) {
+      curX += stepDx;
+      curZ += stepDz;
+
+      for (let iter = 0; iter < 3; iter++) {
+        for (let i = 0; i < boxes.length; i++) {
+          const arenaBox = boxes[i];
+          const box = arenaBox.box;
+          const stepMargin = arenaBox.isLowProp ? stepUpHeight : 0;
+          if (box.max.y <= prevFootY + stepMargin || box.min.y >= prevHeadY) {
+            continue;
+          }
+
+          const cx = Math.max(box.min.x, Math.min(curX, box.max.x));
+          const cz = Math.max(box.min.z, Math.min(curZ, box.max.z));
+          const dx = curX - cx;
+          const dz = curZ - cz;
+          const distSq = dx * dx + dz * dz;
+
+          if (distSq >= radiusSq) {
+            continue;
+          }
+
+          let nx = 0;
+          let nz = 0;
+
+          if (distSq > 1e-8) {
+            const dist = Math.sqrt(distSq);
+            nx = dx / dist;
+            nz = dz / dist;
+            const penetration = radius - dist;
+            curX += nx * penetration;
+            curZ += nz * penetration;
+          } else {
+            // Inside-box nearest-face fallback
+            const dLeft = Math.abs(curX - box.min.x);
+            const dRight = Math.abs(box.max.x - curX);
+            const dFront = Math.abs(curZ - box.min.z);
+            const dBack = Math.abs(box.max.z - curZ);
+
+            if (dLeft <= dRight && dLeft <= dFront && dLeft <= dBack) {
+              nx = -1;
+              nz = 0;
+              curX = box.min.x - radius;
+            } else if (dRight <= dFront && dRight <= dBack) {
+              nx = 1;
+              nz = 0;
+              curX = box.max.x + radius;
+            } else if (dFront <= dBack) {
+              nx = 0;
+              nz = -1;
+              curZ = box.min.z - radius;
+            } else {
+              nx = 0;
+              nz = 1;
+              curZ = box.max.z + radius;
+            }
+          }
+
+          // Project horizontal velocity onto wall tangent
+          const vn = this.velocity.x * nx + this.velocity.z * nz;
+          if (vn < 0) {
+            this.velocity.x -= vn * nx;
+            this.velocity.z -= vn * nz;
+          }
+        }
+      }
+    }
+
+    // Vertical swept support & ceiling check
+    let nextFootY = prevFootY + this.velocity.y * dt;
+    let nextHeadY = nextFootY + bodyHeight;
+    const vertSkinRadius = Math.max(0.05, radius - 0.01);
+    const vertSkinRadiusSq = vertSkinRadius * vertSkinRadius;
+
+    if (this.velocity.y > 0) {
+      for (let i = 0; i < boxes.length; i++) {
+        const box = boxes[i].box;
+        const cx = Math.max(box.min.x, Math.min(curX, box.max.x));
+        const cz = Math.max(box.min.z, Math.min(curZ, box.max.z));
+        const dx = curX - cx;
+        const dz = curZ - cz;
+        if (dx * dx + dz * dz >= vertSkinRadiusSq) continue;
+
+        if (prevHeadY <= box.min.y + 0.05 && nextHeadY > box.min.y) {
+          nextHeadY = box.min.y;
+          nextFootY = nextHeadY - bodyHeight;
+          this.velocity.y = 0;
+        }
+      }
+      this.isGrounded = false;
+    } else {
+      const groundEpsilon = 1e-4;
+      this.updateFloorBounds(colliderSet);
+      let supportY = -Infinity;
+      if (!this.hasFloorBounds) {
+        supportY = 0;
+      } else {
+        const floorCx = Math.max(this.floorMinX, Math.min(curX, this.floorMaxX));
+        const floorCz = Math.max(this.floorMinZ, Math.min(curZ, this.floorMaxZ));
+        const floorDx = curX - floorCx;
+        const floorDz = curZ - floorCz;
+        if (floorDx * floorDx + floorDz * floorDz < vertSkinRadiusSq) {
+          supportY = this.floorTopY;
+        }
+      }
+
+      let landedBox: ArenaBox | null = null;
+      for (let i = 0; i < boxes.length; i++) {
+        const arenaBox = boxes[i];
+        if (
+          !arenaBox.isLowProp &&
+          !arenaBox.isWalkable &&
+          !arenaBox.isBouncePad &&
+          !arenaBox.isWire
+        ) {
+          continue;
+        }
+
+        const box = arenaBox.box;
+        const wireSlack = arenaBox.isWire ? 0.35 : 0;
+        const cx = Math.max(box.min.x - wireSlack, Math.min(curX, box.max.x + wireSlack));
+        const cz = Math.max(box.min.z - wireSlack, Math.min(curZ, box.max.z + wireSlack));
+        const dx = curX - cx;
+        const dz = curZ - cz;
+        if (dx * dx + dz * dz >= vertSkinRadiusSq) continue;
+
+        if (prevFootY >= box.max.y - stepUpHeight && nextFootY <= box.max.y + groundEpsilon) {
+          if (box.max.y > supportY) {
+            supportY = box.max.y;
+            landedBox = arenaBox;
+          }
+        }
+      }
+
+      if (nextFootY <= supportY + groundEpsilon) {
+        if (landedBox?.isBouncePad) {
+          nextFootY = supportY + 0.05;
+          this.velocity.y = landedBox.bounceVelocity ?? GameConfig.player.awningBounceVelY;
+          this.isGrounded = false;
+          this.isSliding = false;
+          this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
+          this.airDodgesRemaining = 1;
+          this.consecutiveAwningBounces += 1;
+          if (this.consecutiveAwningBounces <= 2) {
+            this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
+          }
+          this.events?.onAwningBounce?.(landedBox.id);
+        } else {
+          const wasGrounded = this.isGrounded;
+          const impactSpeed = Math.abs(this.velocity.y);
+          nextFootY = supportY;
+          this.velocity.y = 0;
+          this.isGrounded = true;
+          this.consecutiveAwningBounces = 0;
+
+          if (!wasGrounded) {
+            this.landedTimer = 0;
+            this.airDodgesRemaining = 1;
+            this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
+            if (impactSpeed > 1.5) {
+              this.landDipOffset = -Math.min(
+                GameConfig.player.landDipAmount,
+                impactSpeed * 0.012
+              );
+              this.events?.onLand?.(impactSpeed);
+            }
+          }
+        }
+      } else {
+        this.isGrounded = false;
+        if (this.hasFloorBounds && nextFootY < -10) {
+          curX = 0;
+          curZ = 0;
+          nextFootY = this.floorTopY;
+          this.velocity.set(0, 0, 0);
+          this.isGrounded = true;
+          this.consecutiveAwningBounces = 0;
+          this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
+        }
+      }
+    }
+
+    // Tiber canal / riverbank breezy updraft gust when jumping out over the East water edge
+    if (
+      this.hasFloorBounds &&
+      (curX >= GameConfig.arena.canalUpdraftTriggerX ||
+        (curX > GameConfig.arena.canalEdgeX && nextFootY < -0.15))
+    ) {
+      curX = Math.min(curX, GameConfig.arena.canalUpdraftMaxX);
+      curZ = Math.max(this.floorMinZ + radius, Math.min(this.floorMaxZ - radius, curZ));
+      this.velocity.x = Math.min(this.velocity.x, GameConfig.arena.canalUpdraftPushX);
+      this.velocity.y = Math.max(this.velocity.y, GameConfig.arena.canalUpdraftLiftY);
+      this.isGrounded = false;
+      this.isSliding = false;
+      this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
+      this.airDodgesRemaining = 1;
+      this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
+      if (this.canalUpdraftCooldown <= 0) {
+        this.canalUpdraftCooldown = 0.35;
+        this.events?.onFlap?.();
+      }
+    }
+
+    this.position.set(curX, nextFootY + cameraHeight, curZ);
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    this.scene.remove(this.bodyMesh);
+    this.bodyGeometry.dispose();
+    this.bodyMaterial.dispose();
+
+    this.disposeGroupResources(this.popgunMesh);
+    this.disposeGroupResources(this.toothpickMesh);
+    this.camera.remove(this.weaponPivot);
+
+    this.viewmodel?.dispose();
+    this.viewmodel = null;
+    this.lastRawCollidersRef = null;
+    this.cachedColliderSet = null;
+    this.lastFloorCheckColliderSet = null;
+  }
+
+  private disposeGroupResources(group: THREE.Group): void {
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) {
+        mesh.geometry.dispose();
+      }
+      if (mesh.material) {
+        if (Array.isArray(mesh.material)) {
+          mesh.material.forEach((m) => m.dispose());
+        } else {
+          mesh.material.dispose();
+        }
+      }
+    });
+  }
+}

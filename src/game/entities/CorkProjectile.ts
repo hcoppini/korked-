@@ -1,0 +1,3009 @@
+import * as THREE from 'three';
+import { GameConfig } from '../config/GameConfig.js';
+import { audioSynth } from '../../engine/audio/AudioSynth.js';
+import { toColliderSet, type ColliderSet } from '../types/WorldTypes.js';
+import type { CorkMode, DamageResult, HitMeta, ProjectileTarget } from '../types/CombatTypes.js';
+import type { IParticleSystem } from '../types/EffectsTypes.js';
+
+export type CorkAudioEvent = 'pop' | 'ricochet';
+
+export type CorkAudioCallback = (
+  event: CorkAudioEvent,
+  bounceIndex: number,
+  position: THREE.Vector3,
+  isPlayer: boolean
+) => void;
+
+export interface CorkProjectileOptions {
+  mode?: CorkMode;
+  speed?: number;
+  gravity?: number;
+  maxBounces?: number;
+  boreMult?: number;
+  onMiss?: () => void;
+  onHit?: (
+    isRicochet: boolean,
+    target: THREE.Object3D,
+    bounceCount: number,
+    hitPoint: THREE.Vector3,
+    result?: DamageResult,
+    meta?: HitMeta
+  ) => void;
+  onTavernSignHit?: (
+    hitPoint: THREE.Vector3,
+    signId?: string,
+    isStreetBumper?: boolean
+  ) => void;
+  onCollateral?: (killCount: number, hitPoint: THREE.Vector3) => void;
+  audioCallback?: CorkAudioCallback;
+  listenerPosition?: THREE.Vector3;
+  enableMagnetism?: boolean;
+  enemyOrbs?: readonly CorkProjectile[];
+  onOrbNuke?: (
+    orb: CorkProjectile,
+    hitPoint: THREE.Vector3,
+    bounceCount: number
+  ) => number | void;
+}
+
+export interface CorkPreviewStep {
+  segStart: THREE.Vector3;
+  segEnd: THREE.Vector3;
+  hasHit: boolean;
+  hitPoint: THREE.Vector3;
+  hitNormal: THREE.Vector3;
+  isFloorSkim: boolean;
+}
+
+export interface CorkPreviewResult {
+  stepCount: number;
+  lockedOnTarget: boolean;
+  hitTargetIds: ReadonlySet<string>;
+  hitOrbs: readonly CorkProjectile[];
+}
+
+interface AudioSynthWithVolume {
+  playCorkPop(pitchMul?: number, volume?: number): void;
+  playRicochet(bounceIndex?: number, volume?: number): void;
+}
+
+const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
+
+const TRAIL_MAX_POINTS = 16;
+const TRAIL_VERTS_PER_POINT = 4;
+const TRAIL_MAX_VERTS = TRAIL_MAX_POINTS * TRAIL_VERTS_PER_POINT;
+const TRAIL_INDICES_PER_SEG = 12;
+const TRAIL_MAX_INDICES = (TRAIL_MAX_POINTS - 1) * TRAIL_INDICES_PER_SEG;
+const TRAIL_POOL_CAP = 24;
+const TRAIL_MIN_SEG_DIST_SQ = 0.35 * 0.35;
+const MAX_SUB_STEPS = 4;
+const NEAR_WALL_BACKTRACK = 0.35;
+
+// Shared geometries, materials, and pools (zero per-shot leak)
+let _corkGeo: THREE.CylinderGeometry | null = null;
+let _bandGeo: THREE.CylinderGeometry | null = null;
+let _orbGeo: THREE.SphereGeometry | null = null;
+let _orbHaloGeo: THREE.TorusGeometry | null = null;
+let _sniperBoltGeo: THREE.CylinderGeometry | null = null;
+let _corkMat: THREE.MeshLambertMaterial | null = null;
+let _railCorkMat: THREE.MeshBasicMaterial | null = null;
+let _bandMat: THREE.MeshBasicMaterial | null = null;
+let _enemyOrbMat: THREE.MeshBasicMaterial | null = null;
+let _enemyHaloMat: THREE.MeshBasicMaterial | null = null;
+let _thermalOrbMat: THREE.MeshBasicMaterial | null = null;
+let _thermalHaloMat: THREE.MeshBasicMaterial | null = null;
+let _lockedOrbMat: THREE.MeshBasicMaterial | null = null;
+let _lockedHaloMat: THREE.MeshBasicMaterial | null = null;
+let _sniperBoltMat: THREE.MeshBasicMaterial | null = null;
+let _parriedOrbMat: THREE.MeshBasicMaterial | null = null;
+let _trailMat: THREE.MeshBasicMaterial | null = null;
+let _sharedTrailIndexAttr: THREE.Uint16BufferAttribute | null = null;
+const _trailPool: THREE.BufferGeometry[] = [];
+
+interface LegacyColliderCacheEntry {
+  len: number;
+  first: THREE.Object3D | undefined;
+  last: THREE.Object3D | undefined;
+  set: ColliderSet;
+}
+
+const _legacyColliderCache = new WeakMap<
+  THREE.Object3D[],
+  LegacyColliderCacheEntry
+>();
+
+// Module-level scratch objects (zero hot-loop allocations)
+const _forwardZ = new THREE.Vector3(0, 0, 1);
+const _tmpDir = new THREE.Vector3();
+const _tmpNormal = new THREE.Vector3();
+const _tmpBestNormal = new THREE.Vector3();
+const _tmpBackStart = new THREE.Vector3();
+const _tmpImpactCenter = new THREE.Vector3();
+const _tmpOffset = new THREE.Vector3();
+const _tmpTargetCenter = new THREE.Vector3();
+const _tmpToTarget = new THREE.Vector3();
+const _tmpBestDir = new THREE.Vector3();
+const _tmpIdealDir = new THREE.Vector3();
+const _tmpSegDir = new THREE.Vector3();
+const _tmpHelper = new THREE.Vector3();
+const _tmpSideA = new THREE.Vector3();
+const _tmpSideB = new THREE.Vector3();
+const _tmpPrevSideA = new THREE.Vector3();
+const _tmpColor = new THREE.Color();
+const _tmpTargetBox = new THREE.Box3();
+const _tmpInvMatrix = new THREE.Matrix4();
+const _tmpLocalOrigin = new THREE.Vector3();
+const _tmpLocalDir = new THREE.Vector3();
+const _tmpLocalPoint = new THREE.Vector3();
+const _tmpCandPoint = new THREE.Vector3();
+const _tmpCandNormal = new THREE.Vector3();
+const _tmpBestHitPoint = new THREE.Vector3();
+const _rayFallbackWalls: THREE.Object3D[] = [];
+const _aliveTargetMeshes: THREE.Object3D[] = [];
+const _targetLookupMap = new Map<
+  THREE.Object3D,
+  ProjectileTarget | THREE.Object3D
+>();
+
+interface RailTargetHitRecord {
+  target: ProjectileTarget | THREE.Object3D;
+  mesh: THREE.Object3D;
+  id: string;
+  dist: number;
+  point: THREE.Vector3;
+}
+
+const _railHitPool: RailTargetHitRecord[] = [];
+const _railHitSeenIds = new Set<string>();
+const _orbHitScratch: { orb: CorkProjectile; point: THREE.Vector3 }[] = [];
+const _previewHitTargetIds = new Set<string>();
+const _previewHitOrbs: CorkProjectile[] = [];
+const _previewRaycaster = new THREE.Raycaster();
+const _simOrigin = new THREE.Vector3();
+const _simDir = new THREE.Vector3();
+const _simHitPoint = new THREE.Vector3();
+const _simNormal = new THREE.Vector3();
+const _simImpactCenter = new THREE.Vector3();
+const _simNextDir = new THREE.Vector3();
+const _tmpSkimOutDir = new THREE.Vector3();
+const _tmpBoreCenter = new THREE.Vector3();
+const _tmpOrbClosest = new THREE.Vector3();
+let _closestSegT = 0;
+let _closestSegY = 0;
+let _lastSharedHitWallObj: THREE.Object3D | null = null;
+
+interface CachedWallShape {
+  kind: 'worldBox' | 'localBox' | 'raycast';
+  box: THREE.Box3;
+  invMatrix: THREE.Matrix4;
+  worldMatrix: THREE.Matrix4;
+  uniformScale: number;
+  cachedEls: Float32Array;
+}
+
+const _wallShapeCache = new WeakMap<THREE.Object3D, CachedWallShape>();
+
+function isAxisAlignedMatrix(m: THREE.Matrix4): boolean {
+  const e = m.elements;
+  for (let col = 0; col < 3; col++) {
+    const o = col * 4;
+    let nonZero = 0;
+    if (Math.abs(e[o]) > 1e-5) nonZero++;
+    if (Math.abs(e[o + 1]) > 1e-5) nonZero++;
+    if (Math.abs(e[o + 2]) > 1e-5) nonZero++;
+    if (nonZero !== 1) return false;
+  }
+  return true;
+}
+
+function getWallShape(obj: THREE.Object3D): CachedWallShape {
+  obj.updateWorldMatrix(true, false);
+  const els = obj.matrixWorld.elements;
+  let entry = _wallShapeCache.get(obj);
+
+  if (entry) {
+    const c = entry.cachedEls;
+    let same = true;
+    for (let i = 0; i < 16; i++) {
+      if (c[i] !== els[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      return entry;
+    }
+  } else {
+    entry = {
+      kind: 'raycast',
+      box: new THREE.Box3(),
+      invMatrix: new THREE.Matrix4(),
+      worldMatrix: new THREE.Matrix4(),
+      uniformScale: 1,
+      cachedEls: new Float32Array(16),
+    };
+    _wallShapeCache.set(obj, entry);
+  }
+
+  for (let i = 0; i < 16; i++) {
+    entry.cachedEls[i] = els[i];
+  }
+
+  const mesh = obj as THREE.Mesh;
+  const geo = mesh.isMesh ? mesh.geometry : undefined;
+  if (
+    geo &&
+    (geo.type === 'BoxGeometry' || geo.type === 'PlaneGeometry')
+  ) {
+    if (!geo.boundingBox) {
+      geo.computeBoundingBox();
+    }
+    const localBox = geo.boundingBox;
+    if (localBox && !localBox.isEmpty()) {
+      if (isAxisAlignedMatrix(obj.matrixWorld)) {
+        entry.kind = 'worldBox';
+        entry.box.copy(localBox).applyMatrix4(obj.matrixWorld);
+        return entry;
+      }
+
+      const sx = Math.hypot(els[0], els[1], els[2]);
+      const sy = Math.hypot(els[4], els[5], els[6]);
+      const sz = Math.hypot(els[8], els[9], els[10]);
+      if (
+        sx > 1e-6 &&
+        Math.abs(sx - sy) < 1e-4 * sx &&
+        Math.abs(sy - sz) < 1e-4 * sx &&
+        Math.abs(obj.matrixWorld.determinant()) > 1e-12
+      ) {
+        entry.kind = 'localBox';
+        entry.box.copy(localBox);
+        entry.worldMatrix.copy(obj.matrixWorld);
+        entry.invMatrix.copy(obj.matrixWorld).invert();
+        entry.uniformScale = sx;
+        return entry;
+      }
+    }
+  }
+
+  entry.kind = 'raycast';
+  return entry;
+}
+
+function intersectRayAABB(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  minX: number,
+  minY: number,
+  minZ: number,
+  maxX: number,
+  maxY: number,
+  maxZ: number,
+  maxDist: number,
+  outNormal?: THREE.Vector3
+): number {
+  let tMin = -1e-9;
+  let tMax = maxDist;
+  let hitAxis = -1;
+  let hitSign = 0;
+
+  if (Math.abs(dx) < 1e-12) {
+    if (ox < minX || ox > maxX) return Infinity;
+  } else {
+    const inv = 1 / dx;
+    let t1 = (minX - ox) * inv;
+    let t2 = (maxX - ox) * inv;
+    let s = -1;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+      s = 1;
+    }
+    if (t1 > tMin) {
+      tMin = t1;
+      hitAxis = 0;
+      hitSign = s;
+    }
+    if (t2 < tMax) {
+      tMax = t2;
+    }
+    if (tMin > tMax) return Infinity;
+  }
+
+  if (Math.abs(dy) < 1e-12) {
+    if (oy < minY || oy > maxY) return Infinity;
+  } else {
+    const inv = 1 / dy;
+    let t1 = (minY - oy) * inv;
+    let t2 = (maxY - oy) * inv;
+    let s = -1;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+      s = 1;
+    }
+    if (t1 > tMin) {
+      tMin = t1;
+      hitAxis = 1;
+      hitSign = s;
+    }
+    if (t2 < tMax) {
+      tMax = t2;
+    }
+    if (tMin > tMax) return Infinity;
+  }
+
+  if (Math.abs(dz) < 1e-12) {
+    if (oz < minZ || oz > maxZ) return Infinity;
+  } else {
+    const inv = 1 / dz;
+    let t1 = (minZ - oz) * inv;
+    let t2 = (maxZ - oz) * inv;
+    let s = -1;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+      s = 1;
+    }
+    if (t1 > tMin) {
+      tMin = t1;
+      hitAxis = 2;
+      hitSign = s;
+    }
+    if (t2 < tMax) {
+      tMax = t2;
+    }
+    if (tMin > tMax) return Infinity;
+  }
+
+  if (hitAxis === -1) return Infinity;
+  if (outNormal) {
+    outNormal.set(
+      hitAxis === 0 ? hitSign : 0,
+      hitAxis === 1 ? hitSign : 0,
+      hitAxis === 2 ? hitSign : 0
+    );
+  }
+  return tMin < 0 ? 0 : tMin;
+}
+
+function intersectRayCornerSphere(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  radius: number,
+  maxDist: number
+): number {
+  const rx = ox - cx;
+  const ry = oy - cy;
+  const rz = oz - cz;
+  const b = rx * dx + ry * dy + rz * dz;
+  if (b >= 0) return Infinity;
+  const c = rx * rx + ry * ry + rz * rz - radius * radius;
+  if (c <= 0) return Infinity;
+  const disc = b * b - c;
+  if (disc < 0) return Infinity;
+  const t = -b - Math.sqrt(disc);
+  return t >= 0 && t <= maxDist ? t : Infinity;
+}
+
+function intersectSweptSphereBox(
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  maxDist: number,
+  radius: number,
+  box: THREE.Box3,
+  outHitPoint: THREE.Vector3,
+  outNormal: THREE.Vector3
+): number {
+  const ox = origin.x;
+  const oy = origin.y;
+  const oz = origin.z;
+  const dx = dir.x;
+  const dy = dir.y;
+  const dz = dir.z;
+
+  const minX = box.min.x;
+  const minY = box.min.y;
+  const minZ = box.min.z;
+  const maxX = box.max.x;
+  const maxY = box.max.y;
+  const maxZ = box.max.z;
+
+  const cx = ox < minX ? minX : ox > maxX ? maxX : ox;
+  const cy = oy < minY ? minY : oy > maxY ? maxY : oy;
+  const cz = oz < minZ ? minZ : oz > maxZ ? maxZ : oz;
+
+  const offX = ox - cx;
+  const offY = oy - cy;
+  const offZ = oz - cz;
+  const distSq = offX * offX + offY * offY + offZ * offZ;
+  const rSq = radius * radius + 1e-9;
+
+  // Case 1: Sphere is already touching or overlapping the box at t = 0
+  if (distSq <= rSq) {
+    if (distSq > 1e-12) {
+      const invLen = 1 / Math.sqrt(distSq);
+      const nx = offX * invLen;
+      const ny = offY * invLen;
+      const nz = offZ * invLen;
+      if (nx * dx + ny * dy + nz * dz < -1e-5) {
+        outHitPoint.set(cx, cy, cz);
+        outNormal.set(nx, ny, nz);
+        return 0;
+      }
+      return Infinity;
+    }
+
+    // Center is strictly inside or on boundary of box: choose shallowest opposing face
+    let bestDepth = Infinity;
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    let hx = ox;
+    let hy = oy;
+    let hz = oz;
+
+    if (dx > 1e-5) {
+      const d = ox - minX;
+      if (d < bestDepth) {
+        bestDepth = d;
+        nx = -1; ny = 0; nz = 0;
+        hx = minX; hy = oy; hz = oz;
+      }
+    } else if (dx < -1e-5) {
+      const d = maxX - ox;
+      if (d < bestDepth) {
+        bestDepth = d;
+        nx = 1; ny = 0; nz = 0;
+        hx = maxX; hy = oy; hz = oz;
+      }
+    }
+    if (dy > 1e-5) {
+      const d = oy - minY;
+      if (d < bestDepth) {
+        bestDepth = d;
+        nx = 0; ny = -1; nz = 0;
+        hx = ox; hy = minY; hz = oz;
+      }
+    } else if (dy < -1e-5) {
+      const d = maxY - oy;
+      if (d < bestDepth) {
+        bestDepth = d;
+        nx = 0; ny = 1; nz = 0;
+        hx = ox; hy = maxY; hz = oz;
+      }
+    }
+    if (dz > 1e-5) {
+      const d = oz - minZ;
+      if (d < bestDepth) {
+        bestDepth = d;
+        nx = 0; ny = 0; nz = -1;
+        hx = ox; hy = oy; hz = minZ;
+      }
+    } else if (dz < -1e-5) {
+      const d = maxZ - oz;
+      if (d < bestDepth) {
+        bestDepth = d;
+        nx = 0; ny = 0; nz = 1;
+        hx = ox; hy = oy; hz = maxZ;
+      }
+    }
+
+    if (bestDepth < Infinity) {
+      outHitPoint.set(hx, hy, hz);
+      outNormal.set(nx, ny, nz);
+      return 0;
+    }
+    return Infinity;
+  }
+
+  // Case 2: Sphere starts outside box; fast-reject against expanded AABB
+  const tBroad = intersectRayAABB(
+    ox, oy, oz, dx, dy, dz,
+    minX - radius, minY - radius, minZ - radius,
+    maxX + radius, maxY + radius, maxZ + radius,
+    maxDist,
+    _tmpCandNormal
+  );
+  if (tBroad === Infinity) return Infinity;
+
+  const qx = ox + dx * tBroad;
+  const qy = oy + dy * tBroad;
+  const qz = oz + dz * tBroad;
+
+  const outX = qx < minX ? -1 : qx > maxX ? 1 : 0;
+  const outY = qy < minY ? -1 : qy > maxY ? 1 : 0;
+  const outZ = qz < minZ ? -1 : qz > maxZ ? 1 : 0;
+  const outCount = (outX !== 0 ? 1 : 0) + (outY !== 0 ? 1 : 0) + (outZ !== 0 ? 1 : 0);
+
+  if (outCount <= 1) {
+    outHitPoint.set(
+      qx < minX ? minX : qx > maxX ? maxX : qx,
+      qy < minY ? minY : qy > maxY ? maxY : qy,
+      qz < minZ ? minZ : qz > maxZ ? maxZ : qz
+    );
+    outNormal.copy(_tmpCandNormal);
+    return tBroad;
+  }
+
+  // Corner/edge Voronoi region: exact Minkowski sum (3 face slabs + edges + corner sphere)
+  let bestT = Infinity;
+
+  // 1. X-slab
+  const tX = intersectRayAABB(
+    ox, oy, oz, dx, dy, dz,
+    minX - radius, minY, minZ,
+    maxX + radius, maxY, maxZ,
+    maxDist,
+    _tmpCandNormal
+  );
+  if (tX < bestT) {
+    bestT = tX;
+    outNormal.copy(_tmpCandNormal);
+    const px = ox + dx * tX;
+    outHitPoint.set(
+      px < minX ? minX : px > maxX ? maxX : px,
+      Math.max(minY, Math.min(oy + dy * tX, maxY)),
+      Math.max(minZ, Math.min(oz + dz * tX, maxZ))
+    );
+  }
+
+  // 2. Y-slab
+  const tY = intersectRayAABB(
+    ox, oy, oz, dx, dy, dz,
+    minX, minY - radius, minZ,
+    maxX, maxY + radius, maxZ,
+    maxDist,
+    _tmpCandNormal
+  );
+  if (tY < bestT) {
+    bestT = tY;
+    outNormal.copy(_tmpCandNormal);
+    const py = oy + dy * tY;
+    outHitPoint.set(
+      Math.max(minX, Math.min(ox + dx * tY, maxX)),
+      py < minY ? minY : py > maxY ? maxY : py,
+      Math.max(minZ, Math.min(oz + dz * tY, maxZ))
+    );
+  }
+
+  // 3. Z-slab
+  const tZ = intersectRayAABB(
+    ox, oy, oz, dx, dy, dz,
+    minX, minY, minZ - radius,
+    maxX, maxY, maxZ + radius,
+    maxDist,
+    _tmpCandNormal
+  );
+  if (tZ < bestT) {
+    bestT = tZ;
+    outNormal.copy(_tmpCandNormal);
+    const pz = oz + dz * tZ;
+    outHitPoint.set(
+      Math.max(minX, Math.min(ox + dx * tZ, maxX)),
+      Math.max(minY, Math.min(oy + dy * tZ, maxY)),
+      pz < minZ ? minZ : pz > maxZ ? maxZ : pz
+    );
+  }
+
+  const edgeX = outX < 0 ? minX : maxX;
+  const edgeY = outY < 0 ? minY : maxY;
+  const edgeZ = outZ < 0 ? minZ : maxZ;
+
+  // 4. Edge cylinders (only edges bordering the clamped region)
+  if (outY !== 0 && outZ !== 0) {
+    const ry = oy - edgeY;
+    const rz = oz - edgeZ;
+    const a = dy * dy + dz * dz;
+    if (a > 1e-10) {
+      const b = ry * dy + rz * dz;
+      const c = ry * ry + rz * rz - radius * radius;
+      if (b < 0 && c > 0) {
+        const disc = b * b - a * c;
+        if (disc >= 0) {
+          const t = (-b - Math.sqrt(disc)) / a;
+          if (t >= 0 && t < bestT && t <= maxDist) {
+            const hx = ox + dx * t;
+            if (hx >= minX && hx <= maxX) {
+              bestT = t;
+              outHitPoint.set(hx, edgeY, edgeZ);
+              outNormal.set(0, (ry + dy * t) / radius, (rz + dz * t) / radius);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (outX !== 0 && outZ !== 0) {
+    const rx = ox - edgeX;
+    const rz = oz - edgeZ;
+    const a = dx * dx + dz * dz;
+    if (a > 1e-10) {
+      const b = rx * dx + rz * dz;
+      const c = rx * rx + rz * rz - radius * radius;
+      if (b < 0 && c > 0) {
+        const disc = b * b - a * c;
+        if (disc >= 0) {
+          const t = (-b - Math.sqrt(disc)) / a;
+          if (t >= 0 && t < bestT && t <= maxDist) {
+            const hy = oy + dy * t;
+            if (hy >= minY && hy <= maxY) {
+              bestT = t;
+              outHitPoint.set(edgeX, hy, edgeZ);
+              outNormal.set((rx + dx * t) / radius, 0, (rz + dz * t) / radius);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (outX !== 0 && outY !== 0) {
+    const rx = ox - edgeX;
+    const ry = oy - edgeY;
+    const a = dx * dx + dy * dy;
+    if (a > 1e-10) {
+      const b = rx * dx + ry * dy;
+      const c = rx * rx + ry * ry - radius * radius;
+      if (b < 0 && c > 0) {
+        const disc = b * b - a * c;
+        if (disc >= 0) {
+          const t = (-b - Math.sqrt(disc)) / a;
+          if (t >= 0 && t < bestT && t <= maxDist) {
+            const hz = oz + dz * t;
+            if (hz >= minZ && hz <= maxZ) {
+              bestT = t;
+              outHitPoint.set(edgeX, edgeY, hz);
+              outNormal.set((rx + dx * t) / radius, (ry + dy * t) / radius, 0);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Corner spheres
+  if (outCount === 3) {
+    const tC = intersectRayCornerSphere(
+      ox, oy, oz, dx, dy, dz,
+      edgeX, edgeY, edgeZ,
+      radius,
+      Math.min(maxDist, bestT)
+    );
+    if (tC < bestT) {
+      bestT = tC;
+      outHitPoint.set(edgeX, edgeY, edgeZ);
+      outNormal.set(
+        (ox + dx * tC - edgeX) / radius,
+        (oy + dy * tC - edgeY) / radius,
+        (oz + dz * tC - edgeZ) / radius
+      );
+    }
+  } else {
+    // Two endpoint corner spheres of the active edge
+    const c1x = outX === 0 ? minX : edgeX;
+    const c1y = outY === 0 ? minY : edgeY;
+    const c1z = outZ === 0 ? minZ : edgeZ;
+    const tC1 = intersectRayCornerSphere(
+      ox, oy, oz, dx, dy, dz,
+      c1x, c1y, c1z,
+      radius,
+      Math.min(maxDist, bestT)
+    );
+    if (tC1 < bestT) {
+      bestT = tC1;
+      outHitPoint.set(c1x, c1y, c1z);
+      outNormal.set(
+        (ox + dx * tC1 - c1x) / radius,
+        (oy + dy * tC1 - c1y) / radius,
+        (oz + dz * tC1 - c1z) / radius
+      );
+    }
+
+    const c2x = outX === 0 ? maxX : edgeX;
+    const c2y = outY === 0 ? maxY : edgeY;
+    const c2z = outZ === 0 ? maxZ : edgeZ;
+    const tC2 = intersectRayCornerSphere(
+      ox, oy, oz, dx, dy, dz,
+      c2x, c2y, c2z,
+      radius,
+      Math.min(maxDist, bestT)
+    );
+    if (tC2 < bestT) {
+      bestT = tC2;
+      outHitPoint.set(c2x, c2y, c2z);
+      outNormal.set(
+        (ox + dx * tC2 - c2x) / radius,
+        (oy + dy * tC2 - c2y) / radius,
+        (oz + dz * tC2 - c2z) / radius
+      );
+    }
+  }
+
+  return bestT;
+}
+
+function ensureSharedVisualResources(): {
+  corkGeo: THREE.CylinderGeometry;
+  bandGeo: THREE.CylinderGeometry;
+  orbGeo: THREE.SphereGeometry;
+  orbHaloGeo: THREE.TorusGeometry;
+  sniperBoltGeo: THREE.CylinderGeometry;
+  corkMat: THREE.MeshLambertMaterial;
+  railCorkMat: THREE.MeshBasicMaterial;
+  bandMat: THREE.MeshBasicMaterial;
+  enemyOrbMat: THREE.MeshBasicMaterial;
+  enemyHaloMat: THREE.MeshBasicMaterial;
+  thermalOrbMat: THREE.MeshBasicMaterial;
+  thermalHaloMat: THREE.MeshBasicMaterial;
+  lockedOrbMat: THREE.MeshBasicMaterial;
+  lockedHaloMat: THREE.MeshBasicMaterial;
+  sniperBoltMat: THREE.MeshBasicMaterial;
+  parriedOrbMat: THREE.MeshBasicMaterial;
+  trailMat: THREE.MeshBasicMaterial;
+} {
+  if (!_corkGeo) {
+    _corkGeo = new THREE.CylinderGeometry(0.095, 0.08, 0.24, 8);
+    _corkGeo.rotateX(Math.PI / 2);
+  }
+  if (!_bandGeo) {
+    _bandGeo = new THREE.CylinderGeometry(0.104, 0.104, 0.048, 8);
+    _bandGeo.rotateX(Math.PI / 2);
+  }
+  if (!_orbGeo) {
+    _orbGeo = new THREE.SphereGeometry(0.18, 10, 8);
+  }
+  if (!_orbHaloGeo) {
+    _orbHaloGeo = new THREE.TorusGeometry(0.24, 0.032, 6, 14);
+  }
+  if (!_sniperBoltGeo) {
+    _sniperBoltGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.44, 8);
+    _sniperBoltGeo.rotateX(Math.PI / 2);
+  }
+  if (!_corkMat) {
+    _corkMat = new THREE.MeshLambertMaterial({
+      color: GameConfig.colors.cork,
+      emissive: 0x3b220a,
+      emissiveIntensity: 0.35,
+    });
+  }
+  if (!_railCorkMat) {
+    _railCorkMat = new THREE.MeshBasicMaterial({
+      color: 0xfff099,
+    });
+  }
+  if (!_bandMat) {
+    _bandMat = new THREE.MeshBasicMaterial({
+      color: GameConfig.colors.corkTrail,
+    });
+  }
+  if (!_enemyOrbMat) {
+    _enemyOrbMat = new THREE.MeshBasicMaterial({
+      color: GameConfig.colors.enemyOrbColor,
+    });
+  }
+  if (!_enemyHaloMat) {
+    _enemyHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.85,
+    });
+  }
+  if (!_thermalOrbMat) {
+    _thermalOrbMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b5c,
+    });
+  }
+  if (!_thermalHaloMat) {
+    _thermalHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfff066,
+      transparent: true,
+      opacity: 0.98,
+    });
+  }
+  if (!_lockedOrbMat) {
+    _lockedOrbMat = new THREE.MeshBasicMaterial({
+      color: 0xffd32a,
+    });
+  }
+  if (!_lockedHaloMat) {
+    _lockedHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b1f,
+      transparent: true,
+      opacity: 1.0,
+    });
+  }
+  if (!_sniperBoltMat) {
+    _sniperBoltMat = new THREE.MeshBasicMaterial({
+      color: GameConfig.colors.sniperBoltColor,
+    });
+  }
+  if (!_parriedOrbMat) {
+    _parriedOrbMat = new THREE.MeshBasicMaterial({
+      color: 0xffd32a,
+    });
+  }
+  if (!_trailMat) {
+    _trailMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+  }
+  return {
+    corkGeo: _corkGeo,
+    bandGeo: _bandGeo,
+    orbGeo: _orbGeo,
+    orbHaloGeo: _orbHaloGeo,
+    sniperBoltGeo: _sniperBoltGeo,
+    corkMat: _corkMat,
+    railCorkMat: _railCorkMat,
+    bandMat: _bandMat,
+    enemyOrbMat: _enemyOrbMat,
+    enemyHaloMat: _enemyHaloMat,
+    thermalOrbMat: _thermalOrbMat,
+    thermalHaloMat: _thermalHaloMat,
+    lockedOrbMat: _lockedOrbMat,
+    lockedHaloMat: _lockedHaloMat,
+    sniperBoltMat: _sniperBoltMat,
+    parriedOrbMat: _parriedOrbMat,
+    trailMat: _trailMat,
+  };
+}
+
+function getSharedTrailIndexAttribute(): THREE.Uint16BufferAttribute {
+  if (_sharedTrailIndexAttr) {
+    return _sharedTrailIndexAttr;
+  }
+  const indices = new Uint16Array(TRAIL_MAX_INDICES);
+  let ptr = 0;
+  for (let seg = 0; seg < TRAIL_MAX_POINTS - 1; seg++) {
+    const a = seg * TRAIL_VERTS_PER_POINT;
+    const b = (seg + 1) * TRAIL_VERTS_PER_POINT;
+    // Ribbon plane A
+    indices[ptr++] = a;
+    indices[ptr++] = a + 1;
+    indices[ptr++] = b;
+    indices[ptr++] = a + 1;
+    indices[ptr++] = b + 1;
+    indices[ptr++] = b;
+    // Orthogonal ribbon plane B
+    indices[ptr++] = a + 2;
+    indices[ptr++] = a + 3;
+    indices[ptr++] = b + 2;
+    indices[ptr++] = a + 3;
+    indices[ptr++] = b + 3;
+    indices[ptr++] = b + 2;
+  }
+  _sharedTrailIndexAttr = new THREE.Uint16BufferAttribute(indices, 1);
+  return _sharedTrailIndexAttr;
+}
+
+function acquireTrailGeometry(): THREE.BufferGeometry {
+  const pooled = _trailPool.pop();
+  if (pooled) {
+    pooled.setDrawRange(0, 0);
+    return pooled;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.Float32BufferAttribute(
+    new Float32Array(TRAIL_MAX_VERTS * 3),
+    3
+  );
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+
+  const colAttr = new THREE.Float32BufferAttribute(
+    new Float32Array(TRAIL_MAX_VERTS * 4),
+    4
+  );
+  colAttr.setUsage(THREE.DynamicDrawUsage);
+
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('color', colAttr);
+  geo.setIndex(getSharedTrailIndexAttribute());
+  geo.setDrawRange(0, 0);
+  return geo;
+}
+
+function releaseTrailGeometry(geo: THREE.BufferGeometry): void {
+  geo.setDrawRange(0, 0);
+  if (_trailPool.length < TRAIL_POOL_CAP) {
+    _trailPool.push(geo);
+  } else {
+    geo.dispose();
+  }
+}
+
+function resolveColliderSet(
+  input: ColliderSet | THREE.Object3D[]
+): ColliderSet {
+  if (!Array.isArray(input)) {
+    return input;
+  }
+
+  const len = input.length;
+  const first = len > 0 ? input[0] : undefined;
+  const last = len > 0 ? input[len - 1] : undefined;
+  const cached = _legacyColliderCache.get(input);
+
+  if (
+    cached &&
+    cached.len === len &&
+    cached.first === first &&
+    cached.last === last
+  ) {
+    return cached.set;
+  }
+
+  const set = toColliderSet(input);
+  _legacyColliderCache.set(input, { len, first, last, set });
+  return set;
+}
+
+function isProjectileTarget(
+  entry: ProjectileTarget | THREE.Object3D
+): entry is ProjectileTarget {
+  return (
+    typeof (entry as ProjectileTarget).isAlive === 'function' &&
+    typeof (entry as ProjectileTarget).onHit === 'function' &&
+    typeof (entry as ProjectileTarget).getTargetCenter === 'function'
+  );
+}
+
+function findMappedTarget(
+  obj: THREE.Object3D | null
+): ProjectileTarget | THREE.Object3D | null {
+  let curr: THREE.Object3D | null = obj;
+  while (curr) {
+    const mapped = _targetLookupMap.get(curr);
+    if (mapped) {
+      return mapped;
+    }
+    curr = curr.parent;
+  }
+  return null;
+}
+
+function populateAliveTargets(
+  targets: readonly (ProjectileTarget | THREE.Object3D)[]
+): void {
+  _aliveTargetMeshes.length = 0;
+  _targetLookupMap.clear();
+  for (let i = 0; i < targets.length; i++) {
+    const entry = targets[i];
+    if (!entry) continue;
+    if (isProjectileTarget(entry)) {
+      if (!entry.isAlive()) continue;
+      entry.mesh.updateMatrixWorld(true);
+      _aliveTargetMeshes.push(entry.mesh);
+      _targetLookupMap.set(entry.mesh, entry);
+    } else {
+      entry.updateMatrixWorld(true);
+      _aliveTargetMeshes.push(entry);
+      _targetLookupMap.set(entry, entry);
+    }
+  }
+}
+
+function clearAliveTargets(): void {
+  _aliveTargetMeshes.length = 0;
+  _targetLookupMap.clear();
+}
+
+function findClosestFrontWallHitShared(
+  raycaster: THREE.Raycaster,
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  far: number,
+  bankWalls: THREE.Object3D[],
+  outNormal: THREE.Vector3
+): THREE.Intersection | null {
+  if (bankWalls.length === 0) return null;
+
+  raycaster.set(origin, dir);
+  raycaster.near = 0;
+  raycaster.far = far;
+
+  const hits = raycaster.intersectObjects(bankWalls, true);
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    if (!hit.face) continue;
+    _tmpNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+    if (_tmpNormal.dot(dir) < -1e-4) {
+      outNormal.copy(_tmpNormal);
+      return hit;
+    }
+  }
+  return null;
+}
+
+function findClosestSweptWallHitShared(
+  raycaster: THREE.Raycaster,
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  maxDist: number,
+  radius: number,
+  bankWalls: THREE.Object3D[],
+  outHitPoint: THREE.Vector3,
+  outNormal: THREE.Vector3
+): number {
+  _lastSharedHitWallObj = null;
+  if (bankWalls.length === 0) return Infinity;
+
+  let bestStopDist = Infinity;
+  _rayFallbackWalls.length = 0;
+
+  for (let i = 0; i < bankWalls.length; i++) {
+    const wall = bankWalls[i];
+    if (!wall) continue;
+    if (wall.userData?.isFloor) {
+      if (dir.y < -1e-4) {
+        const tFloor = Math.max(0, (radius - origin.y) / dir.y);
+        if (tFloor <= maxDist && tFloor < bestStopDist) {
+          const hx = origin.x + dir.x * tFloor;
+          const hz = origin.z + dir.z * tFloor;
+          if (Math.abs(hx) <= 25.5 && Math.abs(hz) <= 25.5) {
+            bestStopDist = tFloor;
+            outHitPoint.set(hx, 0, hz);
+            outNormal.set(0, 1, 0);
+            _lastSharedHitWallObj = wall;
+          }
+        }
+      }
+      continue;
+    }
+    const shape = getWallShape(wall);
+
+    if (shape.kind === 'worldBox') {
+      const t = intersectSweptSphereBox(
+        origin,
+        dir,
+        maxDist,
+        radius,
+        shape.box,
+        _tmpCandPoint,
+        _tmpCandNormal
+      );
+      if (t < bestStopDist) {
+        bestStopDist = t;
+        outHitPoint.copy(_tmpCandPoint);
+        outNormal.copy(_tmpCandNormal);
+        _lastSharedHitWallObj = wall;
+      }
+    } else if (shape.kind === 'localBox') {
+      _tmpLocalOrigin.copy(origin).applyMatrix4(shape.invMatrix);
+      _tmpLocalDir.copy(dir).transformDirection(shape.invMatrix);
+      const tLocal = intersectSweptSphereBox(
+        _tmpLocalOrigin,
+        _tmpLocalDir,
+        maxDist / shape.uniformScale,
+        radius / shape.uniformScale,
+        shape.box,
+        _tmpCandPoint,
+        _tmpCandNormal
+      );
+      if (tLocal < Infinity) {
+        const tWorld = tLocal * shape.uniformScale;
+        if (tWorld < bestStopDist) {
+          bestStopDist = tWorld;
+          outHitPoint.copy(_tmpCandPoint).applyMatrix4(shape.worldMatrix);
+          outNormal.copy(_tmpCandNormal).transformDirection(shape.worldMatrix);
+          _lastSharedHitWallObj = wall;
+        }
+      }
+    } else {
+      _rayFallbackWalls.push(wall);
+    }
+  }
+
+  if (_rayFallbackWalls.length > 0) {
+    const rayHit = findClosestFrontWallHitShared(
+      raycaster,
+      origin,
+      dir,
+      maxDist + radius,
+      _rayFallbackWalls,
+      _tmpCandNormal
+    );
+    _rayFallbackWalls.length = 0;
+    if (rayHit) {
+      const cosTheta = -_tmpCandNormal.dot(dir);
+      const stopDist =
+        cosTheta > 1e-4
+          ? Math.max(0, rayHit.distance - radius / cosTheta)
+          : 0;
+      if (stopDist <= maxDist && stopDist < bestStopDist) {
+        bestStopDist = stopDist;
+        outHitPoint.copy(rayHit.point);
+        outNormal.copy(_tmpCandNormal);
+        _lastSharedHitWallObj = rayHit.object;
+      }
+    }
+  }
+
+  return bestStopDist;
+}
+
+function computeMagnetizedBounceDir(
+  raycaster: THREE.Raycaster,
+  bounceCenter: THREE.Vector3,
+  reflectedDir: THREE.Vector3,
+  wallNormal: THREE.Vector3,
+  bounceIndex: number,
+  bankWalls: THREE.Object3D[],
+  targets: readonly (ProjectileTarget | THREE.Object3D)[],
+  isTavernSign: boolean,
+  outDir: THREE.Vector3,
+  isFloorSkim: boolean = false
+): boolean {
+  outDir.copy(reflectedDir);
+  if (
+    (!isTavernSign && bounceIndex < GameConfig.combat.bounceMagnetismMinBounce) ||
+    targets.length === 0
+  ) {
+    return false;
+  }
+
+  const deg = isTavernSign
+    ? GameConfig.combat.tavernSignMagnetismDeg
+    : GameConfig.combat.bounceMagnetismDeg +
+      Math.max(0, bounceIndex - 1) * GameConfig.combat.bounceMagnetismStepDeg;
+  const maxAngleRad = THREE.MathUtils.degToRad(deg);
+  const cosMin = Math.cos(maxAngleRad);
+  const maxRange = GameConfig.combat.magnetismMaxRange;
+
+  if (isTavernSign) {
+    _tmpIdealDir.set(0, -1, 0);
+  } else {
+    _tmpIdealDir.copy(reflectedDir).normalize();
+  }
+
+  let bestScore = -Infinity;
+  let bestDot = cosMin;
+  let found = false;
+
+  for (let i = 0; i < targets.length; i++) {
+    const entry = targets[i];
+    if (!entry) continue;
+
+    let roleBonus = 0;
+    if (isProjectileTarget(entry)) {
+      if (!entry.isAlive()) continue;
+      entry.getTargetCenter(_tmpTargetCenter);
+      if (isTavernSign && entry.role === 'enforcer') roleBonus = 0.25;
+    } else {
+      _tmpTargetBox.setFromObject(entry);
+      if (_tmpTargetBox.isEmpty()) {
+        entry.getWorldPosition(_tmpTargetCenter);
+      } else {
+        _tmpTargetBox.getCenter(_tmpTargetCenter);
+      }
+    }
+
+    _tmpToTarget.subVectors(_tmpTargetCenter, bounceCenter);
+    const dist = _tmpToTarget.length();
+    if (dist < 0.1 || dist > maxRange) continue;
+
+    _tmpToTarget.divideScalar(dist);
+
+    const dot = _tmpIdealDir.dot(_tmpToTarget);
+    if (dot < cosMin) continue;
+    if (!isTavernSign && !isFloorSkim && _tmpToTarget.dot(wallNormal) <= 0.05) {
+      continue;
+    }
+
+    // Unobstructed LoS check against bankWalls
+    raycaster.set(bounceCenter, _tmpToTarget);
+    raycaster.near = 0;
+    raycaster.far = dist;
+    const losHits = raycaster.intersectObjects(bankWalls, true);
+    let blocked = false;
+    for (let h = 0; h < losHits.length; h++) {
+      const hitDist = losHits[h].distance;
+      if (hitDist > 0.02 && hitDist < dist - 0.15) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) continue;
+
+    const score = dot + roleBonus;
+    if (score > bestScore) {
+      bestScore = score;
+      bestDot = dot;
+      _tmpBestDir.copy(_tmpToTarget);
+      found = true;
+    }
+  }
+
+  if (found) {
+    const angle = Math.acos(THREE.MathUtils.clamp(bestDot, -1, 1));
+    if (!isTavernSign && angle > maxAngleRad && angle > 1e-5) {
+      const blend = maxAngleRad / angle;
+      _tmpBestDir.lerpVectors(_tmpIdealDir, _tmpBestDir, blend).normalize();
+    }
+    outDir.copy(_tmpBestDir);
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Levels vertical wall rebounds toward the ground pigeon torso plane (~0.60m)
+ * so multi-bounce shots stay in combat height instead of climbing into the sky.
+ */
+function levelVerticalWallBounceDir(
+  bounceCenter: THREE.Vector3,
+  wallNormal: THREE.Vector3,
+  dir: THREE.Vector3,
+  targets: readonly (ProjectileTarget | THREE.Object3D)[]
+): void {
+  if (Math.abs(wallNormal.y) >= 0.25) {
+    return;
+  }
+
+  dir.y *= GameConfig.combat.wallBounceVerticalDamping;
+  if (dir.lengthSq() > 1e-8) {
+    dir.normalize();
+  } else {
+    dir.set(0, 0, -1);
+  }
+
+  if (targets.length === 0) {
+    return;
+  }
+
+  const maxRange = GameConfig.combat.magnetismMaxRange;
+  let bestDot = 0.35;
+  let bestHorizDist = 0;
+  let foundGroundTarget = false;
+
+  for (let i = 0; i < targets.length; i++) {
+    const entry = targets[i];
+    if (!entry) continue;
+
+    if (isProjectileTarget(entry)) {
+      if (!entry.isAlive()) continue;
+      entry.getTargetCenter(_tmpTargetCenter);
+    } else {
+      _tmpTargetBox.setFromObject(entry);
+      if (_tmpTargetBox.isEmpty()) {
+        entry.getWorldPosition(_tmpTargetCenter);
+      } else {
+        _tmpTargetBox.getCenter(_tmpTargetCenter);
+      }
+    }
+
+    if (_tmpTargetCenter.y > 1.6) {
+      continue;
+    }
+
+    _tmpToTarget.subVectors(_tmpTargetCenter, bounceCenter);
+    const dist = _tmpToTarget.length();
+    if (dist < 0.1 || dist > maxRange) {
+      continue;
+    }
+
+    const dot =
+      (_tmpToTarget.x * dir.x +
+        _tmpToTarget.y * dir.y +
+        _tmpToTarget.z * dir.z) /
+      dist;
+    if (dot > bestDot) {
+      bestDot = dot;
+      bestHorizDist = Math.hypot(_tmpToTarget.x, _tmpToTarget.z);
+      foundGroundTarget = true;
+    }
+  }
+
+  if (foundGroundTarget && bestHorizDist > 0.25) {
+    const desiredSlope = THREE.MathUtils.clamp(
+      (GameConfig.combat.pigeonPlaneTargetY - bounceCenter.y) / bestHorizDist,
+      -0.18,
+      0.18
+    );
+    dir.y = THREE.MathUtils.lerp(dir.y, desiredSlope, 0.6);
+    if (dir.lengthSq() > 1e-8) {
+      dir.normalize();
+    }
+  }
+}
+
+/**
+ * Flattens a floor-skim/graze direction to the horizontal plane and applies
+ * horizontal target magnetism when enabled.
+ */
+function applyFloorSkimDirection(
+  raycaster: THREE.Raycaster,
+  skimOrigin: THREE.Vector3,
+  wallNormal: THREE.Vector3,
+  bounceIndex: number,
+  enableMagnetism: boolean,
+  bankWalls: THREE.Object3D[],
+  targets: readonly (ProjectileTarget | THREE.Object3D)[],
+  inOutDir: THREE.Vector3
+): void {
+  const hLen = Math.hypot(inOutDir.x, inOutDir.z);
+  if (hLen > 1e-4) {
+    inOutDir.set(inOutDir.x / hLen, 0, inOutDir.z / hLen);
+  } else {
+    inOutDir.set(0, 0, -1);
+  }
+
+  if (
+    enableMagnetism &&
+    computeMagnetizedBounceDir(
+      raycaster,
+      skimOrigin,
+      inOutDir,
+      wallNormal,
+      Math.max(1, bounceIndex),
+      bankWalls,
+      targets,
+      false,
+      _tmpSkimOutDir,
+      true
+    )
+  ) {
+    const magHLen = Math.hypot(_tmpSkimOutDir.x, _tmpSkimOutDir.z);
+    if (magHLen > 1e-4) {
+      inOutDir.set(_tmpSkimOutDir.x / magHLen, 0, _tmpSkimOutDir.z / magHLen);
+    }
+  }
+}
+
+function closestDistSqSegmentToVerticalSegment(
+  ax: number,
+  ay: number,
+  az: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  segLen: number,
+  cx: number,
+  minY: number,
+  maxY: number,
+  cz: number
+): number {
+  const horizLenSq = dx * dx + dz * dz;
+  let tXZ = 0;
+  if (horizLenSq > 1e-10) {
+    tXZ = ((cx - ax) * dx + (cz - az) * dz) / horizLenSq;
+    if (tXZ < 0) tXZ = 0;
+    else if (tXZ > segLen) tXZ = segLen;
+  }
+  const yXZ = ay + dy * tXZ;
+  const clampedYXZ = yXZ < minY ? minY : yXZ > maxY ? maxY : yXZ;
+  let bestT = tXZ;
+  let bestY = clampedYXZ;
+  let ddx = ax + dx * tXZ - cx;
+  let ddy = yXZ - clampedYXZ;
+  let ddz = az + dz * tXZ - cz;
+  let bestDistSq = ddx * ddx + ddy * ddy + ddz * ddz;
+
+  let tMin = (cx - ax) * dx + (minY - ay) * dy + (cz - az) * dz;
+  if (tMin < 0) tMin = 0;
+  else if (tMin > segLen) tMin = segLen;
+  ddx = ax + dx * tMin - cx;
+  ddy = ay + dy * tMin - minY;
+  ddz = az + dz * tMin - cz;
+  const dSqMin = ddx * ddx + ddy * ddy + ddz * ddz;
+  if (dSqMin < bestDistSq) {
+    bestDistSq = dSqMin;
+    bestT = tMin;
+    bestY = minY;
+  }
+
+  let tMax = (cx - ax) * dx + (maxY - ay) * dy + (cz - az) * dz;
+  if (tMax < 0) tMax = 0;
+  else if (tMax > segLen) tMax = segLen;
+  ddx = ax + dx * tMax - cx;
+  ddy = ay + dy * tMax - maxY;
+  ddz = az + dz * tMax - cz;
+  const dSqMax = ddx * ddx + ddy * ddy + ddz * ddz;
+  if (dSqMax < bestDistSq) {
+    bestDistSq = dSqMax;
+    bestT = tMax;
+    bestY = maxY;
+  }
+
+  _closestSegT = bestT;
+  _closestSegY = bestY;
+  return bestDistSq;
+}
+
+function getTargetVerticalBounds(
+  entry: ProjectileTarget | THREE.Object3D,
+  mesh: THREE.Object3D,
+  outCenter: THREE.Vector3
+): { minY: number; maxY: number } {
+  if (isProjectileTarget(entry)) {
+    entry.getTargetCenter(outCenter);
+  } else {
+    outCenter.setFromMatrixPosition(mesh.matrixWorld);
+  }
+  _tmpTargetBox.setFromObject(mesh);
+  if (!_tmpTargetBox.isEmpty()) {
+    return { minY: _tmpTargetBox.min.y, maxY: _tmpTargetBox.max.y };
+  }
+  return { minY: outCenter.y - 0.5, maxY: outCenter.y + 0.5 };
+}
+
+function segmentHitsAnyTarget(
+  raycaster: THREE.Raycaster,
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  segLen: number,
+  useFatBore: boolean,
+  targets: readonly (ProjectileTarget | THREE.Object3D)[],
+  enemyOrbs?: readonly CorkProjectile[],
+  outHitTargetIds?: Set<string>,
+  outHitOrbs?: CorkProjectile[]
+): boolean {
+  if (segLen <= 1e-6) return false;
+
+  let anyHit = false;
+
+  if (_aliveTargetMeshes.length > 0) {
+    raycaster.set(origin, dir);
+    raycaster.near = 0;
+    raycaster.far = segLen;
+    const hits = raycaster.intersectObjects(_aliveTargetMeshes, true);
+    for (let h = 0; h < hits.length; h++) {
+      const hit = hits[h];
+      if (hit.distance > segLen) break;
+      const matched = findMappedTarget(hit.object);
+      const id =
+        matched && isProjectileTarget(matched) ? matched.id : hit.object.uuid;
+      outHitTargetIds?.add(id);
+      anyHit = true;
+      if (!useFatBore) {
+        return true;
+      }
+    }
+  }
+
+  if (useFatBore) {
+    const boreRadius = GameConfig.combat.railgunBoreRadius;
+    const boreRadiusSq = boreRadius * boreRadius;
+    for (let i = 0; i < targets.length; i++) {
+      const entry = targets[i];
+      if (!entry) continue;
+      let mesh: THREE.Object3D;
+      let targetId: string;
+      if (isProjectileTarget(entry)) {
+        if (!entry.isAlive()) continue;
+        mesh = entry.mesh;
+        targetId = entry.id;
+      } else {
+        mesh = entry;
+        targetId = entry.uuid;
+      }
+      const bounds = getTargetVerticalBounds(entry, mesh, _tmpBoreCenter);
+      const distSq = closestDistSqSegmentToVerticalSegment(
+        origin.x,
+        origin.y,
+        origin.z,
+        dir.x,
+        dir.y,
+        dir.z,
+        segLen,
+        _tmpBoreCenter.x,
+        bounds.minY,
+        bounds.maxY,
+        _tmpBoreCenter.z
+      );
+      if (distSq <= boreRadiusSq) {
+        outHitTargetIds?.add(targetId);
+        anyHit = true;
+      }
+    }
+
+    if (enemyOrbs && enemyOrbs.length > 0) {
+      const orbHitR = boreRadius + GameConfig.combat.enemyOrbRadius;
+      const orbHitRSq = orbHitR * orbHitR;
+      for (let i = 0; i < enemyOrbs.length; i++) {
+        const orb = enemyOrbs[i];
+        if (!orb || orb.isDead || orb.isParried) continue;
+        const p = orb.mesh.position;
+        let t =
+          (p.x - origin.x) * dir.x +
+          (p.y - origin.y) * dir.y +
+          (p.z - origin.z) * dir.z;
+        if (t < 0) t = 0;
+        else if (t > segLen) t = segLen;
+        const dx = origin.x + dir.x * t - p.x;
+        const dy = origin.y + dir.y * t - p.y;
+        const dz = origin.z + dir.z * t - p.z;
+        if (dx * dx + dy * dy + dz * dz <= orbHitRSq) {
+          if (outHitOrbs && outHitOrbs.indexOf(orb) === -1) {
+            outHitOrbs.push(orb);
+          }
+          anyHit = true;
+        }
+      }
+    }
+  }
+
+  return anyHit;
+}
+
+export class CorkProjectile {
+  public mesh: THREE.Group;
+  public velocity: THREE.Vector3;
+  public isDead: boolean = false;
+  public bounceCount: number = 0;
+  public isPlayer: boolean;
+  public wasMiss: boolean = false;
+  public hit: boolean = false;
+  public mode: CorkMode;
+  public isParried: boolean = false;
+  public killCount: number = 0;
+  public hitTavernSign: boolean = false;
+  public hitStreetBumper: boolean = false;
+
+  private readonly scene: THREE.Scene;
+  private readonly visualGroup: THREE.Group;
+  private orbMesh: THREE.Mesh | null = null;
+  private orbHaloMesh: THREE.Mesh | null = null;
+  private thermalHighlight: 'none' | 'infrared' | 'locked' = 'none';
+  private readonly trailMesh: THREE.Mesh;
+  private readonly trailGeo: THREE.BufferGeometry;
+  private readonly raycaster: THREE.Raycaster;
+  private readonly particles: IParticleSystem | undefined;
+  private readonly audioCallback: CorkAudioCallback | undefined;
+  private readonly listenerPosition: THREE.Vector3 | undefined;
+  private readonly enableMagnetism: boolean;
+  private readonly gravity: number;
+  private readonly boreMult: number;
+  private floorGrazesRemaining: number = 0;
+  private maxBounces: number;
+  private maxLife: number;
+  private readonly maxSkyLife: number;
+  private readonly projectileRadius: number;
+  private readonly piercing: boolean;
+  private readonly hitIdsThisSegment: Set<string> = new Set();
+  private onMissCallback: (() => void) | undefined;
+  private onHitCallback:
+    | ((
+        isRicochet: boolean,
+        target: THREE.Object3D,
+        bounceCount: number,
+        hitPoint: THREE.Vector3,
+        result?: DamageResult,
+        meta?: HitMeta
+      ) => void)
+    | undefined;
+  private readonly onTavernSignHit:
+    | ((
+        hitPoint: THREE.Vector3,
+        signId?: string,
+        isStreetBumper?: boolean
+      ) => void)
+    | undefined;
+  private readonly onCollateral:
+    | ((killCount: number, hitPoint: THREE.Vector3) => void)
+    | undefined;
+  private readonly enemyOrbs: readonly CorkProjectile[] | undefined;
+  private readonly onOrbNuke:
+    | ((
+        orb: CorkProjectile,
+        hitPoint: THREE.Vector3,
+        bounceCount: number
+      ) => number | void)
+    | undefined;
+
+  private readonly trailPoints: THREE.Vector3[];
+  private trailCount: number = 0;
+  private lifeTime: number = 0;
+  private hasCheckedSpawnWall: boolean = false;
+  private hitWallObj: THREE.Object3D | null = null;
+
+  // Constructor Overload 1: Modern M7/PROJECT.md signature
+  constructor(
+    scene: THREE.Scene,
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+    isPlayer: boolean,
+    particles?: IParticleSystem,
+    audioOrOptions?: CorkAudioCallback | CorkProjectileOptions,
+    options?: CorkProjectileOptions
+  );
+  // Constructor Overload 2: Legacy 5-arg GameApp.ts signature (+ optional particles)
+  constructor(
+    startPos: THREE.Vector3,
+    direction: THREE.Vector3,
+    scene: THREE.Scene,
+    onMissFinished: () => void,
+    onHitTarget: (isRicochet: boolean, target: THREE.Object3D) => void,
+    particles?: IParticleSystem
+  );
+  constructor(
+    arg0: THREE.Scene | THREE.Vector3,
+    arg1: THREE.Vector3,
+    arg2: THREE.Vector3 | THREE.Scene,
+    arg3: boolean | (() => void),
+    arg4?:
+      | IParticleSystem
+      | ((isRicochet: boolean, target: THREE.Object3D) => void),
+    arg5?: CorkAudioCallback | CorkProjectileOptions | IParticleSystem,
+    arg6?: CorkProjectileOptions
+  ) {
+    const isModern =
+      (arg0 as THREE.Scene).isScene === true || arg0 instanceof THREE.Scene;
+
+    let origin: THREE.Vector3;
+    let direction: THREE.Vector3;
+    let mergedOptions: CorkProjectileOptions | undefined;
+
+    if (isModern) {
+      this.scene = arg0 as THREE.Scene;
+      origin = arg1;
+      direction = arg2 as THREE.Vector3;
+      this.isPlayer = Boolean(arg3);
+      this.particles = arg4 as IParticleSystem | undefined;
+
+      const optFromArg5 =
+        typeof arg5 === 'function'
+          ? undefined
+          : (arg5 as CorkProjectileOptions | undefined);
+      mergedOptions = arg6 ?? optFromArg5;
+
+      this.mode =
+        mergedOptions?.mode ?? (this.isPlayer ? 'classic' : 'enemy_orb');
+      this.gravity = mergedOptions?.gravity ?? 0;
+      this.boreMult =
+        mergedOptions?.boreMult !== undefined &&
+        Number.isFinite(mergedOptions.boreMult)
+          ? Math.max(0.1, mergedOptions.boreMult)
+          : 1.0;
+      this.audioCallback =
+        typeof arg5 === 'function'
+          ? arg5
+          : mergedOptions?.audioCallback;
+      this.listenerPosition = mergedOptions?.listenerPosition;
+      this.enableMagnetism = mergedOptions?.enableMagnetism ?? this.isPlayer;
+      this.onMissCallback = mergedOptions?.onMiss;
+      this.onHitCallback = mergedOptions?.onHit;
+      this.onTavernSignHit = mergedOptions?.onTavernSignHit;
+      this.onCollateral = mergedOptions?.onCollateral;
+      this.enemyOrbs = mergedOptions?.enemyOrbs;
+      this.onOrbNuke = mergedOptions?.onOrbNuke;
+    } else {
+      origin = arg0 as THREE.Vector3;
+      direction = arg1;
+      this.scene = arg2 as THREE.Scene;
+      this.isPlayer = true;
+      this.mode = 'classic';
+      this.gravity = 0;
+      this.boreMult = 1.0;
+      this.enableMagnetism = true;
+      this.onMissCallback = arg3 as () => void;
+      const legacyOnHit = arg4 as
+        | ((isRicochet: boolean, target: THREE.Object3D) => void)
+        | undefined;
+      this.onHitCallback = legacyOnHit
+        ? (isRicochet, target) => legacyOnHit(isRicochet, target)
+        : undefined;
+      this.particles = arg5 as IParticleSystem | undefined;
+      this.audioCallback = undefined;
+      this.listenerPosition = undefined;
+      this.onTavernSignHit = undefined;
+      this.onCollateral = undefined;
+      this.enemyOrbs = undefined;
+      this.onOrbNuke = undefined;
+    }
+
+    this.floorGrazesRemaining =
+      this.mode === 'snap' ? GameConfig.combat.snapPopFloorGrazes : 0;
+
+    let speed = GameConfig.combat.corkSpeed;
+    const customSpeed = mergedOptions?.speed;
+    if (this.mode === 'snap') {
+      speed = customSpeed ?? GameConfig.combat.snapPopSpeed;
+      this.maxBounces = GameConfig.combat.snapPopMaxBounces;
+      this.maxLife = 1.6;
+      this.maxSkyLife = 1.4;
+      this.projectileRadius = GameConfig.combat.corkRadius;
+      this.piercing = false;
+    } else if (this.mode === 'railgun') {
+      speed = customSpeed ?? GameConfig.combat.railgunSpeed;
+      this.maxBounces = GameConfig.combat.railgunMaxBounces;
+      this.maxLife = GameConfig.combat.railgunMaxLife;
+      this.maxSkyLife = GameConfig.combat.railgunMaxSkyLife;
+      this.projectileRadius = GameConfig.combat.corkRadius * 1.15;
+      this.piercing = true;
+    } else if (this.mode === 'enemy_orb') {
+      speed = customSpeed ?? GameConfig.combat.enemyOrbSpeed;
+      this.maxBounces = GameConfig.combat.enemyOrbMaxBounces;
+      this.maxLife = 3.6;
+      this.maxSkyLife = 3.6;
+      this.projectileRadius = GameConfig.combat.enemyOrbRadius;
+      this.piercing = false;
+    } else if (this.mode === 'sniper_bolt') {
+      speed = customSpeed ?? GameConfig.combat.sniperBoltSpeed;
+      this.maxBounces = 0;
+      this.maxLife = 2.2;
+      this.maxSkyLife = 2.2;
+      this.projectileRadius = GameConfig.combat.sniperBoltRadius;
+      this.piercing = false;
+    } else {
+      speed = customSpeed ?? GameConfig.combat.corkSpeed;
+      this.maxBounces = GameConfig.combat.maxBounces;
+      this.maxLife = GameConfig.combat.corkMaxLife;
+      this.maxSkyLife = GameConfig.combat.corkMaxSkyLife;
+      this.projectileRadius = GameConfig.combat.corkRadius;
+      this.piercing = false;
+    }
+
+    if (
+      mergedOptions?.maxBounces !== undefined &&
+      Number.isFinite(mergedOptions.maxBounces)
+    ) {
+      this.maxBounces = Math.max(0, Math.floor(mergedOptions.maxBounces));
+    }
+
+    if (direction.lengthSq() > 1e-8) {
+      _tmpDir.copy(direction).normalize();
+    } else {
+      _tmpDir.set(0, 0, -1);
+    }
+
+    this.velocity = _tmpDir.clone().multiplyScalar(speed);
+
+    this.raycaster = new THREE.Raycaster();
+    this.raycaster.near = 0;
+
+    // Visuals per mode
+    const res = ensureSharedVisualResources();
+    this.mesh = new THREE.Group();
+    this.mesh.position.copy(origin);
+    this.mesh.raycast = NOOP_RAYCAST;
+
+    this.visualGroup = new THREE.Group();
+    this.visualGroup.raycast = NOOP_RAYCAST;
+
+    if (this.mode === 'enemy_orb') {
+      const orb = new THREE.Mesh(res.orbGeo, res.enemyOrbMat);
+      orb.castShadow = false;
+      orb.receiveShadow = false;
+      orb.raycast = NOOP_RAYCAST;
+      this.orbMesh = orb;
+
+      const halo = new THREE.Mesh(res.orbHaloGeo, res.enemyHaloMat);
+      halo.castShadow = false;
+      halo.receiveShadow = false;
+      halo.raycast = NOOP_RAYCAST;
+      this.orbHaloMesh = halo;
+
+      this.visualGroup.add(orb);
+      this.visualGroup.add(halo);
+    } else if (this.mode === 'sniper_bolt') {
+      const bolt = new THREE.Mesh(res.sniperBoltGeo, res.sniperBoltMat);
+      bolt.castShadow = false;
+      bolt.receiveShadow = false;
+      bolt.raycast = NOOP_RAYCAST;
+      this.orbMesh = bolt;
+
+      const halo = new THREE.Mesh(res.orbHaloGeo, res.enemyHaloMat);
+      halo.scale.setScalar(0.65);
+      halo.castShadow = false;
+      halo.receiveShadow = false;
+      halo.raycast = NOOP_RAYCAST;
+      this.orbHaloMesh = halo;
+
+      this.visualGroup.add(bolt);
+      this.visualGroup.add(halo);
+    } else {
+      const corkBody = new THREE.Mesh(
+        res.corkGeo,
+        this.mode === 'railgun' ? res.railCorkMat : res.corkMat
+      );
+      corkBody.castShadow = false;
+      corkBody.receiveShadow = false;
+      corkBody.raycast = NOOP_RAYCAST;
+      if (this.mode === 'railgun') {
+        corkBody.scale.setScalar(1.25);
+      }
+
+      const brassBand = new THREE.Mesh(res.bandGeo, res.bandMat);
+      brassBand.position.z = -0.02;
+      brassBand.castShadow = false;
+      brassBand.receiveShadow = false;
+      brassBand.raycast = NOOP_RAYCAST;
+
+      this.visualGroup.add(corkBody);
+      this.visualGroup.add(brassBand);
+    }
+
+    this.mesh.add(this.visualGroup);
+    this.orientMeshToDirection(_tmpDir);
+
+    // Crossed dual-plane ribbon trail (pooled)
+    this.trailGeo = acquireTrailGeometry();
+    this.trailMesh = new THREE.Mesh(this.trailGeo, res.trailMat);
+    this.trailMesh.frustumCulled = false;
+    this.trailMesh.castShadow = false;
+    this.trailMesh.receiveShadow = false;
+    this.trailMesh.raycast = NOOP_RAYCAST;
+
+    this.trailPoints = new Array<THREE.Vector3>(TRAIL_MAX_POINTS);
+    for (let i = 0; i < TRAIL_MAX_POINTS; i++) {
+      this.trailPoints[i] = new THREE.Vector3();
+    }
+    this.pushTrailPoint(origin, true);
+
+    this.scene.add(this.mesh);
+    this.scene.add(this.trailMesh);
+
+    // Fire VFX & audio
+    if (this.mode !== 'railgun') {
+      this.particles?.emitMuzzlePuff(origin, _tmpDir);
+      this.emitAudio('pop', 0, origin);
+    } else {
+      this.particles?.emitMuzzlePuff(origin, _tmpDir);
+    }
+  }
+
+  public deflect(
+    newOrigin: THREE.Vector3,
+    newDir: THREE.Vector3,
+    onHit?: CorkProjectileOptions['onHit'],
+    onMiss?: () => void
+  ): void {
+    this.isParried = true;
+    this.isPlayer = true;
+    this.lifeTime = 0;
+    this.bounceCount = 0;
+    this.mesh.position.copy(newOrigin);
+    _tmpDir.copy(newDir).normalize();
+    this.velocity.copy(_tmpDir).multiplyScalar(GameConfig.combat.parryOrbSpeed);
+    this.orientMeshToDirection(_tmpDir);
+    if (this.orbMesh) {
+      const res = ensureSharedVisualResources();
+      this.orbMesh.material = res.parriedOrbMat;
+    }
+    if (this.orbHaloMesh) {
+      const res = ensureSharedVisualResources();
+      this.orbHaloMesh.material = res.enemyHaloMat;
+      this.orbHaloMesh.scale.setScalar(1);
+    }
+    this.thermalHighlight = 'none';
+    if (onHit) this.onHitCallback = onHit;
+    if (onMiss) this.onMissCallback = onMiss;
+    this.pushTrailPoint(newOrigin, true);
+  }
+
+  public getBounceCount(): number {
+    return this.bounceCount;
+  }
+
+  public getBouncesRemaining(): number {
+    const effectiveMaxBounces = this.isParried ? 2 : this.maxBounces;
+    return Math.max(0, effectiveMaxBounces - this.bounceCount);
+  }
+
+  public setThermalHighlight(state: 'none' | 'infrared' | 'locked'): void {
+    if (
+      this.isDead ||
+      this.isParried ||
+      (this.mode !== 'enemy_orb' && this.mode !== 'sniper_bolt')
+    ) {
+      return;
+    }
+    if (this.thermalHighlight === state) return;
+    this.thermalHighlight = state;
+
+    const res = ensureSharedVisualResources();
+    const isBolt = this.mode === 'sniper_bolt';
+
+    if (this.orbMesh) {
+      this.orbMesh.material =
+        state === 'locked'
+          ? res.lockedOrbMat
+          : state === 'infrared'
+            ? res.thermalOrbMat
+            : isBolt
+              ? res.sniperBoltMat
+              : res.enemyOrbMat;
+    }
+    if (this.orbHaloMesh) {
+      this.orbHaloMesh.material =
+        state === 'locked'
+          ? res.lockedHaloMat
+          : state === 'infrared'
+            ? res.thermalHaloMat
+            : res.enemyHaloMat;
+      const haloScale =
+        state === 'locked'
+          ? isBolt
+            ? 1.15
+            : 1.55
+          : state === 'infrared'
+            ? isBolt
+              ? 0.95
+              : 1.38
+            : isBolt
+              ? 0.65
+              : 1.0;
+      this.orbHaloMesh.scale.setScalar(haloScale);
+    }
+  }
+
+  /**
+   * Simulates the exact projectile trajectory (swept walls, floor-skim, snap-graze,
+   * pigeon-plane leveling, bounce magnetism, and fat-bore / orb lock-on) into
+   * pre-allocated preview step structs.
+   */
+  public static simulatePreview(
+    startPos: THREE.Vector3,
+    startDir: THREE.Vector3,
+    mode: 'railgun' | 'classic' | 'snap',
+    maxWallBounces: number,
+    bankWalls: THREE.Object3D[],
+    targets: readonly (ProjectileTarget | THREE.Object3D)[],
+    outSteps: CorkPreviewStep[],
+    enemyOrbs?: readonly CorkProjectile[],
+    bonusWallBounces: number = 0
+  ): CorkPreviewResult {
+    const isRailgun = mode === 'railgun';
+    const enableMagnetism = mode !== 'snap';
+    const effectiveMaxWallBounces =
+      Math.max(0, Math.floor(maxWallBounces)) +
+      (Number.isFinite(bonusWallBounces)
+        ? Math.max(0, Math.floor(bonusWallBounces))
+        : 0);
+    const radius = isRailgun
+      ? GameConfig.combat.corkRadius * 1.15
+      : GameConfig.combat.corkRadius;
+    const minClearance = radius + 0.005;
+
+    populateAliveTargets(targets);
+    _previewHitTargetIds.clear();
+    _previewHitOrbs.length = 0;
+
+    _simOrigin.copy(startPos);
+    if (startDir.lengthSq() > 1e-8) {
+      _simDir.copy(startDir).normalize();
+    } else {
+      _simDir.set(0, 0, -1);
+    }
+
+    let wallBouncesUsed = 0;
+    let simFloorGrazes =
+      mode === 'snap' ? GameConfig.combat.snapPopFloorGrazes : 0;
+    let stepCount = 0;
+    let lockedOnTarget = false;
+
+    while (stepCount < outSteps.length) {
+      const step = outSteps[stepCount];
+      const maxDist = stepCount === 0 ? 36 : 26;
+      const wallStopDist = findClosestSweptWallHitShared(
+        _previewRaycaster,
+        _simOrigin,
+        _simDir,
+        maxDist,
+        radius,
+        bankWalls,
+        _simHitPoint,
+        _simNormal
+      );
+      const hitWallObj = _lastSharedHitWallObj;
+      const hasWallHit = wallStopDist <= maxDist;
+      const segLen = hasWallHit ? wallStopDist : stepCount === 0 ? 36 : 14;
+
+      if (
+        segmentHitsAnyTarget(
+          _previewRaycaster,
+          _simOrigin,
+          _simDir,
+          segLen,
+          isRailgun,
+          targets,
+          enemyOrbs,
+          _previewHitTargetIds,
+          _previewHitOrbs
+        )
+      ) {
+        lockedOnTarget = true;
+      }
+
+      step.segStart.copy(_simOrigin);
+
+      if (!hasWallHit) {
+        step.hasHit = false;
+        step.isFloorSkim = false;
+        step.segEnd.copy(_simOrigin).addScaledVector(_simDir, segLen);
+        stepCount++;
+        break;
+      }
+
+      step.hasHit = true;
+      step.hitPoint.copy(_simHitPoint);
+      step.hitNormal.copy(_simNormal);
+      step.segEnd.copy(_simHitPoint);
+
+      _simImpactCenter.copy(_simOrigin).addScaledVector(_simDir, wallStopDist);
+      _tmpOffset.subVectors(_simImpactCenter, _simHitPoint);
+      const distFromPlane = _tmpOffset.dot(_simNormal);
+      if (distFromPlane < minClearance) {
+        _simImpactCenter.addScaledVector(_simNormal, minClearance - distFromPlane);
+      }
+
+      const isRailgunFloorSkim =
+        isRailgun && _simNormal.y > 0.7 && _simDir.y < -1e-4;
+      const isSnapFloorGraze =
+        mode === 'snap' &&
+        simFloorGrazes > 0 &&
+        _simNormal.y > 0.7 &&
+        _simDir.y < -1e-4;
+      const isFloorSkim = isRailgunFloorSkim || isSnapFloorGraze;
+      step.isFloorSkim = isFloorSkim;
+      stepCount++;
+
+      if (isFloorSkim) {
+        if (isSnapFloorGraze) {
+          simFloorGrazes--;
+        }
+        _simOrigin.set(
+          _simImpactCenter.x,
+          _simHitPoint.y + GameConfig.combat.railgunFloorSkimHeight,
+          _simImpactCenter.z
+        );
+        applyFloorSkimDirection(
+          _previewRaycaster,
+          _simOrigin,
+          _simNormal,
+          wallBouncesUsed,
+          enableMagnetism,
+          bankWalls,
+          targets,
+          _simDir
+        );
+        continue;
+      }
+
+      if (wallBouncesUsed >= effectiveMaxWallBounces) {
+        break;
+      }
+
+      wallBouncesUsed++;
+      _simOrigin.copy(_simImpactCenter);
+      _simDir.reflect(_simNormal).normalize();
+
+      levelVerticalWallBounceDir(
+        _simOrigin,
+        _simNormal,
+        _simDir,
+        targets
+      );
+
+      const isTavernSign = Boolean(hitWallObj?.userData?.isTavernSign);
+      if (enableMagnetism) {
+        computeMagnetizedBounceDir(
+          _previewRaycaster,
+          _simOrigin,
+          _simDir,
+          _simNormal,
+          wallBouncesUsed,
+          bankWalls,
+          targets,
+          isTavernSign,
+          _simNextDir
+        );
+        _simDir.copy(_simNextDir);
+      }
+    }
+
+    clearAliveTargets();
+    return {
+      stepCount,
+      lockedOnTarget,
+      hitTargetIds: _previewHitTargetIds,
+      hitOrbs: _previewHitOrbs,
+    };
+  }
+
+  public static previewTrajectory(
+    startPos: THREE.Vector3,
+    startDir: THREE.Vector3,
+    mode: 'railgun' | 'classic' | 'snap',
+    maxWallBounces: number,
+    bankWalls: THREE.Object3D[],
+    targets: readonly (ProjectileTarget | THREE.Object3D)[],
+    outSteps: CorkPreviewStep[],
+    enemyOrbs?: readonly CorkProjectile[],
+    bonusWallBounces: number = 0
+  ): CorkPreviewResult {
+    return CorkProjectile.simulatePreview(
+      startPos,
+      startDir,
+      mode,
+      maxWallBounces,
+      bankWalls,
+      targets,
+      outSteps,
+      enemyOrbs,
+      bonusWallBounces
+    );
+  }
+
+  public static disposeSharedResources(): void {
+    _corkGeo?.dispose();
+    _bandGeo?.dispose();
+    _orbGeo?.dispose();
+    _orbHaloGeo?.dispose();
+    _sniperBoltGeo?.dispose();
+    _corkMat?.dispose();
+    _railCorkMat?.dispose();
+    _bandMat?.dispose();
+    _enemyOrbMat?.dispose();
+    _enemyHaloMat?.dispose();
+    _thermalOrbMat?.dispose();
+    _thermalHaloMat?.dispose();
+    _lockedOrbMat?.dispose();
+    _lockedHaloMat?.dispose();
+    _sniperBoltMat?.dispose();
+    _parriedOrbMat?.dispose();
+    _trailMat?.dispose();
+    _corkGeo = null;
+    _bandGeo = null;
+    _orbGeo = null;
+    _orbHaloGeo = null;
+    _sniperBoltGeo = null;
+    _corkMat = null;
+    _railCorkMat = null;
+    _bandMat = null;
+    _enemyOrbMat = null;
+    _enemyHaloMat = null;
+    _thermalOrbMat = null;
+    _thermalHaloMat = null;
+    _lockedOrbMat = null;
+    _lockedHaloMat = null;
+    _sniperBoltMat = null;
+    _parriedOrbMat = null;
+    _trailMat = null;
+    _sharedTrailIndexAttr = null;
+
+    while (_trailPool.length > 0) {
+      const geo = _trailPool.pop();
+      geo?.dispose();
+    }
+  }
+
+  private emitAudio(
+    event: CorkAudioEvent,
+    bounceIndex: number,
+    position: THREE.Vector3
+  ): void {
+    if (this.audioCallback) {
+      this.audioCallback(event, bounceIndex, position, this.isPlayer);
+      return;
+    }
+
+    let volume = 1.0;
+    if (!this.isPlayer && this.listenerPosition) {
+      const dist = position.distanceTo(this.listenerPosition);
+      const maxHear = GameConfig.audio.maxHearDistance;
+      if (dist >= maxHear) {
+        return;
+      }
+      volume = Math.max(0.05, 1.0 - dist / maxHear);
+    }
+
+    const synth = audioSynth as unknown as AudioSynthWithVolume;
+    if (event === 'pop') {
+      if (volume < 0.999) {
+        synth.playCorkPop(1.0, volume);
+      } else {
+        audioSynth.playCorkPop(1.0);
+      }
+    } else {
+      if (volume < 0.999) {
+        synth.playRicochet(bounceIndex, volume);
+      } else {
+        audioSynth.playRicochet(bounceIndex);
+      }
+    }
+  }
+
+  private orientMeshToDirection(dir: THREE.Vector3): void {
+    if (dir.z < -0.99999) {
+      this.mesh.quaternion.set(0, 1, 0, 0);
+    } else {
+      this.mesh.quaternion.setFromUnitVectors(_forwardZ, dir);
+    }
+  }
+
+  private pushTrailPoint(pt: THREE.Vector3, forceCorner: boolean): void {
+    if (this.trailCount === 0) {
+      this.trailPoints[0].copy(pt);
+      this.trailCount = 1;
+      return;
+    }
+
+    if (this.trailCount === 1) {
+      this.trailPoints[1].copy(this.trailPoints[0]);
+      this.trailPoints[0].copy(pt);
+      this.trailCount = 2;
+      return;
+    }
+
+    const distSq = this.trailPoints[1].distanceToSquared(pt);
+    if (forceCorner || distSq >= TRAIL_MIN_SEG_DIST_SQ) {
+      const newCount = Math.min(this.trailCount + 1, TRAIL_MAX_POINTS);
+      for (let i = newCount - 1; i >= 1; i--) {
+        this.trailPoints[i].copy(this.trailPoints[i - 1]);
+      }
+      this.trailPoints[0].copy(pt);
+      this.trailCount = newCount;
+    } else {
+      this.trailPoints[0].copy(pt);
+    }
+  }
+
+  private rebuildTrailGeometry(): void {
+    if (this.trailCount < 2) {
+      this.trailGeo.setDrawRange(0, 0);
+      return;
+    }
+
+    const posAttr = this.trailGeo.getAttribute(
+      'position'
+    ) as THREE.BufferAttribute;
+    const colAttr = this.trailGeo.getAttribute('color') as THREE.BufferAttribute;
+    const posArr = posAttr.array as Float32Array;
+    const colArr = colAttr.array as Float32Array;
+
+    const isRicochet = this.bounceCount > 0;
+    let headHex = isRicochet ? 0xffe875 : GameConfig.colors.corkTrail;
+    let widthBoost = isRicochet ? 1.18 : 1.0;
+    if (this.mode === 'railgun') {
+      headHex = isRicochet ? 0xfff59d : GameConfig.colors.railgunTrail;
+      widthBoost = isRicochet ? 1.75 : 1.5;
+    } else if (this.mode === 'enemy_orb' && !this.isParried) {
+      headHex = GameConfig.colors.enemyOrbColor;
+      widthBoost = 1.35;
+    } else if (this.mode === 'sniper_bolt' && !this.isParried) {
+      headHex = GameConfig.colors.sniperBoltColor;
+      widthBoost = 1.15;
+    } else if (this.isParried) {
+      headHex = 0xffd32a;
+      widthBoost = 1.5;
+    }
+    _tmpColor.setHex(headHex);
+    const headR = _tmpColor.r;
+    const headG = _tmpColor.g;
+    const headB = _tmpColor.b;
+
+    let hasPrevSide = false;
+
+    for (let i = 0; i < this.trailCount; i++) {
+      const pt = this.trailPoints[i];
+      if (i === 0) {
+        _tmpSegDir.subVectors(this.trailPoints[0], this.trailPoints[1]);
+      } else if (i === this.trailCount - 1) {
+        _tmpSegDir.subVectors(this.trailPoints[i - 1], this.trailPoints[i]);
+      } else {
+        _tmpSegDir.subVectors(this.trailPoints[i - 1], this.trailPoints[i + 1]);
+      }
+
+      if (_tmpSegDir.lengthSq() > 1e-8) {
+        _tmpSegDir.normalize();
+      } else if (this.velocity.lengthSq() > 1e-8) {
+        _tmpSegDir.copy(this.velocity).normalize();
+      } else {
+        _tmpSegDir.set(0, 0, 1);
+      }
+
+      if (Math.abs(_tmpSegDir.y) > 0.9) {
+        _tmpHelper.set(1, 0, 0);
+      } else {
+        _tmpHelper.set(0, 1, 0);
+      }
+
+      _tmpSideA.crossVectors(_tmpSegDir, _tmpHelper);
+      if (_tmpSideA.lengthSq() < 1e-8) {
+        _tmpSideA.set(1, 0, 0);
+      } else {
+        _tmpSideA.normalize();
+      }
+
+      if (hasPrevSide && _tmpSideA.dot(_tmpPrevSideA) < 0) {
+        _tmpSideA.negate();
+      }
+      _tmpPrevSideA.copy(_tmpSideA);
+      hasPrevSide = true;
+
+      _tmpSideB.crossVectors(_tmpSegDir, _tmpSideA).normalize();
+
+      const t = 1 - i / (this.trailCount - 1);
+      const halfWidth = (0.008 + 0.068 * t) * widthBoost;
+      const alpha = 0.9 * t * t;
+      const r = headR * (0.65 + 0.35 * t);
+      const g = headG * (0.55 + 0.45 * t);
+      const b = headB * (0.4 + 0.6 * t);
+
+      const vBase = i * TRAIL_VERTS_PER_POINT;
+      const pBase = vBase * 3;
+      const cBase = vBase * 4;
+
+      // v0: +sideA
+      posArr[pBase] = pt.x + _tmpSideA.x * halfWidth;
+      posArr[pBase + 1] = pt.y + _tmpSideA.y * halfWidth;
+      posArr[pBase + 2] = pt.z + _tmpSideA.z * halfWidth;
+      // v1: -sideA
+      posArr[pBase + 3] = pt.x - _tmpSideA.x * halfWidth;
+      posArr[pBase + 4] = pt.y - _tmpSideA.y * halfWidth;
+      posArr[pBase + 5] = pt.z - _tmpSideA.z * halfWidth;
+      // v2: +sideB
+      posArr[pBase + 6] = pt.x + _tmpSideB.x * halfWidth;
+      posArr[pBase + 7] = pt.y + _tmpSideB.y * halfWidth;
+      posArr[pBase + 8] = pt.z + _tmpSideB.z * halfWidth;
+      // v3: -sideB
+      posArr[pBase + 9] = pt.x - _tmpSideB.x * halfWidth;
+      posArr[pBase + 10] = pt.y - _tmpSideB.y * halfWidth;
+      posArr[pBase + 11] = pt.z - _tmpSideB.z * halfWidth;
+
+      for (let v = 0; v < 4; v++) {
+        const cv = cBase + v * 4;
+        colArr[cv] = r;
+        colArr[cv + 1] = g;
+        colArr[cv + 2] = b;
+        colArr[cv + 3] = alpha;
+      }
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    this.trailGeo.setDrawRange(
+      0,
+      (this.trailCount - 1) * TRAIL_INDICES_PER_SEG
+    );
+  }
+
+  private isPointInsideMesh(
+    point: THREE.Vector3,
+    obj: THREE.Object3D
+  ): boolean {
+    const mesh = obj as THREE.Mesh;
+    const geo = mesh.isMesh ? mesh.geometry : undefined;
+    if (!geo) return false;
+    if (!geo.boundingBox) {
+      geo.computeBoundingBox();
+    }
+    if (!geo.boundingBox || geo.boundingBox.isEmpty()) return false;
+    obj.updateWorldMatrix(true, false);
+    if (Math.abs(obj.matrixWorld.determinant()) < 1e-12) return false;
+    _tmpInvMatrix.copy(obj.matrixWorld).invert();
+    _tmpLocalPoint.copy(point).applyMatrix4(_tmpInvMatrix);
+    return geo.boundingBox.containsPoint(_tmpLocalPoint);
+  }
+
+  private findSpawnWallHit(
+    spawnOrigin: THREE.Vector3,
+    backStart: THREE.Vector3,
+    dir: THREE.Vector3,
+    far: number,
+    bankWalls: THREE.Object3D[],
+    outNormal: THREE.Vector3
+  ): THREE.Intersection | null {
+    if (bankWalls.length === 0) return null;
+
+    this.raycaster.set(backStart, dir);
+    this.raycaster.near = 0;
+    this.raycaster.far = far;
+
+    const hits = this.raycaster.intersectObjects(bankWalls, true);
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i];
+      if (!hit.face) continue;
+      _tmpNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+      if (_tmpNormal.dot(dir) >= -1e-4) continue;
+
+      const distFromOrigin = hit.distance - NEAR_WALL_BACKTRACK;
+      if (distFromOrigin >= -1e-4 || this.isPointInsideMesh(spawnOrigin, hit.object)) {
+        outNormal.copy(_tmpNormal);
+        return hit;
+      }
+    }
+    return null;
+  }
+
+  private findClosestSweptWallHit(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number,
+    radius: number,
+    bankWalls: THREE.Object3D[],
+    outHitPoint: THREE.Vector3,
+    outNormal: THREE.Vector3
+  ): number {
+    const dist = findClosestSweptWallHitShared(
+      this.raycaster,
+      origin,
+      dir,
+      maxDist,
+      radius,
+      bankWalls,
+      outHitPoint,
+      outNormal
+    );
+    this.hitWallObj = _lastSharedHitWallObj;
+    return dist;
+  }
+
+  private applyBounceMagnetism(
+    bounceCenter: THREE.Vector3,
+    wallNormal: THREE.Vector3,
+    postBounceSpeed: number,
+    bankWalls: THREE.Object3D[],
+    targets: readonly (ProjectileTarget | THREE.Object3D)[],
+    isTavernSign: boolean = false
+  ): void {
+    if (!this.enableMagnetism) {
+      return;
+    }
+    _tmpSegDir.copy(this.velocity).normalize();
+    if (
+      computeMagnetizedBounceDir(
+        this.raycaster,
+        bounceCenter,
+        _tmpSegDir,
+        wallNormal,
+        this.bounceCount,
+        bankWalls,
+        targets,
+        isTavernSign,
+        _tmpBestDir
+      )
+    ) {
+      this.velocity.copy(_tmpBestDir).multiplyScalar(postBounceSpeed);
+    }
+  }
+
+  private handleWallImpact(
+    wallNormal: THREE.Vector3,
+    hitPoint: THREE.Vector3,
+    bankWalls: THREE.Object3D[],
+    targets: readonly (ProjectileTarget | THREE.Object3D)[]
+  ): void {
+    // Railgun Floor-Skim & Snap-Pop Shallow Floor-Graze:
+    // Downward hit on upward-facing floor flattens to pigeon-plane height (0.58m)
+    // horizontal skim WITH horizontal magnetism and WITHOUT consuming a wall bounce
+    const isRailgunFloorSkim =
+      this.mode === 'railgun' &&
+      wallNormal.y > 0.7 &&
+      this.velocity.y < -1e-4;
+    const isSnapFloorGraze =
+      this.mode === 'snap' &&
+      this.floorGrazesRemaining > 0 &&
+      wallNormal.y > 0.7 &&
+      this.velocity.y < -1e-4;
+
+    if (isRailgunFloorSkim || isSnapFloorGraze) {
+      if (isSnapFloorGraze) {
+        this.floorGrazesRemaining--;
+      }
+      const speed = this.velocity.length() * GameConfig.combat.corkBounceRetention;
+      this.mesh.position.y = hitPoint.y + GameConfig.combat.railgunFloorSkimHeight;
+      _tmpSegDir.copy(this.velocity);
+      applyFloorSkimDirection(
+        this.raycaster,
+        this.mesh.position,
+        wallNormal,
+        this.bounceCount,
+        this.enableMagnetism,
+        bankWalls,
+        targets,
+        _tmpSegDir
+      );
+      this.velocity.copy(_tmpSegDir).multiplyScalar(speed);
+      this.pushTrailPoint(this.mesh.position, true);
+      this.particles?.emitBounceSpark(hitPoint, wallNormal, Math.max(1, this.bounceCount));
+      this.emitAudio('ricochet', this.bounceCount, hitPoint);
+      return;
+    }
+
+    const effectiveMaxBounces = this.isParried ? 2 : this.maxBounces;
+    if (this.bounceCount >= effectiveMaxBounces) {
+      this.particles?.emitBounceSpark(hitPoint, wallNormal, Math.max(1, effectiveMaxBounces));
+      if (effectiveMaxBounces > 0) {
+        this.emitAudio('ricochet', effectiveMaxBounces, hitPoint);
+      }
+      this.wasMiss = !this.hit;
+      this.destroy(this.wasMiss);
+      return;
+    }
+
+    const isTavernSign = Boolean(this.hitWallObj?.userData?.isTavernSign);
+    const isStreetBumper = Boolean(this.hitWallObj?.userData?.isStreetBumper);
+    if (isTavernSign) {
+      this.hitTavernSign = true;
+    }
+    if (isStreetBumper) {
+      this.hitStreetBumper = true;
+    }
+    if (isTavernSign || isStreetBumper) {
+      const signId = this.hitWallObj?.userData?.tavernSignId as string | undefined;
+      this.onTavernSignHit?.(hitPoint, signId, isStreetBumper);
+    }
+
+    // Reflect velocity: v' = v - 2(v . n)n and apply bounce retention
+    this.velocity.reflect(wallNormal);
+    this.velocity.multiplyScalar(GameConfig.combat.corkBounceRetention);
+
+    this.bounceCount++;
+    this.hitIdsThisSegment.clear();
+
+    const postSpeed = this.velocity.length();
+    if (postSpeed > 1e-4) {
+      if (this.isPlayer) {
+        _tmpSegDir.copy(this.velocity).divideScalar(postSpeed);
+        levelVerticalWallBounceDir(
+          this.mesh.position,
+          wallNormal,
+          _tmpSegDir,
+          targets
+        );
+        this.velocity.copy(_tmpSegDir).multiplyScalar(postSpeed);
+      }
+      this.applyBounceMagnetism(
+        this.mesh.position,
+        wallNormal,
+        postSpeed,
+        bankWalls,
+        targets,
+        isTavernSign
+      );
+    }
+
+    this.particles?.emitBounceSpark(hitPoint, wallNormal, this.bounceCount);
+    this.emitAudio('ricochet', this.bounceCount - 1, hitPoint);
+  }
+
+  private checkRailgunOrbNuke(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    segLen: number
+  ): void {
+    if (!this.enemyOrbs || !this.onOrbNuke || this.enemyOrbs.length === 0) {
+      return;
+    }
+    const orbHitR =
+      GameConfig.combat.railgunBoreRadius * this.boreMult +
+      GameConfig.combat.enemyOrbRadius;
+    const orbHitRSq = orbHitR * orbHitR;
+    _orbHitScratch.length = 0;
+
+    for (let i = 0; i < this.enemyOrbs.length; i++) {
+      const orb = this.enemyOrbs[i];
+      if (!orb || orb.isDead || orb.isParried) continue;
+      const p = orb.mesh.position;
+      let t =
+        (p.x - origin.x) * dir.x +
+        (p.y - origin.y) * dir.y +
+        (p.z - origin.z) * dir.z;
+      if (t < 0) t = 0;
+      else if (t > segLen) t = segLen;
+
+      _tmpOrbClosest.copy(origin).addScaledVector(dir, t);
+      if (_tmpOrbClosest.distanceToSquared(p) <= orbHitRSq) {
+        _orbHitScratch.push({ orb, point: p.clone() });
+      }
+    }
+
+    for (let i = 0; i < _orbHitScratch.length; i++) {
+      const entry = _orbHitScratch[i];
+      if (!entry.orb.isDead) {
+        this.hit = true;
+        const blastKills = this.onOrbNuke(entry.orb, entry.point, this.bounceCount);
+        if (typeof blastKills === 'number' && blastKills > 0) {
+          this.killCount += blastKills;
+          this.maxBounces += blastKills;
+          this.maxLife += 0.25 * blastKills;
+        }
+      }
+    }
+    _orbHitScratch.length = 0;
+  }
+
+  private applyTargetHit(
+    matched: ProjectileTarget | THREE.Object3D | null,
+    fallbackObj: THREE.Object3D,
+    targetId: string,
+    hitPoint: THREE.Vector3,
+    dir: THREE.Vector3
+  ): void {
+    const isRicochet = this.bounceCount > 0;
+    this.particles?.emitBreadcrumbBurst(hitPoint, isRicochet ? 8 : 4);
+    this.hit = true;
+
+    const meta: HitMeta = {
+      mode: this.mode,
+      direction: dir,
+      isParried: this.isParried,
+    };
+
+    if (matched && isProjectileTarget(matched)) {
+      if (this.piercing) {
+        this.hitIdsThisSegment.add(targetId);
+      }
+      const result = matched.onHit(
+        isRicochet,
+        hitPoint,
+        this.bounceCount,
+        meta
+      );
+      if (result.killed) {
+        this.killCount += 1;
+        if (this.mode === 'railgun') {
+          this.maxBounces += 1;
+          this.maxLife += 0.25;
+        }
+        if (this.killCount >= 2) {
+          this.onCollateral?.(this.killCount, hitPoint);
+        }
+      }
+      this.onHitCallback?.(
+        isRicochet,
+        matched.mesh,
+        this.bounceCount,
+        hitPoint,
+        result,
+        meta
+      );
+    } else {
+      this.onHitCallback?.(
+        isRicochet,
+        fallbackObj,
+        this.bounceCount,
+        hitPoint,
+        undefined,
+        meta
+      );
+    }
+
+    if (!this.piercing) {
+      this.mesh.position.copy(hitPoint);
+      this.pushTrailPoint(this.mesh.position, true);
+      this.rebuildTrailGeometry();
+      this.destroy(false);
+    }
+  }
+
+  public update(
+    dt: number,
+    colliders: ColliderSet | THREE.Object3D[],
+    targets: readonly (ProjectileTarget | THREE.Object3D)[]
+  ): void {
+    if (this.isDead || !Number.isFinite(dt) || dt <= 0) {
+      return;
+    }
+
+    const stepDt = Math.min(dt, 0.05);
+    this.lifeTime += stepDt;
+
+    if (this.gravity > 0 && !this.isParried) {
+      this.velocity.y -= this.gravity * stepDt;
+    }
+
+    if (this.bounceCount === 0 && this.lifeTime >= this.maxSkyLife) {
+      this.wasMiss = !this.hit;
+      this.destroy(this.wasMiss);
+      return;
+    }
+
+    if (this.lifeTime >= this.maxLife) {
+      this.wasMiss = !this.hit;
+      this.destroy(this.wasMiss);
+      return;
+    }
+
+    const bankWalls = resolveColliderSet(colliders).bankWalls;
+    const corkRadius = this.projectileRadius;
+    const minClearance = corkRadius + 0.005;
+
+    // Refresh world matrices once per update for alive targets
+    populateAliveTargets(targets);
+
+    // First-frame near-wall spawn backtrack check (point-blank shots)
+    if (!this.hasCheckedSpawnWall) {
+      this.hasCheckedSpawnWall = true;
+      const speed0 = this.velocity.length();
+      if (speed0 > 1e-4) {
+        _tmpDir.copy(this.velocity).divideScalar(speed0);
+        _tmpBackStart
+          .copy(this.mesh.position)
+          .addScaledVector(_tmpDir, -NEAR_WALL_BACKTRACK);
+
+        const spawnWallHit = this.findSpawnWallHit(
+          this.mesh.position,
+          _tmpBackStart,
+          _tmpDir,
+          NEAR_WALL_BACKTRACK + corkRadius,
+          bankWalls,
+          _tmpBestNormal
+        );
+
+        if (spawnWallHit) {
+          this.hitWallObj = spawnWallHit.object;
+          this.mesh.position
+            .copy(spawnWallHit.point)
+            .addScaledVector(_tmpBestNormal, minClearance);
+          this.pushTrailPoint(this.mesh.position, true);
+          this.handleWallImpact(
+            _tmpBestNormal,
+            spawnWallHit.point,
+            bankWalls,
+            targets
+          );
+          if (this.isDead) {
+            clearAliveTargets();
+            return;
+          }
+        }
+      }
+    }
+
+    // Swept sub-stepping across remaining frame travel distance
+    let remainingDist = this.velocity.length() * stepDt;
+    let subSteps = 0;
+
+    while (remainingDist > 1e-4 && subSteps < MAX_SUB_STEPS && !this.isDead) {
+      subSteps++;
+      const speed = this.velocity.length();
+      if (speed < 1e-4) {
+        this.wasMiss = !this.hit;
+        this.destroy(this.wasMiss);
+        break;
+      }
+
+      _tmpDir.copy(this.velocity).divideScalar(speed);
+
+      // 1. Check front-facing bank walls via swept sphere (always uses thin cork radius)
+      const wallStopDist = this.findClosestSweptWallHit(
+        this.mesh.position,
+        _tmpDir,
+        remainingDist,
+        corkRadius,
+        bankWalls,
+        _tmpBestHitPoint,
+        _tmpBestNormal
+      );
+      const hasWallHit = wallStopDist <= remainingDist;
+      const segLen = Math.min(remainingDist, wallStopDist);
+
+      // 1b. Railgun Orb-Nuke: detonate glowing enemy orbs along the swept fat bore
+      if (this.mode === 'railgun' && segLen > 1e-6) {
+        this.checkRailgunOrbNuke(this.mesh.position, _tmpDir, segLen);
+      }
+
+      // 2. Check alive targets strictly in front of any wall
+      if (_aliveTargetMeshes.length > 0 && segLen > 1e-6) {
+        this.raycaster.set(this.mesh.position, _tmpDir);
+        this.raycaster.near = 0;
+        this.raycaster.far = segLen;
+        const targetHits = this.raycaster.intersectObjects(
+          _aliveTargetMeshes,
+          true
+        );
+
+        if (this.mode === 'railgun') {
+          let hitCount = 0;
+          _railHitSeenIds.clear();
+
+          for (let h = 0; h < targetHits.length; h++) {
+            const hit = targetHits[h];
+            if (hit.distance > segLen) break;
+            const matched = findMappedTarget(hit.object);
+            const targetId =
+              matched && isProjectileTarget(matched) ? matched.id : hit.object.uuid;
+            if (this.hitIdsThisSegment.has(targetId) || _railHitSeenIds.has(targetId)) {
+              continue;
+            }
+            _railHitSeenIds.add(targetId);
+            if (hitCount >= _railHitPool.length) {
+              _railHitPool.push({
+                target: matched ?? hit.object,
+                mesh: hit.object,
+                id: targetId,
+                dist: hit.distance,
+                point: new THREE.Vector3().copy(hit.point),
+              });
+            } else {
+              const rec = _railHitPool[hitCount];
+              rec.target = matched ?? hit.object;
+              rec.mesh = hit.object;
+              rec.id = targetId;
+              rec.dist = hit.distance;
+              rec.point.copy(hit.point);
+            }
+            hitCount++;
+          }
+
+          // Fat bore (0.55m * boreMult radius) catches wings/shoulders & collaterals near the path
+          const boreRadius = GameConfig.combat.railgunBoreRadius * this.boreMult;
+          const boreRadiusSq = boreRadius * boreRadius;
+          for (let i = 0; i < targets.length; i++) {
+            const entry = targets[i];
+            if (!entry) continue;
+            let mesh: THREE.Object3D;
+            let targetId: string;
+            if (isProjectileTarget(entry)) {
+              if (!entry.isAlive()) continue;
+              mesh = entry.mesh;
+              targetId = entry.id;
+            } else {
+              mesh = entry;
+              targetId = entry.uuid;
+            }
+            if (this.hitIdsThisSegment.has(targetId) || _railHitSeenIds.has(targetId)) {
+              continue;
+            }
+
+            const bounds = getTargetVerticalBounds(entry, mesh, _tmpBoreCenter);
+            const distSq = closestDistSqSegmentToVerticalSegment(
+              this.mesh.position.x,
+              this.mesh.position.y,
+              this.mesh.position.z,
+              _tmpDir.x,
+              _tmpDir.y,
+              _tmpDir.z,
+              segLen,
+              _tmpBoreCenter.x,
+              bounds.minY,
+              bounds.maxY,
+              _tmpBoreCenter.z
+            );
+            if (distSq <= boreRadiusSq) {
+              _railHitSeenIds.add(targetId);
+              if (hitCount >= _railHitPool.length) {
+                _railHitPool.push({
+                  target: entry,
+                  mesh,
+                  id: targetId,
+                  dist: _closestSegT,
+                  point: new THREE.Vector3(
+                    (_tmpBoreCenter.x + this.mesh.position.x + _tmpDir.x * _closestSegT) * 0.5,
+                    _closestSegY,
+                    (_tmpBoreCenter.z + this.mesh.position.z + _tmpDir.z * _closestSegT) * 0.5
+                  ),
+                });
+              } else {
+                const rec = _railHitPool[hitCount];
+                rec.target = entry;
+                rec.mesh = mesh;
+                rec.id = targetId;
+                rec.dist = _closestSegT;
+                rec.point.set(
+                  (_tmpBoreCenter.x + this.mesh.position.x + _tmpDir.x * _closestSegT) * 0.5,
+                  _closestSegY,
+                  (_tmpBoreCenter.z + this.mesh.position.z + _tmpDir.z * _closestSegT) * 0.5
+                );
+              }
+              hitCount++;
+            }
+          }
+
+          // Insertion sort by distance along segment so collaterals resolve front-to-back
+          for (let i = 1; i < hitCount; i++) {
+            const key = _railHitPool[i];
+            let j = i - 1;
+            while (j >= 0 && _railHitPool[j].dist > key.dist) {
+              _railHitPool[j + 1] = _railHitPool[j];
+              j--;
+            }
+            _railHitPool[j + 1] = key;
+          }
+
+          for (let i = 0; i < hitCount; i++) {
+            const rec = _railHitPool[i];
+            this.applyTargetHit(rec.target, rec.mesh, rec.id, rec.point, _tmpDir);
+            if (this.isDead) break;
+          }
+          _railHitSeenIds.clear();
+        } else {
+          for (let h = 0; h < targetHits.length; h++) {
+            const hit = targetHits[h];
+            if (hit.distance > segLen) {
+              break;
+            }
+            const matched = findMappedTarget(hit.object);
+            const targetId =
+              matched && isProjectileTarget(matched) ? matched.id : hit.object.uuid;
+
+            if (this.piercing && this.hitIdsThisSegment.has(targetId)) {
+              continue;
+            }
+
+            this.applyTargetHit(matched, hit.object, targetId, hit.point, _tmpDir);
+            if (this.isDead) {
+              break;
+            }
+          }
+        }
+
+        if (this.isDead) {
+          break;
+        }
+      }
+
+      // 3. Apply wall reflection or advance free flight
+      if (hasWallHit) {
+        _tmpImpactCenter
+          .copy(this.mesh.position)
+          .addScaledVector(_tmpDir, wallStopDist);
+
+        _tmpOffset.subVectors(_tmpImpactCenter, _tmpBestHitPoint);
+        const distFromPlane = _tmpOffset.dot(_tmpBestNormal);
+        if (distFromPlane < minClearance) {
+          _tmpImpactCenter.addScaledVector(
+            _tmpBestNormal,
+            minClearance - distFromPlane
+          );
+        }
+
+        this.mesh.position.copy(_tmpImpactCenter);
+        this.pushTrailPoint(this.mesh.position, true);
+        remainingDist -= wallStopDist;
+
+        this.handleWallImpact(_tmpBestNormal, _tmpBestHitPoint, bankWalls, targets);
+      } else {
+        this.mesh.position.addScaledVector(_tmpDir, remainingDist);
+        remainingDist = 0;
+      }
+    }
+
+    clearAliveTargets();
+
+    if (this.isDead) {
+      return;
+    }
+
+    // Orient & spin cork along current velocity
+    const curSpeedSq = this.velocity.lengthSq();
+    if (curSpeedSq > 1e-8) {
+      _tmpDir.copy(this.velocity).divideScalar(Math.sqrt(curSpeedSq));
+      this.orientMeshToDirection(_tmpDir);
+    }
+    this.visualGroup.rotation.z += stepDt * 18;
+
+    // Update crossed dual-plane ribbon trail
+    this.pushTrailPoint(this.mesh.position, false);
+    this.rebuildTrailGeometry();
+  }
+
+  public destroy(wasMiss: boolean): void {
+    if (this.isDead) return;
+    this.isDead = true;
+    this.wasMiss = wasMiss;
+
+    this.scene.remove(this.mesh);
+    this.scene.remove(this.trailMesh);
+    releaseTrailGeometry(this.trailGeo);
+
+    if (wasMiss) {
+      this.onMissCallback?.();
+    }
+  }
+}

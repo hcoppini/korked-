@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CORKED — Street Pigeon Fizz FPS</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="canvas-container"></div>
+
+    <!-- Center-Locked Combat HUD -->
+    <div
+      id="hud-overlay"
+      data-weapon-state="LOADED"
+      data-rush-remaining="0.00"
+      data-feathers="3"
+      data-score="0"
+      data-kills="0"
+      data-wave="1"
+      data-active="false"
+      data-pointer-locked="false"
+    >
+      <!-- Peripheral Speed-Lines & Vignettes -->
+      <div id="speed-lines" class="speed-lines" aria-hidden="true"></div>
+      <div
+        id="infrared-vignette"
+        class="vignette infrared-vignette"
+        data-infrared-vignette
+        aria-hidden="true"
+      >
+        <div class="infrared-visor-tag">CORKED // IR-03</div>
+      </div>
+      <div
+        id="rush-vignette"
+        class="vignette rush-vignette"
+        data-rush-vignette
+        aria-hidden="true"
+      ></div>
+      <div
+        id="damage-vignette"
+        class="vignette damage-vignette"
+        data-damage-vignette
+        aria-hidden="true"
+      ></div>
+
+      <!-- Frameless Top-Right: Wave Progress, Style Multiplier & Compact Kill Ticks -->
+      <div class="top-right-hud">
+        <div class="wave-head">
+          <span class="wave-tag" id="wave-label"><span id="wave-prefix">WAVE</span> <strong id="wave-value" data-wave="1">01</strong></span>
+          <span id="wave-frenzy-pill" class="frenzy-pill" hidden>FLOCK FRENZY</span>
+        </div>
+        <div class="wave-progress-track" aria-hidden="true">
+          <div id="wave-progress-fill" class="wave-progress-fill" style="width: 100%"></div>
+        </div>
+        <button id="skip-warmup-btn" class="warmup-skip-pill" type="button" hidden>
+          SKIP WARMUP [G]
+        </button>
+        <div class="style-row">
+          <span id="style-badge" class="style-badge rank-1">x1</span>
+          <span id="style-rank" class="style-rank">STRADA</span>
+        </div>
+        <div class="style-heat-track" aria-hidden="true">
+          <div id="style-heat-fill" class="style-heat-fill" style="width: 0%"></div>
+        </div>
+        <div class="score-row">
+          <span id="score-value" class="score-num" data-score="0">0</span>
+          <span id="bank-counter" class="bank-counter" hidden>0 BANK</span>
+        </div>
+        <div id="kill-feed" class="kill-feed" data-kills="0" aria-live="polite"></div>
+      </div>
+
+      <!-- Frameless Bottom-Left: Single Clean 3-Feather Display -->
+      <div id="bottom-left-hud" class="bottom-left-hud" data-health-state="normal" data-critical="false">
+        <div class="feather-hud-row">
+          <div
+            id="feathers-display"
+            class="feathers-display"
+            data-feathers="3"
+            aria-label="Feather Health"
+          ></div>
+          <span id="feather-count" class="feather-count" aria-hidden="true">3/3</span>
+        </div>
+      </div>
+
+      <!-- Center-Locked Crosshair, Fizz Pressure Arc, Wing-Glide Arc & Threat Chevrons -->
+      <div class="crosshair-container">
+        <div id="threat-ring" class="threat-ring" aria-hidden="true">
+          <span class="threat-chevron"></span>
+          <span class="threat-chevron"></span>
+          <span class="threat-chevron"></span>
+          <span class="threat-chevron"></span>
+          <span class="threat-chevron"></span>
+          <span class="threat-chevron"></span>
+        </div>
+
+        <svg class="reticle-arcs" viewBox="0 0 112 112" width="112" height="112" aria-hidden="true">
+          <!-- Left Bracket: Fizz Pressure / Railgun Charge / Overdrive -->
+          <path
+            class="arc-track"
+            d="M 38 22 A 36 36 0 0 0 38 90"
+            fill="none"
+            stroke="rgba(255,255,255,0.16)"
+            stroke-width="3.5"
+            stroke-linecap="butt"
+          />
+          <path
+            id="fizz-arc-fill"
+            class="fizz-arc-fill"
+            d="M 38 22 A 36 36 0 0 0 38 90"
+            fill="none"
+            stroke="#34d399"
+            stroke-width="4"
+            stroke-dasharray="90"
+            stroke-dashoffset="0"
+          />
+          <!-- 4-segment dividers over left bracket -->
+          <path
+            id="fizz-arc-segs"
+            d="M 38 22 A 36 36 0 0 0 38 90"
+            fill="none"
+            stroke="rgba(18, 16, 14, 0.72)"
+            stroke-width="5"
+            stroke-dasharray="2 20.5"
+          />
+
+          <!-- Right Bracket: Wing-Glide Stamina (fades in when airborne) -->
+          <g id="glide-arc-group" class="glide-arc-group" style="opacity: 0">
+            <path
+              d="M 74 22 A 36 36 0 0 1 74 90"
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              stroke-width="3.5"
+            />
+            <path
+              id="glide-arc-fill"
+              d="M 74 22 A 36 36 0 0 1 74 90"
+              fill="none"
+              stroke="#fdf6e9"
+              stroke-width="3.5"
+              stroke-dasharray="90"
+              stroke-dashoffset="0"
+            />
+          </g>
+
+          <!-- Bottom Inner Arc: Focus Slow-Mo Gauge -->
+          <g id="focus-arc-group" class="focus-arc-group" style="opacity: 0">
+            <path
+              class="focus-arc-track"
+              d="M 32 74 A 30 30 0 0 0 80 74"
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              stroke-width="3.2"
+              stroke-linecap="round"
+            />
+            <path
+              id="focus-arc-fill"
+              class="focus-arc-fill"
+              d="M 32 74 A 30 30 0 0 0 80 74"
+              fill="none"
+              stroke="#38bdf8"
+              stroke-width="3.4"
+              stroke-linecap="round"
+              stroke-dasharray="56"
+              stroke-dashoffset="0"
+            />
+          </g>
+        </svg>
+
+        <div id="gold-lock-ring" class="gold-lock-ring" aria-hidden="true"></div>
+        <div
+          id="crosshair-dot"
+          class="crosshair-dot loaded"
+          data-state="LOADED"
+          data-weapon-state="LOADED"
+        ></div>
+
+        <div
+          id="hitmarker"
+          class="hitmarker"
+          data-hitmarker
+          data-kind="normal"
+          aria-hidden="true"
+        >
+          <svg viewBox="0 0 28 28" width="28" height="28">
+            <line x1="5" y1="5" x2="10" y2="10" />
+            <line x1="23" y1="5" x2="18" y2="10" />
+            <line x1="5" y1="23" x2="10" y2="18" />
+            <line x1="23" y1="23" x2="18" y2="18" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Kinetic Wave Callout -->
+      <div id="wave-banner" class="wave-banner" aria-live="polite">WAVE 01</div>
+
+      <!-- Pointer-Lock-Safe 3-Card Fizz Perk Draft Banner -->
+      <div id="perk-draft-banner" class="perk-draft-banner" hidden aria-live="polite">
+        <div class="perk-draft-header">
+          <span class="perk-draft-title">FIZZ PERK DRAFT — PRESS [1] [2] [3]</span>
+          <span id="perk-draft-timer" class="perk-draft-timer">8s</span>
+        </div>
+        <div id="perk-draft-cards" class="perk-draft-cards"></div>
+      </div>
+    </div>
+
+    <!-- Live 3D Diorama Title Screen (Asymmetric Futurist Left Stack) -->
+    <div id="title-screen" class="title-screen">
+      <div class="title-rail">
+        <div class="title-kicker">ROMA // QUATTRO DISTRETTI</div>
+        <h1 class="title-wordmark">CORKED</h1>
+        <div class="title-stripe" aria-hidden="true"></div>
+
+        <nav class="title-actions" aria-label="Main Menu">
+          <button id="btn-play-survival" class="poster-btn primary" type="button">
+            <span class="btn-tag">01</span>
+            <span>PLAY — WAVE SURVIVAL</span>
+          </button>
+          <button
+            id="btn-play-classic"
+            class="poster-btn is-disabled"
+            type="button"
+            disabled
+            aria-disabled="true"
+            title="Shelved for future Multiplayer"
+          >
+            <span class="btn-tag">02</span>
+            <span>CLASSIC 1-CHAMBER (MP SOON)</span>
+          </button>
+          <button id="btn-wardrobe" class="poster-btn" type="button">
+            <span class="btn-tag">03</span>
+            <span>TRASH WARDROBE</span>
+          </button>
+          <button id="btn-settings" class="poster-btn" type="button">
+            <span class="btn-tag">04</span>
+            <span>SETTINGS</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- Dedicated Pause Overlay (ESC) -->
+    <div id="pause-menu" class="pause-menu" hidden>
+      <div class="pause-stack">
+        <div class="pause-kicker">PAUSED</div>
+        <h2 class="pause-title">CORKED HOLD</h2>
+        <div class="pause-actions">
+          <button id="btn-resume" class="poster-btn primary" type="button">RESUME</button>
+          <button id="btn-pause-restart" class="poster-btn" type="button">RESTART RUN</button>
+          <button id="btn-pause-settings" class="poster-btn" type="button">SETTINGS</button>
+          <button id="btn-quit-title" class="poster-btn danger" type="button">QUIT TO TITLE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide-Out Settings Drawer -->
+    <aside id="settings-drawer" class="side-drawer" hidden aria-label="Settings">
+      <div class="drawer-header">
+        <div>
+          <span class="drawer-kicker">CALIBRATION</span>
+          <h3>SETTINGS</h3>
+        </div>
+        <button id="btn-close-settings" class="drawer-close" type="button">CLOSE</button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="setting-row">
+          <label for="fov-slider">
+            <span>FIELD OF VIEW</span>
+            <strong id="fov-value">92°</strong>
+          </label>
+          <input
+            id="fov-slider"
+            type="range"
+            min="75"
+            max="110"
+            step="1"
+            value="92"
+            data-fov
+          />
+        </div>
+
+        <div class="setting-row">
+          <label for="sensitivity-slider">
+            <span>AIM SENSITIVITY</span>
+            <strong id="sensitivity-value">1.00×</strong>
+          </label>
+          <input
+            id="sensitivity-slider"
+            type="range"
+            min="0.2"
+            max="2.0"
+            step="0.05"
+            value="1.0"
+            data-sensitivity
+          />
+        </div>
+
+        <div class="setting-row">
+          <label for="volume-slider">
+            <span>MASTER VOLUME</span>
+            <strong id="volume-value">100%</strong>
+          </label>
+          <input
+            id="volume-slider"
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            value="100"
+            data-volume
+          />
+        </div>
+
+        <div class="setting-row">
+          <button
+            id="mute-btn"
+            class="poster-btn"
+            type="button"
+            data-mute
+            data-muted="false"
+            aria-pressed="false"
+          >
+            SOUND: ON [M]
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Slide-Out Trash Wardrobe Drawer -->
+    <aside id="wardrobe-drawer" class="side-drawer" hidden aria-label="Trash Wardrobe">
+      <div class="drawer-header">
+        <div>
+          <span class="drawer-kicker">BOTTLE &amp; SNEAKER FINISH</span>
+          <h3>TRASH WARDROBE</h3>
+        </div>
+        <button id="btn-close-wardrobe" class="drawer-close" type="button">CLOSE</button>
+      </div>
+
+      <div class="drawer-body wardrobe-list">
+        <button class="wardrobe-item active" data-finish="rosso" type="button">
+          <span class="swatch swatch-rosso"></span>
+          <span>
+            <strong>ROSSO CORSA</strong>
+            <small>Emerald Magnum • Classic Red High-Tops</small>
+          </span>
+        </button>
+        <button class="wardrobe-item" data-finish="oro" type="button">
+          <span class="swatch swatch-oro"></span>
+          <span>
+            <strong>ORO IMPERIALE</strong>
+            <small>Gilded Champagne • Sunburst Gold Kicks</small>
+          </span>
+        </button>
+        <button class="wardrobe-item" data-finish="verde" type="button">
+          <span class="swatch swatch-verde"></span>
+          <span>
+            <strong>VERDE PIAZZA</strong>
+            <small>Tuscan Reserve • Mint-Emerald Sneakers</small>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 0.2s Ghostrunner Instant-Retry Freeze-Frame -->
+    <div id="death-screen" class="death-screen" hidden>
+      <div class="death-slash">
+        <span class="death-kicker">UNCORKED IN ACTION</span>
+        <h2 class="death-title">PLUCKED</h2>
+        <div class="death-retry-prompt">PRESS [R] OR [LMB] TO INSTANT RETRY</div>
+
+        <div class="death-stats">
+          <div class="death-stat">
+            <span>WAVE</span>
+            <strong id="death-wave">1</strong>
+          </div>
+          <div class="death-stat">
+            <span>SCORE</span>
+            <strong id="death-score">0</strong>
+          </div>
+          <div class="death-stat">
+            <span>KILLS</span>
+            <strong id="death-kills">0</strong>
+          </div>
+          <div class="death-stat">
+            <span>BANKS</span>
+            <strong id="death-banks">0</strong>
+          </div>
+          <div class="death-stat">
+            <span>MAX STYLE</span>
+            <strong id="death-style">x1</strong>
+          </div>
+        </div>
+
+        <div class="death-subactions">
+          <button id="restart-btn" class="poster-btn primary" type="button">RETRY NOW</button>
+          <button id="death-quit-btn" class="poster-btn" type="button">TITLE</button>
+        </div>
+        <div class="death-esc-hint">[ESC] UNLOCK CURSOR FOR MENU</div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

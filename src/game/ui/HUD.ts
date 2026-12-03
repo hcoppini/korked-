@@ -1,0 +1,892 @@
+import { GameConfig } from '../config/GameConfig.js';
+import type {
+  CombatState,
+  FizzPerkCard,
+  GameScreen,
+  HitFeedbackKind,
+  KillSource,
+  WardrobeFinish,
+} from '../types/CombatTypes.js';
+
+const ARC_LEN = 90;
+const FOCUS_ARC_LEN = 56;
+
+const FEATHER_SVG =
+  '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">' +
+  '<path d="M20.2 3.8c-4.7.2-9.6 2.8-12.7 7.1-1.9 2.6-2.9 5.5-3.2 8.4l-.8 1.9 1.4.6.9-2.1c2.8-.3 5.7-1.4 8.2-3.3 4.2-3.2 6.5-8 6.2-12.6z" fill="#fdf6e9" stroke="#0f0d0c" stroke-width="1.4" stroke-linejoin="round"/>' +
+  '<path d="M6.2 17.8L17.4 6.6" stroke="#d95d39" stroke-width="1.5" stroke-linecap="round"/>' +
+  '</svg>';
+
+export interface HUDMenuCallbacks {
+  onPlaySurvival: () => void;
+  onPlayClassic: () => void;
+  onSkipWarmup?: () => void;
+  onResume: () => void;
+  onRestart: () => void;
+  onQuitToTitle: () => void;
+  onFovChange: (fov: number) => void;
+  onSensitivityChange: (sens: number) => void;
+  onVolumeChange: (vol: number) => void;
+  onMuteToggle: () => void;
+  onWardrobeChange: (finish: WardrobeFinish) => void;
+}
+
+export class HUD {
+  private hudOverlay: HTMLElement;
+  private bottomLeftHudEl: HTMLElement | null;
+  private feathersContainer: HTMLElement;
+  private featherCountEl: HTMLElement | null;
+  private scoreEl: HTMLElement;
+  private bankCounterEl: HTMLElement | null;
+  private wavePrefixEl: HTMLElement | null;
+  private waveValueEl: HTMLElement | null;
+  private waveProgressFill: HTMLElement | null;
+  private waveFrenzyPill: HTMLElement | null;
+  private skipWarmupBtn: HTMLButtonElement | null;
+  private waveBannerEl: HTMLElement | null;
+  private styleBadgeEl: HTMLElement | null;
+  private styleRankEl: HTMLElement | null;
+  private styleHeatFill: HTMLElement | null;
+  private speedLinesEl: HTMLElement | null;
+
+  private titleScreenEl: HTMLElement | null;
+  private pauseMenuEl: HTMLElement | null;
+  private settingsDrawerEl: HTMLElement | null;
+  private wardrobeDrawerEl: HTMLElement | null;
+  private deathScreenEl: HTMLElement | null;
+  private deathWaveEl: HTMLElement | null;
+  private deathScoreEl: HTMLElement | null;
+  private deathKillsEl: HTMLElement | null;
+  private deathBanksEl: HTMLElement | null;
+  private deathStyleEl: HTMLElement | null;
+
+  private crosshairDot: HTMLElement;
+  private goldLockRing: HTMLElement | null;
+  private fizzArcFill: SVGPathElement | null;
+  private fizzArcSegs: SVGPathElement | null;
+  private glideArcGroup: SVGGElement | null;
+  private glideArcFill: SVGPathElement | null;
+  private focusArcGroup: SVGGElement | null;
+  private focusArcFill: SVGPathElement | null;
+  private perkDraftBannerEl: HTMLElement | null;
+  private perkDraftCardsEl: HTMLElement | null;
+  private perkDraftTimerEl: HTMLElement | null;
+  private threatChevrons: HTMLElement[] = [];
+  private killFeed: HTMLElement;
+  private hitmarker: HTMLElement;
+  private damageVignette: HTMLElement;
+  private rushVignette: HTMLElement;
+  private infraredVignette: HTMLElement | null;
+
+  private muteBtn: HTMLButtonElement | null;
+  private fovSlider: HTMLInputElement | null;
+  private fovValueEl: HTMLElement | null;
+  private sensitivitySlider: HTMLInputElement | null;
+  private sensitivityValue: HTMLElement | null;
+  private volumeSlider: HTMLInputElement | null;
+  private volumeValueEl: HTMLElement | null;
+
+  private killTimeoutId: number | null = null;
+  private hitmarkerTimeoutId: number | null = null;
+  private damageTimeoutId: number | null = null;
+  private featherBreakTimeoutId: number | null = null;
+  private featherHitTimeoutId: number | null = null;
+  private featherHealTimeoutId: number | null = null;
+  private waveBannerTimeoutId: number | null = null;
+
+  private lastFeathers: number = -1;
+  private killCount: number = 0;
+  private bankCount: number = 0;
+  private currentScreen: GameScreen = 'title';
+  private menusBound: boolean = false;
+  private callbacks: HUDMenuCallbacks | null = null;
+
+  constructor() {
+    this.hudOverlay = document.getElementById('hud-overlay')!;
+    this.bottomLeftHudEl = document.getElementById('bottom-left-hud');
+    this.feathersContainer = document.getElementById('feathers-display')!;
+    this.featherCountEl = document.getElementById('feather-count');
+    this.scoreEl = document.getElementById('score-value')!;
+    this.bankCounterEl = document.getElementById('bank-counter');
+    this.wavePrefixEl = document.getElementById('wave-prefix');
+    this.waveValueEl = document.getElementById('wave-value');
+    this.waveProgressFill = document.getElementById('wave-progress-fill');
+    this.waveFrenzyPill = document.getElementById('wave-frenzy-pill');
+    this.skipWarmupBtn = document.getElementById('skip-warmup-btn') as HTMLButtonElement | null;
+    this.waveBannerEl = document.getElementById('wave-banner');
+    this.styleBadgeEl = document.getElementById('style-badge');
+    this.styleRankEl = document.getElementById('style-rank');
+    this.styleHeatFill = document.getElementById('style-heat-fill');
+    this.speedLinesEl = document.getElementById('speed-lines');
+
+    this.titleScreenEl = document.getElementById('title-screen');
+    this.pauseMenuEl = document.getElementById('pause-menu');
+    this.settingsDrawerEl = document.getElementById('settings-drawer');
+    this.wardrobeDrawerEl = document.getElementById('wardrobe-drawer');
+    this.deathScreenEl = document.getElementById('death-screen');
+    this.deathWaveEl = document.getElementById('death-wave');
+    this.deathScoreEl = document.getElementById('death-score');
+    this.deathKillsEl = document.getElementById('death-kills');
+    this.deathBanksEl = document.getElementById('death-banks');
+    this.deathStyleEl = document.getElementById('death-style');
+
+    this.crosshairDot = document.getElementById('crosshair-dot')!;
+    this.goldLockRing = document.getElementById('gold-lock-ring');
+    this.fizzArcFill = document.getElementById('fizz-arc-fill') as SVGPathElement | null;
+    this.fizzArcSegs = document.getElementById('fizz-arc-segs') as SVGPathElement | null;
+    this.glideArcGroup = document.getElementById('glide-arc-group') as SVGGElement | null;
+    this.glideArcFill = document.getElementById('glide-arc-fill') as SVGPathElement | null;
+    this.focusArcGroup = document.getElementById('focus-arc-group') as SVGGElement | null;
+    this.focusArcFill = document.getElementById('focus-arc-fill') as SVGPathElement | null;
+    this.perkDraftBannerEl = document.getElementById('perk-draft-banner');
+    this.perkDraftCardsEl = document.getElementById('perk-draft-cards');
+    this.perkDraftTimerEl = document.getElementById('perk-draft-timer');
+    this.threatChevrons = Array.from(
+      document.querySelectorAll<HTMLElement>('#threat-ring .threat-chevron')
+    );
+
+    this.killFeed = document.getElementById('kill-feed')!;
+    this.hitmarker = document.getElementById('hitmarker')!;
+    this.damageVignette = document.getElementById('damage-vignette')!;
+    this.rushVignette = document.getElementById('rush-vignette')!;
+    this.infraredVignette = document.getElementById('infrared-vignette');
+
+    this.muteBtn = document.getElementById('mute-btn') as HTMLButtonElement | null;
+    this.fovSlider = document.getElementById('fov-slider') as HTMLInputElement | null;
+    this.fovValueEl = document.getElementById('fov-value');
+    this.sensitivitySlider = document.getElementById('sensitivity-slider') as HTMLInputElement | null;
+    this.sensitivityValue = document.getElementById('sensitivity-value');
+    this.volumeSlider = document.getElementById('volume-slider') as HTMLInputElement | null;
+    this.volumeValueEl = document.getElementById('volume-value');
+
+    this.initClickIsolation();
+    this.updateFeathers(GameConfig.player.maxFeathers, GameConfig.player.maxFeathers);
+  }
+
+  private initClickIsolation(): void {
+    const stopProp = (e: Event) => e.stopPropagation();
+    const panels = [
+      this.settingsDrawerEl,
+      this.wardrobeDrawerEl,
+      this.pauseMenuEl,
+      this.titleScreenEl,
+      this.skipWarmupBtn,
+    ];
+    for (const p of panels) {
+      if (!p) continue;
+      p.addEventListener('click', stopProp);
+      p.addEventListener('mousedown', stopProp);
+      p.addEventListener('pointerdown', stopProp);
+    }
+  }
+
+  public setScreen(screen: GameScreen, pointerLocked: boolean): void {
+    this.currentScreen = screen;
+    const isPlaying = screen === 'playing';
+
+    if (this.titleScreenEl) {
+      this.titleScreenEl.style.display = screen === 'title' ? 'flex' : 'none';
+    }
+    if (this.pauseMenuEl) {
+      this.pauseMenuEl.hidden = screen !== 'paused';
+    }
+    if (this.deathScreenEl) {
+      this.deathScreenEl.hidden = screen !== 'dead';
+    }
+    if (screen === 'playing' || screen === 'dead') {
+      this.openSettingsDrawer(false);
+      this.openWardrobeDrawer(false);
+    }
+
+    this.hudOverlay.dataset.active = String(isPlaying);
+    this.hudOverlay.dataset.pointerLocked = String(pointerLocked);
+    if (!isPlaying) {
+      this.rushVignette.classList.remove('active');
+      this.updateInfraredVisor(false);
+      this.updateSpeedLines(0);
+    }
+  }
+
+  public setActive(active: boolean, pointerLocked: boolean = active): void {
+    if (this.currentScreen === 'dead') {
+      this.hudOverlay.dataset.pointerLocked = String(pointerLocked);
+      return;
+    }
+    if (active) {
+      this.setScreen('playing', pointerLocked);
+    } else if (this.currentScreen === 'playing') {
+      this.setScreen('paused', false);
+    } else {
+      this.setScreen(this.currentScreen, pointerLocked);
+    }
+  }
+
+  public openSettingsDrawer(open: boolean): void {
+    if (!this.settingsDrawerEl) return;
+    this.settingsDrawerEl.hidden = !open;
+    if (open) {
+      this.openWardrobeDrawer(false);
+    }
+  }
+
+  public openWardrobeDrawer(open: boolean): void {
+    if (!this.wardrobeDrawerEl) return;
+    this.wardrobeDrawerEl.hidden = !open;
+    if (open) {
+      this.openSettingsDrawer(false);
+    }
+  }
+
+  public bindMenuActions(
+    callbacks: HUDMenuCallbacks,
+    initial: {
+      fov: number;
+      sens: number;
+      volume: number;
+      muted: boolean;
+      finish: WardrobeFinish;
+    }
+  ): void {
+    this.callbacks = callbacks;
+
+    if (this.fovSlider) {
+      this.fovSlider.value = String(Math.round(initial.fov));
+    }
+    if (this.fovValueEl) {
+      this.fovValueEl.textContent = `${Math.round(initial.fov)}°`;
+    }
+    if (this.sensitivitySlider) {
+      this.sensitivitySlider.value = String(initial.sens);
+    }
+    if (this.sensitivityValue) {
+      this.sensitivityValue.textContent = `${initial.sens.toFixed(2)}×`;
+    }
+    if (this.volumeSlider) {
+      const pct = Math.round(initial.volume * 100);
+      this.volumeSlider.value = String(pct);
+      if (this.volumeValueEl) this.volumeValueEl.textContent = `${pct}%`;
+    }
+    this.setMuted(initial.muted);
+    this.highlightWardrobeFinish(initial.finish);
+
+    if (this.menusBound) return;
+    this.menusBound = true;
+
+    document.getElementById('btn-play-survival')?.addEventListener('click', () => {
+      this.callbacks?.onPlaySurvival();
+    });
+    const classicBtn = document.getElementById('btn-play-classic') as HTMLButtonElement | null;
+    classicBtn?.addEventListener('click', () => {
+      if (classicBtn.disabled) return;
+      this.callbacks?.onPlayClassic();
+    });
+    this.skipWarmupBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks?.onSkipWarmup?.();
+    });
+    document.getElementById('btn-wardrobe')?.addEventListener('click', () => {
+      this.openWardrobeDrawer(Boolean(this.wardrobeDrawerEl?.hidden));
+    });
+    document.getElementById('btn-settings')?.addEventListener('click', () => {
+      this.openSettingsDrawer(Boolean(this.settingsDrawerEl?.hidden));
+    });
+    document.getElementById('btn-close-settings')?.addEventListener('click', () => {
+      this.openSettingsDrawer(false);
+    });
+    document.getElementById('btn-close-wardrobe')?.addEventListener('click', () => {
+      this.openWardrobeDrawer(false);
+    });
+
+    document.getElementById('btn-resume')?.addEventListener('click', () => {
+      this.callbacks?.onResume();
+    });
+    document.getElementById('btn-pause-restart')?.addEventListener('click', () => {
+      this.callbacks?.onRestart();
+    });
+    document.getElementById('btn-pause-settings')?.addEventListener('click', () => {
+      this.openSettingsDrawer(true);
+    });
+    document.getElementById('btn-quit-title')?.addEventListener('click', () => {
+      this.callbacks?.onQuitToTitle();
+    });
+
+    document.getElementById('restart-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks?.onRestart();
+    });
+    document.getElementById('death-quit-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks?.onQuitToTitle();
+    });
+
+    this.muteBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks?.onMuteToggle();
+    });
+
+    if (this.fovSlider) {
+      const onFov = () => {
+        if (!this.fovSlider) return;
+        const val = Math.max(
+          GameConfig.player.minFov,
+          Math.min(GameConfig.player.maxFov, Number.parseFloat(this.fovSlider.value) || 92)
+        );
+        if (this.fovValueEl) this.fovValueEl.textContent = `${Math.round(val)}°`;
+        this.callbacks?.onFovChange(val);
+      };
+      this.fovSlider.addEventListener('input', onFov);
+      this.fovSlider.addEventListener('change', onFov);
+    }
+
+    if (this.sensitivitySlider) {
+      const onSens = () => {
+        if (!this.sensitivitySlider) return;
+        const val = Math.min(2.0, Math.max(0.2, Number.parseFloat(this.sensitivitySlider.value) || 1.0));
+        if (this.sensitivityValue) this.sensitivityValue.textContent = `${val.toFixed(2)}×`;
+        this.callbacks?.onSensitivityChange(val);
+      };
+      this.sensitivitySlider.addEventListener('input', onSens);
+      this.sensitivitySlider.addEventListener('change', onSens);
+    }
+
+    if (this.volumeSlider) {
+      const onVol = () => {
+        if (!this.volumeSlider) return;
+        const pct = Math.min(100, Math.max(0, Number.parseFloat(this.volumeSlider.value) || 0));
+        if (this.volumeValueEl) this.volumeValueEl.textContent = `${Math.round(pct)}%`;
+        this.callbacks?.onVolumeChange(pct / 100);
+      };
+      this.volumeSlider.addEventListener('input', onVol);
+      this.volumeSlider.addEventListener('change', onVol);
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('.wardrobe-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fin = (btn.dataset.finish as WardrobeFinish) ?? 'rosso';
+        this.highlightWardrobeFinish(fin);
+        this.callbacks?.onWardrobeChange(fin);
+      });
+    });
+  }
+
+  private highlightWardrobeFinish(finish: WardrobeFinish): void {
+    document.querySelectorAll<HTMLButtonElement>('.wardrobe-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.finish === finish);
+    });
+  }
+
+  public updateFeathers(
+    feathers: number,
+    maxFeathers: number = GameConfig.player.maxFeathers
+  ): void {
+    const safeMax = Math.max(0, Math.round(maxFeathers));
+    const clamped = Math.max(0, Math.min(safeMax, Math.round(feathers)));
+    const prevFeathers = this.lastFeathers;
+    const broke = prevFeathers !== -1 && clamped < prevFeathers;
+    const healed = prevFeathers !== -1 && clamped > prevFeathers;
+    this.lastFeathers = clamped;
+
+    const countStr = String(clamped);
+    this.feathersContainer.dataset.feathers = countStr;
+    this.hudOverlay.dataset.feathers = countStr;
+
+    let html = '';
+    for (let i = 0; i < safeMax; i++) {
+      if (i < clamped) {
+        const justHealed = healed && i >= prevFeathers;
+        html += `<span class="feather-slot intact${justHealed ? ' just-healed' : ''}">${FEATHER_SVG}</span>`;
+      } else {
+        // Broken slot intentionally contains zero <svg> elements
+        html += '<span class="feather-slot broken" aria-hidden="true"></span>';
+      }
+    }
+    this.feathersContainer.innerHTML = html;
+
+    if (this.featherCountEl) {
+      this.featherCountEl.textContent = `${clamped}/${safeMax}`;
+    }
+    if (this.bottomLeftHudEl) {
+      this.bottomLeftHudEl.dataset.critical = String(clamped > 0 && clamped <= 1);
+    }
+
+    if (broke) {
+      if (this.featherBreakTimeoutId !== null) {
+        window.clearTimeout(this.featherBreakTimeoutId);
+      }
+      this.feathersContainer.classList.remove('feather-break');
+      void this.feathersContainer.offsetWidth;
+      this.feathersContainer.classList.add('feather-break');
+      this.featherBreakTimeoutId = window.setTimeout(() => {
+        this.feathersContainer.classList.remove('feather-break');
+        this.featherBreakTimeoutId = null;
+      }, 280);
+
+      if (this.bottomLeftHudEl) {
+        if (this.featherHitTimeoutId !== null) {
+          window.clearTimeout(this.featherHitTimeoutId);
+        }
+        if (this.featherHealTimeoutId !== null) {
+          window.clearTimeout(this.featherHealTimeoutId);
+          this.featherHealTimeoutId = null;
+        }
+        this.bottomLeftHudEl.classList.remove('hit-flash', 'heal-pulse');
+        void this.bottomLeftHudEl.offsetWidth;
+        this.bottomLeftHudEl.dataset.healthState = 'hit';
+        this.bottomLeftHudEl.classList.add('hit-flash');
+        this.featherHitTimeoutId = window.setTimeout(() => {
+          if (this.bottomLeftHudEl) {
+            this.bottomLeftHudEl.classList.remove('hit-flash');
+            this.bottomLeftHudEl.dataset.healthState = 'normal';
+          }
+          this.featherHitTimeoutId = null;
+        }, 340);
+      }
+    } else if (healed && this.bottomLeftHudEl) {
+      if (this.featherHealTimeoutId !== null) {
+        window.clearTimeout(this.featherHealTimeoutId);
+      }
+      if (this.featherHitTimeoutId !== null) {
+        window.clearTimeout(this.featherHitTimeoutId);
+        this.featherHitTimeoutId = null;
+      }
+      this.bottomLeftHudEl.classList.remove('hit-flash', 'heal-pulse');
+      void this.bottomLeftHudEl.offsetWidth;
+      this.bottomLeftHudEl.dataset.healthState = 'heal';
+      this.bottomLeftHudEl.classList.add('heal-pulse');
+      this.featherHealTimeoutId = window.setTimeout(() => {
+        if (this.bottomLeftHudEl) {
+          this.bottomLeftHudEl.classList.remove('heal-pulse');
+          this.bottomLeftHudEl.dataset.healthState = 'normal';
+        }
+        this.featherHealTimeoutId = null;
+      }, 440);
+    }
+  }
+
+  public updateScore(score: number): void {
+    const text = String(score);
+    this.scoreEl.textContent = text;
+    this.scoreEl.dataset.score = text;
+    this.hudOverlay.dataset.score = text;
+  }
+
+  public updateStyle(multiplier: number, rankLabel: string, heatRatio: number): void {
+    if (this.styleBadgeEl) {
+      this.styleBadgeEl.textContent = `x${multiplier}`;
+      this.styleBadgeEl.className = `style-badge rank-${Math.min(5, Math.max(1, multiplier))}`;
+    }
+    if (this.styleRankEl) {
+      this.styleRankEl.textContent = rankLabel;
+    }
+    if (this.styleHeatFill) {
+      const pct = Math.max(0, Math.min(100, heatRatio * 100));
+      this.styleHeatFill.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+
+  public updateSpeedLines(intensity: number): void {
+    if (!this.speedLinesEl) return;
+    const clamped = Math.max(0, Math.min(1, intensity));
+    this.speedLinesEl.style.opacity = clamped.toFixed(2);
+  }
+
+  public updateInfraredVisor(active: boolean): void {
+    const show = active && this.hudOverlay.dataset.active !== 'false';
+    this.hudOverlay.dataset.infrared = String(show);
+    if (this.infraredVignette) {
+      this.infraredVignette.classList.toggle('active', show);
+    }
+  }
+
+  public updateReticleArcs(
+    fizzPressure: number,
+    railgunCharge: number,
+    isCharging: boolean,
+    isRush: boolean,
+    rushRemaining: number,
+    rushDuration: number,
+    wingGlideRatio: number,
+    isGrounded: boolean,
+    isGoldLock: boolean,
+    focusSlowMoRatio: number = 1.0,
+    isInfraredActive: boolean = false
+  ): void {
+    const state: CombatState = isRush
+      ? 'RUSH'
+      : fizzPressure > 0
+        ? 'LOADED'
+        : 'IN_FLIGHT';
+    this.hudOverlay.dataset.weaponState = state;
+    this.crosshairDot.dataset.weaponState = state;
+    this.crosshairDot.dataset.state = state;
+    this.hudOverlay.dataset.rushRemaining = isRush
+      ? Math.max(0, rushRemaining).toFixed(2)
+      : '0.00';
+
+    if (isRush) {
+      this.crosshairDot.className = 'crosshair-dot rush-active';
+      if (this.hudOverlay.dataset.active !== 'false') {
+        this.rushVignette.classList.add('active');
+      }
+    } else if (fizzPressure <= 0) {
+      this.crosshairDot.className = 'crosshair-dot in-flight';
+      this.rushVignette.classList.remove('active');
+    } else {
+      this.crosshairDot.className = isGoldLock
+        ? 'crosshair-dot loaded gold-locked'
+        : 'crosshair-dot loaded';
+      this.rushVignette.classList.remove('active');
+    }
+
+    if (this.goldLockRing) {
+      this.goldLockRing.classList.toggle('locked', isGoldLock && !isRush);
+    }
+
+    // Left Bracket: Fizz Pressure / Railgun Charge / Overdrive timer
+    if (this.fizzArcFill) {
+      let frac = Math.max(0, Math.min(1, fizzPressure / 100));
+      let color = '#34d399';
+      let showSegs = true;
+
+      if (isRush) {
+        frac = Math.max(0, Math.min(1, rushRemaining / Math.max(0.01, rushDuration)));
+        color = '#f97316';
+        showSegs = false;
+      } else if (isCharging) {
+        frac = Math.max(0.05, Math.min(1, railgunCharge));
+        color =
+          railgunCharge >= 0.99
+            ? '#fff066'
+            : railgunCharge >= GameConfig.combat.railgunMinCharge
+              ? '#ffd32a'
+              : '#fbbf24';
+        showSegs = false;
+      } else if (frac <= 0.26) {
+        color = '#f97316';
+      }
+
+      const offset = (ARC_LEN * (1 - frac)).toFixed(2);
+      this.fizzArcFill.style.strokeDashoffset = offset;
+      this.fizzArcFill.setAttribute('stroke', color);
+      if (this.fizzArcSegs) {
+        this.fizzArcSegs.style.opacity = showSegs ? '1' : '0';
+      }
+    }
+
+    // Right Bracket: Wing-Glide Stamina (invisible on ground when full)
+    if (this.glideArcGroup && this.glideArcFill) {
+      const clampedGlide = Math.max(0, Math.min(1, wingGlideRatio));
+      const showGlide = !isGrounded || clampedGlide < 0.98;
+      this.glideArcGroup.style.opacity = showGlide ? '1' : '0';
+      this.glideArcFill.style.strokeDashoffset = (ARC_LEN * (1 - clampedGlide)).toFixed(2);
+    }
+
+    // Bottom Inner Arc: Focus Slow-Mo Gauge
+    if (this.focusArcGroup && this.focusArcFill) {
+      const clampedFocus = Math.max(0, Math.min(1, focusSlowMoRatio));
+      const showFocus = isInfraredActive || clampedFocus < 0.98;
+      this.focusArcGroup.style.opacity = showFocus ? '1' : '0';
+      this.focusArcFill.style.strokeDashoffset = (FOCUS_ARC_LEN * (1 - clampedFocus)).toFixed(2);
+      const focusColor = isInfraredActive && clampedFocus > 0.25 ? '#ffd32a' : '#38bdf8';
+      this.focusArcFill.setAttribute('stroke', focusColor);
+    }
+  }
+
+  public updateWeaponState(
+    hasCork: boolean,
+    isRush: boolean,
+    rushTimer: number,
+    rushDuration: number = GameConfig.combat.rushDuration
+  ): void {
+    this.updateReticleArcs(
+      hasCork ? 100 : 0,
+      0,
+      false,
+      isRush,
+      rushTimer,
+      rushDuration,
+      1,
+      true,
+      false
+    );
+  }
+
+  public updateThreatChevrons(
+    anglesRad: readonly number[],
+    intensities: readonly number[]
+  ): void {
+    const count = Math.min(anglesRad.length, this.threatChevrons.length);
+    for (let i = 0; i < this.threatChevrons.length; i++) {
+      const el = this.threatChevrons[i];
+      if (i < count) {
+        const deg = (anglesRad[i] * 180) / Math.PI;
+        el.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+        el.style.opacity = String(Math.max(0.25, Math.min(1, intensities[i] ?? 0.8)));
+      } else {
+        el.style.opacity = '0';
+      }
+    }
+  }
+
+  public showKillNotification(text: string, kind?: KillSource): void {
+    if (this.killTimeoutId !== null) {
+      window.clearTimeout(this.killTimeoutId);
+    }
+
+    const resolvedKind: KillSource =
+      kind ??
+      (/bank/i.test(text)
+        ? 'ricochet'
+        : /toothpick|shiv/i.test(text)
+          ? 'toothpick'
+          : 'direct');
+
+    this.killCount += 1;
+    if (resolvedKind === 'ricochet' || resolvedKind === 'railgun') {
+      this.bankCount += 1;
+      if (this.bankCounterEl) {
+        this.bankCounterEl.textContent = `${this.bankCount} BANK`;
+        this.bankCounterEl.hidden = false;
+      }
+    }
+    const killsStr = String(this.killCount);
+    this.hudOverlay.dataset.kills = killsStr;
+    this.killFeed.dataset.kills = killsStr;
+    this.killFeed.dataset.killKind = resolvedKind;
+    this.killFeed.textContent = text;
+
+    this.killFeed.className = 'kill-feed';
+    void this.killFeed.offsetWidth;
+    this.killFeed.className = `kill-feed show kill-${resolvedKind}`;
+
+    this.killTimeoutId = window.setTimeout(() => {
+      this.killFeed.classList.remove('show');
+      this.killTimeoutId = null;
+    }, 1250);
+  }
+
+  public showHitmarker(kind: HitFeedbackKind = 'normal'): void {
+    if (this.hitmarkerTimeoutId !== null) {
+      window.clearTimeout(this.hitmarkerTimeoutId);
+    }
+
+    this.hitmarker.dataset.kind = kind;
+    this.hitmarker.className = 'hitmarker';
+    void this.hitmarker.offsetWidth;
+    this.hitmarker.className = `hitmarker show kind-${kind}`;
+
+    this.hitmarkerTimeoutId = window.setTimeout(() => {
+      this.hitmarker.classList.remove('show');
+      this.hitmarkerTimeoutId = null;
+    }, 150);
+  }
+
+  public flashDamage(isRushDamage: boolean = false): void {
+    if (this.damageTimeoutId !== null) {
+      window.clearTimeout(this.damageTimeoutId);
+    }
+
+    this.damageVignette.className = isRushDamage
+      ? 'vignette damage-vignette show rush-damage'
+      : 'vignette damage-vignette show';
+
+    this.damageTimeoutId = window.setTimeout(() => {
+      this.damageVignette.classList.remove('show', 'rush-damage');
+      this.damageTimeoutId = null;
+    }, 240);
+  }
+
+  public setMuted(muted: boolean): void {
+    if (!this.muteBtn) return;
+    this.muteBtn.dataset.muted = String(muted);
+    this.muteBtn.setAttribute('aria-pressed', String(muted));
+    this.muteBtn.textContent = muted ? 'SOUND: MUTED [M]' : 'SOUND: ON [M]';
+  }
+
+  public updateWave(wave: number): void {
+    this.updateWaveProgress(wave, 1, 1, wave > 0 && wave % 5 === 0);
+  }
+
+  public updateWaveProgress(
+    wave: number,
+    remaining: number,
+    total: number,
+    isFrenzy: boolean
+  ): void {
+    const w = Math.max(0, Math.round(wave));
+    const str = String(w);
+    this.hudOverlay.dataset.wave = str;
+    if (w === 0) {
+      if (this.wavePrefixEl) this.wavePrefixEl.hidden = true;
+      if (this.waveValueEl) {
+        this.waveValueEl.textContent = 'WARMUP';
+        this.waveValueEl.dataset.wave = '0';
+      }
+      if (this.waveFrenzyPill) {
+        this.waveFrenzyPill.hidden = true;
+      }
+      if (this.skipWarmupBtn) {
+        this.skipWarmupBtn.hidden = false;
+      }
+    } else {
+      if (this.wavePrefixEl) this.wavePrefixEl.hidden = false;
+      if (this.waveValueEl) {
+        this.waveValueEl.textContent = w < 10 ? `0${w}` : str;
+        this.waveValueEl.dataset.wave = str;
+      }
+      if (this.waveFrenzyPill) {
+        this.waveFrenzyPill.hidden = !isFrenzy;
+      }
+      if (this.skipWarmupBtn) {
+        this.skipWarmupBtn.hidden = true;
+      }
+    }
+    if (this.waveProgressFill) {
+      const pct = total > 0 ? Math.max(0, Math.min(100, (remaining / total) * 100)) : 0;
+      this.waveProgressFill.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+
+  public showWaveBanner(wave: number, isFrenzy: boolean = wave > 0 && wave % 5 === 0): void {
+    if (!this.waveBannerEl) return;
+    if (this.waveBannerTimeoutId !== null) {
+      window.clearTimeout(this.waveBannerTimeoutId);
+    }
+    const w = Math.max(0, Math.round(wave));
+    if (w === 0) {
+      this.waveBannerEl.textContent = 'WARMUP';
+    } else {
+      const label = w < 10 ? `0${w}` : String(w);
+      this.waveBannerEl.textContent = isFrenzy
+        ? `WAVE ${label} // FLOCK FRENZY`
+        : `WAVE ${label}`;
+    }
+    this.waveBannerEl.classList.remove('show');
+    void this.waveBannerEl.offsetWidth;
+    this.waveBannerEl.classList.add('show');
+    this.waveBannerTimeoutId = window.setTimeout(() => {
+      this.waveBannerEl?.classList.remove('show');
+      this.waveBannerTimeoutId = null;
+    }, 2000);
+  }
+
+  public showDeathScreen(
+    wave: number,
+    score: number,
+    kills: number,
+    banks: number,
+    maxStyle: number = 1
+  ): void {
+    this.setScreen('dead', true);
+    if (this.deathWaveEl) this.deathWaveEl.textContent = String(wave);
+    if (this.deathScoreEl) this.deathScoreEl.textContent = String(score);
+    if (this.deathKillsEl) this.deathKillsEl.textContent = String(kills);
+    if (this.deathBanksEl) this.deathBanksEl.textContent = String(banks);
+    if (this.deathStyleEl) this.deathStyleEl.textContent = `x${maxStyle}`;
+  }
+
+  public hideDeathScreen(): void {
+    if (this.deathScreenEl) {
+      this.deathScreenEl.hidden = true;
+    }
+  }
+
+  public showPerkDraft(cards: readonly FizzPerkCard[], remainingSec?: number): void {
+    if (!this.perkDraftBannerEl || !this.perkDraftCardsEl) return;
+
+    this.perkDraftCardsEl.replaceChildren();
+    const displayCards = cards.slice(0, 3);
+    displayCards.forEach((card, idx) => {
+      const cardEl = document.createElement('div');
+      cardEl.className = 'perk-card';
+      cardEl.dataset.perkId = card.id;
+
+      const topEl = document.createElement('div');
+      topEl.className = 'perk-card-top';
+
+      const keyBadge = document.createElement('span');
+      keyBadge.className = 'perk-key-badge';
+      keyBadge.textContent = `[${idx + 1}]`;
+
+      const badge = document.createElement('span');
+      badge.className = 'perk-badge';
+      badge.textContent = card.badge;
+
+      topEl.append(keyBadge, badge);
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'perk-title';
+      titleEl.textContent = card.title;
+
+      const descEl = document.createElement('div');
+      descEl.className = 'perk-desc';
+      descEl.textContent = card.desc;
+
+      cardEl.append(topEl, titleEl, descEl);
+      this.perkDraftCardsEl!.appendChild(cardEl);
+    });
+
+    if (typeof remainingSec === 'number') {
+      this.updatePerkDraftTimer(remainingSec);
+    } else if (this.perkDraftTimerEl) {
+      this.perkDraftTimerEl.textContent = '';
+      this.perkDraftTimerEl.classList.remove('urgent');
+    }
+
+    this.perkDraftBannerEl.hidden = false;
+  }
+
+  public updatePerkDraftTimer(remainingSec: number): void {
+    if (!this.perkDraftTimerEl) return;
+    const clamped = Math.max(0, remainingSec);
+    this.perkDraftTimerEl.textContent = `${Math.ceil(clamped)}s`;
+    this.perkDraftTimerEl.classList.toggle('urgent', clamped <= 3.0);
+  }
+
+  public hidePerkDraft(): void {
+    if (this.perkDraftBannerEl) {
+      this.perkDraftBannerEl.hidden = true;
+    }
+    if (this.perkDraftCardsEl) {
+      this.perkDraftCardsEl.replaceChildren();
+    }
+    if (this.perkDraftTimerEl) {
+      this.perkDraftTimerEl.textContent = '';
+      this.perkDraftTimerEl.classList.remove('urgent');
+    }
+  }
+
+  public isPerkDraftVisible(): boolean {
+    return Boolean(this.perkDraftBannerEl && !this.perkDraftBannerEl.hidden);
+  }
+
+  public resetStats(): void {
+    this.killCount = 0;
+    this.bankCount = 0;
+    this.lastFeathers = -1;
+    if (this.featherHitTimeoutId !== null) {
+      window.clearTimeout(this.featherHitTimeoutId);
+      this.featherHitTimeoutId = null;
+    }
+    if (this.featherHealTimeoutId !== null) {
+      window.clearTimeout(this.featherHealTimeoutId);
+      this.featherHealTimeoutId = null;
+    }
+    if (this.bottomLeftHudEl) {
+      this.bottomLeftHudEl.classList.remove('hit-flash', 'heal-pulse');
+      this.bottomLeftHudEl.dataset.healthState = 'normal';
+      this.bottomLeftHudEl.dataset.critical = 'false';
+    }
+    this.hidePerkDraft();
+    this.hudOverlay.dataset.kills = '0';
+    this.updateInfraredVisor(false);
+    if (this.bankCounterEl) {
+      this.bankCounterEl.textContent = '0 BANK';
+      this.bankCounterEl.hidden = true;
+    }
+    this.updateScore(0);
+    this.updateStyle(1, 'STRADA', 0);
+    this.updateWaveProgress(1, 1, 1, false);
+    this.updateFeathers(GameConfig.player.maxFeathers, GameConfig.player.maxFeathers);
+  }
+}

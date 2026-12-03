@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#12100e" stroke="#d95d39" stroke-width="3" />
+
+  <!-- Sleek street-pigeon feather silhouette (diagonal sweep) -->
+  <path
+    d="M12 49c3.5-10.5 10.5-18.5 21.5-23.5 5.2-2.4 10.5-3.3 15.5-2.8-1.4 5.4-4.2 10.8-9 15.4-6.2 5.9-14.2 9.4-22.8 10.2l-2.6 4.7-2.6-1.2z"
+    fill="#fdf6e9"
+    stroke="#12100e"
+    stroke-width="1.6"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M16 47L43 26"
+    stroke="#d95d39"
+    stroke-width="2"
+    stroke-linecap="round"
+  />
+
+  <!-- Popping golden champagne cork (angled upward-right) -->
+  <g transform="translate(39 20) rotate(-32)">
+    <rect x="-6.5" y="-11" width="13" height="9" rx="3.5" fill="#ffd32a" stroke="#12100e" stroke-width="1.6" />
+    <rect x="-4.5" y="-2.5" width="9" height="8" rx="1.5" fill="#d95d39" stroke="#12100e" stroke-width="1.5" />
+    <line x1="-5" y1="-6.5" x2="5" y2="-6.5" stroke="#fdf6e9" stroke-width="1.4" stroke-linecap="round" />
+  </g>
+
+  <!-- Fizzy champagne sparkles -->
+  <circle cx="52" cy="12" r="2.6" fill="#ffd32a" />
+  <circle cx="44" cy="9" r="1.6" fill="#fdf6e9" />
+  <circle cx="55" cy="21" r="1.8" fill="#fdf6e9" />
+  <path d="M27 15l1.6-3.2 1.6 3.2 3.2 1.6-3.2 1.6-1.6 3.2-1.6-3.2-3.2-1.6z" fill="#ffd32a" />
+</svg>
