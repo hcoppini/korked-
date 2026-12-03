@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { GameConfig } from '../config/GameConfig.js';
 import type {
   ArenaBox,
+  BorderEdge,
   ColliderSet,
   DistrictAnchor,
   DistrictId,
   DistrictZone,
   LevelBlueprint,
+  PerimeterGateSpawn,
 } from '../types/WorldTypes.js';
 import type {
   DamageResult,
@@ -93,6 +95,7 @@ export class AlleyLevel {
       moveColliders,
       arenaBoxes: [],
       districts: [],
+      perimeterGates: [],
     };
 
     this.textures = createAlleyTextures(4);
@@ -151,6 +154,7 @@ export class AlleyLevel {
     return {
       colliders: this.colliderSet,
       spawnPoints: this.spawnPoints,
+      perimeterGates: this.colliderSet.perimeterGates,
       getSafeSpawnPoint: (avoidPositions: THREE.Vector3[], minDistance?: number) =>
         this.getSafeSpawnPoint(avoidPositions, minDistance),
     };
@@ -317,6 +321,9 @@ export class AlleyLevel {
     this.colliderSet.arenaBoxes.length = 0;
     if (this.colliderSet.districts) {
       this.colliderSet.districts.length = 0;
+    }
+    if (this.colliderSet.perimeterGates) {
+      this.colliderSet.perimeterGates.length = 0;
     }
   }
 
@@ -2130,6 +2137,32 @@ export class AlleyLevel {
     addTownhouse('th_w8', -arenaHalf, 45.5, 12.0, 12.5, creamTallMat, 'w', true);
     addTownhouse('th_w9', -arenaHalf, 56.75, 10.5, 11.0, terracottaTallMat, 'w', false);
 
+    // Outer perimeter sniper watch-balconies overlooking N/S/W approaches (36m+ from center)
+    addBoxCollider('perch_balcony_nw', -26.0, 5.4, -59.8, 6.0, 0.5, 4.4, archTravertineMat, {
+      isBankWall: true,
+      isLowProp: false,
+      isWalkable: true,
+      district: 'market',
+    });
+    addBoxCollider('perch_balcony_ne', 21.5, 5.4, -59.8, 6.0, 0.5, 4.4, archTravertineMat, {
+      isBankWall: true,
+      isLowProp: false,
+      isWalkable: true,
+      district: 'canal',
+    });
+    addBoxCollider('perch_balcony_s', 10.0, 5.4, 59.8, 6.0, 0.5, 4.4, archTravertineMat, {
+      isBankWall: true,
+      isLowProp: false,
+      isWalkable: true,
+      district: 'rooftops',
+    });
+    addBoxCollider('perch_balcony_w', -59.8, 5.4, 10.0, 4.4, 0.5, 6.0, archTravertineMat, {
+      isBankWall: true,
+      isLowProp: false,
+      isWalkable: true,
+      district: 'market',
+    });
+
     // Wrought-Iron Gated Side-Street Vistas
     const addGatedSideStreet = (id: string, x: number, z: number, side: 'n' | 's' | 'w'): void => {
       const gateGroup = new THREE.Group();
@@ -2351,8 +2384,7 @@ export class AlleyLevel {
         anchor(-1.0, 0, 14.0, 'plaza', 'doorway'),
         anchor(-3.5, esplanadeNorthH, -17.5, 'plaza', 'balcony', makeBounds(-20.5, -21.5, 13.5, -13.5)),
         anchor(-18.5, esplanadeWestH, -2.0, 'plaza', 'balcony', makeBounds(-22.5, -13.5, -14.5, 9.5)),
-        anchor(-9.0, 4.6, 19.0, 'plaza', 'perch', makeBounds(-14.0, 15.5, -4.0, 22.5)),
-        anchor(11.5, 4.68, -1.5, 'plaza', 'perch', makeBounds(10.6, -5.7, 12.4, 2.7)),
+        anchor(-9.0, 4.6, 19.0, 'plaza', 'balcony', makeBounds(-14.0, 15.5, -4.0, 22.5)),
       ],
     };
 
@@ -2373,7 +2405,10 @@ export class AlleyLevel {
         anchor(-29.5, 0, -32.0, 'market', 'doorway'),
         anchor(-48.0, 5.2, -23.0, 'market', 'perch', makeBounds(-54.0, -28.0, -42.0, -18.0)),
         anchor(-29.5, 5.4, -41.0, 'market', 'perch', makeBounds(-35.0, -46.0, -24.0, -36.0)),
+        anchor(-11.0, 5.8, -41.5, 'market', 'perch', makeBounds(-16.0, -46.0, -6.0, -37.0)),
         anchor(-49.0, 4.8, 0.0, 'market', 'perch', makeBounds(-54.0, -6.0, -44.0, 6.0)),
+        anchor(-26.0, 5.9, -59.5, 'market', 'perch', makeBounds(-29.0, -62.0, -23.0, -57.6)),
+        anchor(-59.5, 5.9, 10.0, 'market', 'perch', makeBounds(-62.0, 7.0, -57.6, 13.0)),
       ],
     };
 
@@ -2396,6 +2431,9 @@ export class AlleyLevel {
         anchor(56.25, 3.6, -2.0, 'canal', 'balcony', makeBounds(53.0, -22.0, 59.5, 18.0)),
         anchor(42.5, 3.2, 0.0, 'canal', 'perch', makeBounds(40.4, -2.9, 44.6, 2.9)),
         anchor(28.0, 4.6, -36.5, 'canal', 'perch', makeBounds(22.0, -42.0, 34.0, -31.0)),
+        anchor(56.25, 3.6, -14.0, 'canal', 'perch', makeBounds(53.0, -22.0, 59.5, 18.0)),
+        anchor(56.25, 3.6, 12.0, 'canal', 'perch', makeBounds(53.0, -22.0, 59.5, 18.0)),
+        anchor(21.5, 5.9, -59.5, 'canal', 'perch', makeBounds(18.5, -62.0, 24.5, -57.6)),
       ],
     };
 
@@ -2416,8 +2454,11 @@ export class AlleyLevel {
         anchor(-21.0, 2.8, 36.0, 'rooftops', 'balcony', makeBounds(-28.0, 30.0, -14.0, 42.0)),
         anchor(15.0, 3.4, 48.5, 'rooftops', 'balcony', makeBounds(8.0, 43.0, 22.0, 54.0)),
         anchor(-40.0, 3.6, 30.0, 'rooftops', 'perch', makeBounds(-46.0, 24.0, -34.0, 36.0)),
+        anchor(-45.0, 4.8, 46.0, 'rooftops', 'perch', makeBounds(-52.0, 40.0, -38.0, 52.0)),
         anchor(-19.0, 5.4, 50.0, 'rooftops', 'perch', makeBounds(-26.0, 45.0, -12.0, 55.0)),
-        anchor(8.0, 4.2, 33.0, 'rooftops', 'perch', makeBounds(-2.0, 28.0, 18.0, 38.0)),
+        anchor(15.0, 3.4, 48.5, 'rooftops', 'perch', makeBounds(8.0, 43.0, 22.0, 54.0)),
+        anchor(14.5, 4.2, 35.5, 'rooftops', 'perch', makeBounds(-2.0, 28.0, 18.0, 38.0)),
+        anchor(10.0, 5.9, 59.5, 'rooftops', 'perch', makeBounds(7.0, 57.6, 13.0, 62.0)),
       ],
     };
 
@@ -2432,6 +2473,58 @@ export class AlleyLevel {
         }
       }
     }
+
+    // =========================================================================
+    // OUTER PERIMETER GATE SPAWNS (20 total: 5 per N/S/E/W border, 45m–58m)
+    // =========================================================================
+    const makeGate = (
+      x: number,
+      y: number,
+      z: number,
+      edge: BorderEdge,
+      inwardYaw: number
+    ): PerimeterGateSpawn => ({
+      pos: new THREE.Vector3(x, y, z),
+      edge,
+      inwardYaw,
+    });
+
+    const yawNorth = 0; // faces +Z (south, inward from north border)
+    const yawSouth = Math.PI; // faces -Z (north, inward from south border)
+    const yawEast = -Math.PI / 2; // faces -X (west, inward from east border)
+    const yawWest = Math.PI / 2; // faces +X (east, inward from west border)
+
+    const perimeterGates: PerimeterGateSpawn[] = [
+      // North edge (5 gates, z in [-54, -45], radial distance 54.0m–57.9m)
+      makeGate(-36.5, 0, -45.0, 'north', yawNorth),
+      makeGate(-20.0, 0, -52.0, 'north', yawNorth),
+      makeGate(0.0, 0, -54.0, 'north', yawNorth),
+      makeGate(14.0, 0, -53.0, 'north', yawNorth),
+      makeGate(26.0, 0, -50.5, 'north', yawNorth),
+
+      // South edge (5 gates, z in [48, 56], radial distance 54.5m–57.5m)
+      makeGate(-31.0, 0, 48.0, 'south', yawSouth),
+      makeGate(-9.5, 0, 56.0, 'south', yawSouth),
+      makeGate(0.0, 0, 54.5, 'south', yawSouth),
+      makeGate(15.0, 0, 55.5, 'south', yawSouth),
+      makeGate(26.0, 0, 51.0, 'south', yawSouth),
+
+      // East edge (5 gates on Canal East Quay at bridge/promenade corridors, x in [49.5, 51.5])
+      makeGate(49.5, quayH, -29.5, 'east', yawEast),
+      makeGate(51.5, quayH, -11.5, 'east', yawEast),
+      makeGate(51.0, quayH, 0.0, 'east', yawEast),
+      makeGate(51.5, quayH, 11.5, 'east', yawEast),
+      makeGate(49.5, quayH, 29.5, 'east', yawEast),
+
+      // West edge (5 gates, x in [-57, -46.5], radial distance 55.4m–57.6m)
+      makeGate(-46.5, 0, -34.0, 'west', yawWest),
+      makeGate(-54.0, 0, -12.5, 'west', yawWest),
+      makeGate(-57.0, 0, 0.0, 'west', yawWest),
+      makeGate(-54.0, 0, 12.5, 'west', yawWest),
+      makeGate(-49.0, 0, 30.0, 'west', yawWest),
+    ];
+
+    this.colliderSet.perimeterGates = perimeterGates;
   }
 
   private buildDioramaHeroPigeon(

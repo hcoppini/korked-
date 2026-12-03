@@ -20,6 +20,10 @@ export interface CorkProjectileOptions {
   gravity?: number;
   maxBounces?: number;
   boreMult?: number;
+  pinballGrowth?: boolean;
+  pierceArmor?: boolean;
+  onDrillShockwave?: (hitPoint: THREE.Vector3, dir: THREE.Vector3) => void;
+  isShrapnel?: boolean;
   onMiss?: () => void;
   onHit?: (
     isRicochet: boolean,
@@ -78,6 +82,16 @@ const TRAIL_POOL_CAP = 24;
 const TRAIL_MIN_SEG_DIST_SQ = 0.35 * 0.35;
 const MAX_SUB_STEPS = 4;
 const NEAR_WALL_BACKTRACK = 0.35;
+const THROWN_SHIV_SPEED = 56.0;
+const THROWN_SHIV_MAX_RANGE = 18.0;
+const THROWN_SHIV_RADIUS = 0.07;
+const SHRAPNEL_SPEED = 46.0;
+const SHRAPNEL_MAX_BOUNCES = 2;
+const SHRAPNEL_SCALE = 0.65;
+const PINBALL_MAX_BOUNCES = 8;
+const PINBALL_RADIUS_GROWTH = 1.25;
+const PINBALL_SPEED_GROWTH = 1.15;
+const PINBALL_MAGNETISM_STEP_DEG = 4;
 
 // Shared geometries, materials, and pools (zero per-shot leak)
 let _corkGeo: THREE.CylinderGeometry | null = null;
@@ -85,6 +99,9 @@ let _bandGeo: THREE.CylinderGeometry | null = null;
 let _orbGeo: THREE.SphereGeometry | null = null;
 let _orbHaloGeo: THREE.TorusGeometry | null = null;
 let _sniperBoltGeo: THREE.CylinderGeometry | null = null;
+let _shivShaftGeo: THREE.ConeGeometry | null = null;
+let _shivOliveGeo: THREE.SphereGeometry | null = null;
+let _shivBandGeo: THREE.CylinderGeometry | null = null;
 let _corkMat: THREE.MeshLambertMaterial | null = null;
 let _railCorkMat: THREE.MeshBasicMaterial | null = null;
 let _bandMat: THREE.MeshBasicMaterial | null = null;
@@ -96,6 +113,9 @@ let _lockedOrbMat: THREE.MeshBasicMaterial | null = null;
 let _lockedHaloMat: THREE.MeshBasicMaterial | null = null;
 let _sniperBoltMat: THREE.MeshBasicMaterial | null = null;
 let _parriedOrbMat: THREE.MeshBasicMaterial | null = null;
+let _shivShaftMat: THREE.MeshLambertMaterial | null = null;
+let _shivOliveMat: THREE.MeshLambertMaterial | null = null;
+let _shivBandMat: THREE.MeshBasicMaterial | null = null;
 let _trailMat: THREE.MeshBasicMaterial | null = null;
 let _sharedTrailIndexAttr: THREE.Uint16BufferAttribute | null = null;
 const _trailPool: THREE.BufferGeometry[] = [];
@@ -743,6 +763,9 @@ function ensureSharedVisualResources(): {
   orbGeo: THREE.SphereGeometry;
   orbHaloGeo: THREE.TorusGeometry;
   sniperBoltGeo: THREE.CylinderGeometry;
+  shivShaftGeo: THREE.ConeGeometry;
+  shivOliveGeo: THREE.SphereGeometry;
+  shivBandGeo: THREE.CylinderGeometry;
   corkMat: THREE.MeshLambertMaterial;
   railCorkMat: THREE.MeshBasicMaterial;
   bandMat: THREE.MeshBasicMaterial;
@@ -754,6 +777,9 @@ function ensureSharedVisualResources(): {
   lockedHaloMat: THREE.MeshBasicMaterial;
   sniperBoltMat: THREE.MeshBasicMaterial;
   parriedOrbMat: THREE.MeshBasicMaterial;
+  shivShaftMat: THREE.MeshLambertMaterial;
+  shivOliveMat: THREE.MeshLambertMaterial;
+  shivBandMat: THREE.MeshBasicMaterial;
   trailMat: THREE.MeshBasicMaterial;
 } {
   if (!_corkGeo) {
@@ -773,6 +799,18 @@ function ensureSharedVisualResources(): {
   if (!_sniperBoltGeo) {
     _sniperBoltGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.44, 8);
     _sniperBoltGeo.rotateX(Math.PI / 2);
+  }
+  if (!_shivShaftGeo) {
+    _shivShaftGeo = new THREE.ConeGeometry(0.028, 0.72, 6);
+    _shivShaftGeo.rotateX(Math.PI / 2);
+  }
+  if (!_shivOliveGeo) {
+    _shivOliveGeo = new THREE.SphereGeometry(0.048, 7, 6);
+    _shivOliveGeo.scale(1.0, 1.0, 1.3);
+  }
+  if (!_shivBandGeo) {
+    _shivBandGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.055, 6);
+    _shivBandGeo.rotateX(Math.PI / 2);
   }
   if (!_corkMat) {
     _corkMat = new THREE.MeshLambertMaterial({
@@ -837,6 +875,25 @@ function ensureSharedVisualResources(): {
       color: 0xffd32a,
     });
   }
+  if (!_shivShaftMat) {
+    _shivShaftMat = new THREE.MeshLambertMaterial({
+      color: GameConfig.colors.toothpick,
+      emissive: 0xffe066,
+      emissiveIntensity: 0.45,
+    });
+  }
+  if (!_shivOliveMat) {
+    _shivOliveMat = new THREE.MeshLambertMaterial({
+      color: 0x6b8e23,
+      emissive: 0x2d4a0e,
+      emissiveIntensity: 0.35,
+    });
+  }
+  if (!_shivBandMat) {
+    _shivBandMat = new THREE.MeshBasicMaterial({
+      color: 0xe74c3c,
+    });
+  }
   if (!_trailMat) {
     _trailMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -853,6 +910,9 @@ function ensureSharedVisualResources(): {
     orbGeo: _orbGeo,
     orbHaloGeo: _orbHaloGeo,
     sniperBoltGeo: _sniperBoltGeo,
+    shivShaftGeo: _shivShaftGeo,
+    shivOliveGeo: _shivOliveGeo,
+    shivBandGeo: _shivBandGeo,
     corkMat: _corkMat,
     railCorkMat: _railCorkMat,
     bandMat: _bandMat,
@@ -864,6 +924,9 @@ function ensureSharedVisualResources(): {
     lockedHaloMat: _lockedHaloMat,
     sniperBoltMat: _sniperBoltMat,
     parriedOrbMat: _parriedOrbMat,
+    shivShaftMat: _shivShaftMat,
+    shivOliveMat: _shivOliveMat,
+    shivBandMat: _shivBandMat,
     trailMat: _trailMat,
   };
 }
@@ -1152,7 +1215,8 @@ function computeMagnetizedBounceDir(
   targets: readonly (ProjectileTarget | THREE.Object3D)[],
   isTavernSign: boolean,
   outDir: THREE.Vector3,
-  isFloorSkim: boolean = false
+  isFloorSkim: boolean = false,
+  bonusMagnetismDeg: number = 0
 ): boolean {
   outDir.copy(reflectedDir);
   if (
@@ -1165,7 +1229,8 @@ function computeMagnetizedBounceDir(
   const deg = isTavernSign
     ? GameConfig.combat.tavernSignMagnetismDeg
     : GameConfig.combat.bounceMagnetismDeg +
-      Math.max(0, bounceIndex - 1) * GameConfig.combat.bounceMagnetismStepDeg;
+      Math.max(0, bounceIndex - 1) * GameConfig.combat.bounceMagnetismStepDeg +
+      bonusMagnetismDeg;
   const maxAngleRad = THREE.MathUtils.degToRad(deg);
   const cosMin = Math.cos(maxAngleRad);
   const maxRange = GameConfig.combat.magnetismMaxRange;
@@ -1340,7 +1405,8 @@ function applyFloorSkimDirection(
   enableMagnetism: boolean,
   bankWalls: THREE.Object3D[],
   targets: readonly (ProjectileTarget | THREE.Object3D)[],
-  inOutDir: THREE.Vector3
+  inOutDir: THREE.Vector3,
+  bonusMagnetismDeg: number = 0
 ): void {
   const hLen = Math.hypot(inOutDir.x, inOutDir.z);
   if (hLen > 1e-4) {
@@ -1361,7 +1427,8 @@ function applyFloorSkimDirection(
       targets,
       false,
       _tmpSkimOutDir,
-      true
+      true,
+      bonusMagnetismDeg
     )
   ) {
     const magHLen = Math.hypot(_tmpSkimOutDir.x, _tmpSkimOutDir.z);
@@ -1575,11 +1642,18 @@ export class CorkProjectile {
   private readonly enableMagnetism: boolean;
   private readonly gravity: number;
   private readonly boreMult: number;
+  private readonly pinballGrowth: boolean;
+  private readonly pierceArmor: boolean;
+  private readonly isShrapnel: boolean;
+  private readonly maxRange: number;
+  private distanceTraveled: number = 0;
+  private growthScale: number = 1.0;
   private floorGrazesRemaining: number = 0;
   private maxBounces: number;
   private maxLife: number;
   private readonly maxSkyLife: number;
-  private readonly projectileRadius: number;
+  private readonly baseProjectileRadius: number;
+  private projectileRadius: number;
   private readonly piercing: boolean;
   private readonly hitIdsThisSegment: Set<string> = new Set();
   private onMissCallback: (() => void) | undefined;
@@ -1592,6 +1666,9 @@ export class CorkProjectile {
         result?: DamageResult,
         meta?: HitMeta
       ) => void)
+    | undefined;
+  private readonly onDrillShockwave:
+    | ((hitPoint: THREE.Vector3, dir: THREE.Vector3) => void)
     | undefined;
   private readonly onTavernSignHit:
     | ((
@@ -1669,7 +1746,18 @@ export class CorkProjectile {
       mergedOptions = arg6 ?? optFromArg5;
 
       this.mode =
-        mergedOptions?.mode ?? (this.isPlayer ? 'classic' : 'enemy_orb');
+        mergedOptions?.mode ??
+        (mergedOptions?.isShrapnel
+          ? 'shrapnel'
+          : this.isPlayer
+            ? 'classic'
+            : 'enemy_orb');
+      this.isShrapnel = Boolean(
+        mergedOptions?.isShrapnel || this.mode === 'shrapnel'
+      );
+      this.pinballGrowth = Boolean(mergedOptions?.pinballGrowth);
+      this.pierceArmor = Boolean(mergedOptions?.pierceArmor);
+      this.onDrillShockwave = mergedOptions?.onDrillShockwave;
       this.gravity = mergedOptions?.gravity ?? 0;
       this.boreMult =
         mergedOptions?.boreMult !== undefined &&
@@ -1694,6 +1782,10 @@ export class CorkProjectile {
       this.scene = arg2 as THREE.Scene;
       this.isPlayer = true;
       this.mode = 'classic';
+      this.isShrapnel = false;
+      this.pinballGrowth = false;
+      this.pierceArmor = false;
+      this.onDrillShockwave = undefined;
       this.gravity = 0;
       this.boreMult = 1.0;
       this.enableMagnetism = true;
@@ -1718,6 +1810,7 @@ export class CorkProjectile {
 
     let speed = GameConfig.combat.corkSpeed;
     const customSpeed = mergedOptions?.speed;
+    let rangeLimit = Infinity;
     if (this.mode === 'snap') {
       speed = customSpeed ?? GameConfig.combat.snapPopSpeed;
       this.maxBounces = GameConfig.combat.snapPopMaxBounces;
@@ -1732,6 +1825,21 @@ export class CorkProjectile {
       this.maxSkyLife = GameConfig.combat.railgunMaxSkyLife;
       this.projectileRadius = GameConfig.combat.corkRadius * 1.15;
       this.piercing = true;
+    } else if (this.mode === 'shrapnel' || this.isShrapnel) {
+      speed = customSpeed ?? SHRAPNEL_SPEED;
+      this.maxBounces = SHRAPNEL_MAX_BOUNCES;
+      this.maxLife = 1.6;
+      this.maxSkyLife = 1.2;
+      this.projectileRadius = GameConfig.combat.corkRadius * SHRAPNEL_SCALE;
+      this.piercing = false;
+    } else if (this.mode === 'thrown_shiv') {
+      speed = customSpeed ?? THROWN_SHIV_SPEED;
+      this.maxBounces = 0;
+      this.maxLife = 1.2;
+      this.maxSkyLife = 1.2;
+      this.projectileRadius = THROWN_SHIV_RADIUS;
+      this.piercing = false;
+      rangeLimit = THROWN_SHIV_MAX_RANGE;
     } else if (this.mode === 'enemy_orb') {
       speed = customSpeed ?? GameConfig.combat.enemyOrbSpeed;
       this.maxBounces = GameConfig.combat.enemyOrbMaxBounces;
@@ -1753,6 +1861,13 @@ export class CorkProjectile {
       this.maxSkyLife = GameConfig.combat.corkMaxSkyLife;
       this.projectileRadius = GameConfig.combat.corkRadius;
       this.piercing = false;
+    }
+
+    this.maxRange = rangeLimit;
+    this.baseProjectileRadius = this.projectileRadius;
+
+    if (this.pinballGrowth) {
+      this.maxBounces = PINBALL_MAX_BOUNCES;
     }
 
     if (
@@ -1813,6 +1928,27 @@ export class CorkProjectile {
 
       this.visualGroup.add(bolt);
       this.visualGroup.add(halo);
+    } else if (this.mode === 'thrown_shiv') {
+      const shaft = new THREE.Mesh(res.shivShaftGeo, res.shivShaftMat);
+      shaft.castShadow = false;
+      shaft.receiveShadow = false;
+      shaft.raycast = NOOP_RAYCAST;
+
+      const olive = new THREE.Mesh(res.shivOliveGeo, res.shivOliveMat);
+      olive.position.z = 0.08;
+      olive.castShadow = false;
+      olive.receiveShadow = false;
+      olive.raycast = NOOP_RAYCAST;
+
+      const band = new THREE.Mesh(res.shivBandGeo, res.shivBandMat);
+      band.position.z = -0.14;
+      band.castShadow = false;
+      band.receiveShadow = false;
+      band.raycast = NOOP_RAYCAST;
+
+      this.visualGroup.add(shaft);
+      this.visualGroup.add(olive);
+      this.visualGroup.add(band);
     } else {
       const corkBody = new THREE.Mesh(
         res.corkGeo,
@@ -1823,10 +1959,15 @@ export class CorkProjectile {
       corkBody.raycast = NOOP_RAYCAST;
       if (this.mode === 'railgun') {
         corkBody.scale.setScalar(1.25);
+      } else if (this.isShrapnel) {
+        corkBody.scale.setScalar(SHRAPNEL_SCALE);
       }
 
       const brassBand = new THREE.Mesh(res.bandGeo, res.bandMat);
-      brassBand.position.z = -0.02;
+      brassBand.position.z = this.isShrapnel ? -0.02 * SHRAPNEL_SCALE : -0.02;
+      if (this.isShrapnel) {
+        brassBand.scale.setScalar(SHRAPNEL_SCALE);
+      }
       brassBand.castShadow = false;
       brassBand.receiveShadow = false;
       brassBand.raycast = NOOP_RAYCAST;
@@ -2153,6 +2294,9 @@ export class CorkProjectile {
     _orbGeo?.dispose();
     _orbHaloGeo?.dispose();
     _sniperBoltGeo?.dispose();
+    _shivShaftGeo?.dispose();
+    _shivOliveGeo?.dispose();
+    _shivBandGeo?.dispose();
     _corkMat?.dispose();
     _railCorkMat?.dispose();
     _bandMat?.dispose();
@@ -2164,12 +2308,18 @@ export class CorkProjectile {
     _lockedHaloMat?.dispose();
     _sniperBoltMat?.dispose();
     _parriedOrbMat?.dispose();
+    _shivShaftMat?.dispose();
+    _shivOliveMat?.dispose();
+    _shivBandMat?.dispose();
     _trailMat?.dispose();
     _corkGeo = null;
     _bandGeo = null;
     _orbGeo = null;
     _orbHaloGeo = null;
     _sniperBoltGeo = null;
+    _shivShaftGeo = null;
+    _shivOliveGeo = null;
+    _shivBandGeo = null;
     _corkMat = null;
     _railCorkMat = null;
     _bandMat = null;
@@ -2181,6 +2331,9 @@ export class CorkProjectile {
     _lockedHaloMat = null;
     _sniperBoltMat = null;
     _parriedOrbMat = null;
+    _shivShaftMat = null;
+    _shivOliveMat = null;
+    _shivBandMat = null;
     _trailMat = null;
     _sharedTrailIndexAttr = null;
 
@@ -2280,6 +2433,11 @@ export class CorkProjectile {
     if (this.mode === 'railgun') {
       headHex = isRicochet ? 0xfff59d : GameConfig.colors.railgunTrail;
       widthBoost = isRicochet ? 1.75 : 1.5;
+    } else if (this.mode === 'thrown_shiv') {
+      headHex = 0xfff3b0;
+      widthBoost = 0.75;
+    } else if (this.isShrapnel) {
+      widthBoost = isRicochet ? 0.78 : 0.65;
     } else if (this.mode === 'enemy_orb' && !this.isParried) {
       headHex = GameConfig.colors.enemyOrbColor;
       widthBoost = 1.35;
@@ -2289,6 +2447,9 @@ export class CorkProjectile {
     } else if (this.isParried) {
       headHex = 0xffd32a;
       widthBoost = 1.5;
+    }
+    if (this.pinballGrowth && this.growthScale > 1) {
+      widthBoost *= Math.min(2.5, this.growthScale);
     }
     _tmpColor.setHex(headHex);
     const headR = _tmpColor.r;
@@ -2464,6 +2625,9 @@ export class CorkProjectile {
       return;
     }
     _tmpSegDir.copy(this.velocity).normalize();
+    const bonusMagnetismDeg = this.pinballGrowth
+      ? this.bounceCount * PINBALL_MAGNETISM_STEP_DEG
+      : 0;
     if (
       computeMagnetizedBounceDir(
         this.raycaster,
@@ -2474,7 +2638,9 @@ export class CorkProjectile {
         bankWalls,
         targets,
         isTavernSign,
-        _tmpBestDir
+        _tmpBestDir,
+        false,
+        bonusMagnetismDeg
       )
     ) {
       this.velocity.copy(_tmpBestDir).multiplyScalar(postBounceSpeed);
@@ -2507,6 +2673,9 @@ export class CorkProjectile {
       const speed = this.velocity.length() * GameConfig.combat.corkBounceRetention;
       this.mesh.position.y = hitPoint.y + GameConfig.combat.railgunFloorSkimHeight;
       _tmpSegDir.copy(this.velocity);
+      const bonusMagnetismDeg = this.pinballGrowth
+        ? this.bounceCount * PINBALL_MAGNETISM_STEP_DEG
+        : 0;
       applyFloorSkimDirection(
         this.raycaster,
         this.mesh.position,
@@ -2515,7 +2684,8 @@ export class CorkProjectile {
         this.enableMagnetism,
         bankWalls,
         targets,
-        _tmpSegDir
+        _tmpSegDir,
+        bonusMagnetismDeg
       );
       this.velocity.copy(_tmpSegDir).multiplyScalar(speed);
       this.pushTrailPoint(this.mesh.position, true);
@@ -2548,12 +2718,29 @@ export class CorkProjectile {
       this.onTavernSignHit?.(hitPoint, signId, isStreetBumper);
     }
 
-    // Reflect velocity: v' = v - 2(v . n)n and apply bounce retention
+    // Reflect velocity: v' = v - 2(v . n)n and apply bounce retention (or pinball +15% speed)
     this.velocity.reflect(wallNormal);
-    this.velocity.multiplyScalar(GameConfig.combat.corkBounceRetention);
+    this.velocity.multiplyScalar(
+      this.pinballGrowth ? PINBALL_SPEED_GROWTH : GameConfig.combat.corkBounceRetention
+    );
 
     this.bounceCount++;
     this.hitIdsThisSegment.clear();
+
+    if (this.pinballGrowth) {
+      this.growthScale = Math.pow(PINBALL_RADIUS_GROWTH, this.bounceCount);
+      this.projectileRadius = this.baseProjectileRadius * this.growthScale;
+      this.mesh.scale.setScalar(this.growthScale);
+      _tmpOffset.subVectors(this.mesh.position, hitPoint);
+      const distFromPlane = _tmpOffset.dot(wallNormal);
+      const newClearance = this.projectileRadius + 0.005;
+      if (distFromPlane < newClearance) {
+        this.mesh.position.addScaledVector(
+          wallNormal,
+          newClearance - distFromPlane
+        );
+      }
+    }
 
     const postSpeed = this.velocity.length();
     if (postSpeed > 1e-4) {
@@ -2590,7 +2777,7 @@ export class CorkProjectile {
       return;
     }
     const orbHitR =
-      GameConfig.combat.railgunBoreRadius * this.boreMult +
+      GameConfig.combat.railgunBoreRadius * this.boreMult * this.growthScale +
       GameConfig.combat.enemyOrbRadius;
     const orbHitRSq = orbHitR * orbHitR;
     _orbHitScratch.length = 0;
@@ -2643,17 +2830,33 @@ export class CorkProjectile {
       direction: dir,
       isParried: this.isParried,
     };
+    if (this.pierceArmor) {
+      (meta as HitMeta & { pierceArmor?: boolean }).pierceArmor = true;
+    }
 
     if (matched && isProjectileTarget(matched)) {
       if (this.piercing) {
         this.hitIdsThisSegment.add(targetId);
       }
-      const result = matched.onHit(
+      let result = matched.onHit(
         isRicochet,
         hitPoint,
         this.bounceCount,
         meta
       );
+      if (this.pierceArmor && !result.killed && matched.isAlive()) {
+        // Drill through Enforcer front helmet clang and/or Boss multi-feather armor
+        let drillGuard = 0;
+        while (
+          !result.killed &&
+          matched.isAlive() &&
+          (result.armorClanged || result.armorBroken) &&
+          drillGuard < 4
+        ) {
+          drillGuard++;
+          result = matched.onHit(true, hitPoint, this.bounceCount, meta);
+        }
+      }
       if (result.killed) {
         this.killCount += 1;
         if (this.mode === 'railgun') {
@@ -2672,6 +2875,7 @@ export class CorkProjectile {
         result,
         meta
       );
+      this.onDrillShockwave?.(hitPoint, dir);
     } else {
       this.onHitCallback?.(
         isRicochet,
@@ -2681,6 +2885,7 @@ export class CorkProjectile {
         undefined,
         meta
       );
+      this.onDrillShockwave?.(hitPoint, dir);
     }
 
     if (!this.piercing) {
@@ -2767,6 +2972,18 @@ export class CorkProjectile {
 
     // Swept sub-stepping across remaining frame travel distance
     let remainingDist = this.velocity.length() * stepDt;
+    if (this.maxRange < Infinity) {
+      const rangeLeft = this.maxRange - this.distanceTraveled;
+      if (rangeLeft <= 1e-4) {
+        clearAliveTargets();
+        this.wasMiss = !this.hit;
+        this.destroy(this.wasMiss);
+        return;
+      }
+      if (remainingDist > rangeLeft) {
+        remainingDist = rangeLeft;
+      }
+    }
     let subSteps = 0;
 
     while (remainingDist > 1e-4 && subSteps < MAX_SUB_STEPS && !this.isDead) {
@@ -2778,14 +2995,16 @@ export class CorkProjectile {
         break;
       }
 
+      const curRadius = this.projectileRadius;
+      const curClearance = curRadius + 0.005;
       _tmpDir.copy(this.velocity).divideScalar(speed);
 
-      // 1. Check front-facing bank walls via swept sphere (always uses thin cork radius)
+      // 1. Check front-facing bank walls via swept sphere
       const wallStopDist = this.findClosestSweptWallHit(
         this.mesh.position,
         _tmpDir,
         remainingDist,
-        corkRadius,
+        curRadius,
         bankWalls,
         _tmpBestHitPoint,
         _tmpBestNormal
@@ -2841,8 +3060,9 @@ export class CorkProjectile {
             hitCount++;
           }
 
-          // Fat bore (0.55m * boreMult radius) catches wings/shoulders & collaterals near the path
-          const boreRadius = GameConfig.combat.railgunBoreRadius * this.boreMult;
+          // Fat bore (0.55m * boreMult * growthScale radius) catches wings/shoulders & collaterals near the path
+          const boreRadius =
+            GameConfig.combat.railgunBoreRadius * this.boreMult * this.growthScale;
           const boreRadiusSq = boreRadius * boreRadius;
           for (let i = 0; i < targets.length; i++) {
             const entry = targets[i];
@@ -2941,6 +3161,70 @@ export class CorkProjectile {
               break;
             }
           }
+
+          if (!this.isDead && this.growthScale > 1) {
+            const radSq = curRadius * curRadius;
+            let closestEntry: ProjectileTarget | THREE.Object3D | null = null;
+            let closestMesh: THREE.Object3D | null = null;
+            let closestId = '';
+            let closestDist = Infinity;
+            let closestY = this.mesh.position.y;
+            let closestCX = 0;
+            let closestCZ = 0;
+
+            for (let i = 0; i < targets.length; i++) {
+              const entry = targets[i];
+              if (!entry) continue;
+              let mesh: THREE.Object3D;
+              let targetId: string;
+              if (isProjectileTarget(entry)) {
+                if (!entry.isAlive()) continue;
+                mesh = entry.mesh;
+                targetId = entry.id;
+              } else {
+                mesh = entry;
+                targetId = entry.uuid;
+              }
+              const bounds = getTargetVerticalBounds(entry, mesh, _tmpBoreCenter);
+              const distSq = closestDistSqSegmentToVerticalSegment(
+                this.mesh.position.x,
+                this.mesh.position.y,
+                this.mesh.position.z,
+                _tmpDir.x,
+                _tmpDir.y,
+                _tmpDir.z,
+                segLen,
+                _tmpBoreCenter.x,
+                bounds.minY,
+                bounds.maxY,
+                _tmpBoreCenter.z
+              );
+              if (distSq <= radSq && _closestSegT < closestDist) {
+                closestDist = _closestSegT;
+                closestEntry = entry;
+                closestMesh = mesh;
+                closestId = targetId;
+                closestY = _closestSegY;
+                closestCX = _tmpBoreCenter.x;
+                closestCZ = _tmpBoreCenter.z;
+              }
+            }
+
+            if (closestEntry && closestMesh) {
+              _tmpCandPoint.set(
+                (closestCX + this.mesh.position.x + _tmpDir.x * closestDist) * 0.5,
+                closestY,
+                (closestCZ + this.mesh.position.z + _tmpDir.z * closestDist) * 0.5
+              );
+              this.applyTargetHit(
+                closestEntry,
+                closestMesh,
+                closestId,
+                _tmpCandPoint,
+                _tmpDir
+              );
+            }
+          }
         }
 
         if (this.isDead) {
@@ -2956,20 +3240,22 @@ export class CorkProjectile {
 
         _tmpOffset.subVectors(_tmpImpactCenter, _tmpBestHitPoint);
         const distFromPlane = _tmpOffset.dot(_tmpBestNormal);
-        if (distFromPlane < minClearance) {
+        if (distFromPlane < curClearance) {
           _tmpImpactCenter.addScaledVector(
             _tmpBestNormal,
-            minClearance - distFromPlane
+            curClearance - distFromPlane
           );
         }
 
         this.mesh.position.copy(_tmpImpactCenter);
         this.pushTrailPoint(this.mesh.position, true);
+        this.distanceTraveled += wallStopDist;
         remainingDist -= wallStopDist;
 
         this.handleWallImpact(_tmpBestNormal, _tmpBestHitPoint, bankWalls, targets);
       } else {
         this.mesh.position.addScaledVector(_tmpDir, remainingDist);
+        this.distanceTraveled += remainingDist;
         remainingDist = 0;
       }
     }
@@ -2977,6 +3263,12 @@ export class CorkProjectile {
     clearAliveTargets();
 
     if (this.isDead) {
+      return;
+    }
+
+    if (this.maxRange < Infinity && this.distanceTraveled >= this.maxRange - 1e-4) {
+      this.wasMiss = !this.hit;
+      this.destroy(this.wasMiss);
       return;
     }
 

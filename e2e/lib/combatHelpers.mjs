@@ -37,21 +37,34 @@ async function waitForLoadedEvading(client, timeoutMs = 6000) {
 }
 
 export async function shootDirectAtBot(client, cal, opts = {}) {
-  const maxAttempts = opts.maxAttempts ?? 5;
+  const maxAttempts = opts.maxAttempts ?? 6;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     await waitForLoadedEvading(client, 6000);
-    const sBefore = await client.requireState();
-    const targetInfo = opts.botId
-      ? { bot: sBefore.bots.find((b) => b.id === opts.botId && !b.isDead) }
-      : findNearestAliveBot(sBefore);
-    if (!targetInfo?.bot) {
-      await client.waitMs(250);
+    let sBefore = await client.requireState();
+    const pickTarget = (st) => {
+      if (opts.botId) {
+        const b = st.bots.find((x) => x.id === opts.botId && !x.isDead);
+        return b ? { bot: b, distance: dist2D(st.player, b) } : null;
+      }
+      // Prefer approaching Runners or nearest alive bot
+      const alive = (st.bots || []).filter((b) => !b.isDead);
+      if (alive.length === 0) return null;
+      alive.sort((a, b) => dist2D(st.player, a) - dist2D(st.player, b));
+      return { bot: alive[0], distance: dist2D(st.player, alive[0]) };
+    };
+
+    let targetInfo = pickTarget(sBefore);
+    if (!targetInfo) {
+      await client.waitMs(350);
       continue;
     }
 
-    // Approach within close direct-shot LoS distance (<= 4.2m) tracking live bot position
-    if (dist2D(sBefore.player, targetInfo.bot) > 4.8) {
-      await steerTowardBot(client, cal, targetInfo.bot.id, 4.0, opts.botId ? 3000 : 2000);
+    // Approach within Snap-Pop direct LoS distance (<= 7.5m) from 34m+ perimeter gate spawns
+    if (targetInfo.distance > 7.5) {
+      await steerTowardBot(client, cal, targetInfo.bot.id, 6.0, opts.botId ? 5200 : 4800);
+      sBefore = await client.requireState();
+      targetInfo = pickTarget(sBefore);
+      if (!targetInfo) continue;
     }
 
     const aimed = await aimAtBotTorso(client, cal, targetInfo.bot.id, {
@@ -60,7 +73,7 @@ export async function shootDirectAtBot(client, cal, opts = {}) {
       leadSpeed: 54,
     });
     if (!aimed) continue;
-    if (dist2D(aimed.state.player, aimed.bot) > 8.5) continue;
+    if (dist2D(aimed.state.player, aimed.bot) > 15.0) continue;
 
     const preShotState = aimed.state;
     const preBot = preShotState.bots.find((b) => b.id === aimed.bot.id);
@@ -117,6 +130,11 @@ export async function engageWithToothpick(client, cal, opts = {}) {
     }
     if (s.combatState !== 'RUSH') {
       await waitForLoaded(client, 6000);
+      const preApproach = await client.requireState();
+      const closeTarget = findNearestAliveBot(preApproach);
+      if (closeTarget && dist2D(preApproach.player, closeTarget.bot) > 3.2) {
+        await steerTowardBot(client, cal, closeTarget.bot.id, 2.8, 5200);
+      }
       s = await fireWhiffToEnterRush(client, cal);
     }
 
@@ -126,23 +144,31 @@ export async function engageWithToothpick(client, cal, opts = {}) {
       continue;
     }
 
-    // Sprint close (< 1.8m) tracking live bot while Rush is active
-    await steerTowardBot(client, cal, nearest.bot.id, 1.8, 950);
+    // Sprint within Toothpick reach (< 2.3m) tracking live bot while Rush is active
+    if (dist2D(s.player, nearest.bot) > 2.3) {
+      await steerTowardBot(client, cal, nearest.bot.id, 2.1, 800);
+    }
 
     for (let stab = 0; stab < maxStabs; stab++) {
       const cur = await client.requireState();
       if (cur.screen === 'dead' || cur.combatState !== 'RUSH') break;
-      const aimed = await aimAtBotTorso(client, cal, nearest.bot.id, {
-        maxIter: 6,
-        tol: 0.09,
+      const liveNearest = findNearestAliveBot(cur);
+      const targetId =
+        cur.bots.some((b) => b.id === nearest.bot.id && !b.isDead)
+          ? nearest.bot.id
+          : liveNearest?.bot.id;
+      if (!targetId) break;
+      const aimed = await aimAtBotTorso(client, cal, targetId, {
+        maxIter: 2,
+        tol: 0.28,
         leadSpeed: 0,
       });
       if (!aimed || aimed.state.screen === 'dead' || aimed.state.combatState !== 'RUSH') break;
-      if (dist2D(aimed.state.player, aimed.bot) > 2.2) {
-        await steerTowardBot(client, cal, aimed.bot.id, 1.75, 550);
+      if (dist2D(aimed.state.player, aimed.bot) > 2.65) {
+        await steerTowardBot(client, cal, aimed.bot.id, 1.9, 550);
         const reaimed = await aimAtBotTorso(client, cal, aimed.bot.id, {
-          maxIter: 5,
-          tol: 0.09,
+          maxIter: 2,
+          tol: 0.28,
           leadSpeed: 0,
         });
         if (!reaimed || reaimed.state.screen === 'dead' || reaimed.state.combatState !== 'RUSH') break;
@@ -150,12 +176,15 @@ export async function engageWithToothpick(client, cal, opts = {}) {
 
       const preState = await client.requireState();
       if (preState.screen === 'dead' || preState.combatState !== 'RUSH') break;
-      const preBot = preState.bots.find((b) => b.id === aimed.bot.id);
+      const preBot = preState.bots.find((b) => b.id === targetId);
+      await client.keyDown('KeyW');
       await client.clickFire();
-      await client.waitMs(120);
+      await client.waitMs(90);
+      await client.keyUp('KeyW');
+      await client.waitMs(40);
       const postState = await client.requireState();
       if (postState.screen === 'dead') break;
-      const postBot = postState.bots.find((b) => b.id === aimed.bot.id);
+      const postBot = postState.bots.find((b) => b.id === targetId);
 
       const killedByUs = postState.kills > preState.kills;
       const killed = killedByUs || !postBot || postBot.isDead;
@@ -199,6 +228,7 @@ export async function attemptBankShotKill(client, cal, opts = {}) {
   await client.pressKey('Space');
   await steerTowardPosition(client, cal, backTarget, 1.2, 2200);
 
+  let waitForPlazaBotSteps = 0;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     let s = await client.requireState();
     if (s.screen === 'dead') {
@@ -214,7 +244,7 @@ export async function attemptBankShotKill(client, cal, opts = {}) {
       continue;
     }
 
-    // Prefer bots on the playable side of the wall plane within 24m
+    // Prefer bots on the playable side of the wall plane within 28m
     let chosenBot = null;
     let mirrorAimPoint = null;
     for (const bot of aliveBots) {
@@ -247,7 +277,7 @@ export async function attemptBankShotKill(client, cal, opts = {}) {
       const totalDist =
         Math.hypot(hitOnWall.x - pHead.x, hitOnWall.z - pHead.z) +
         Math.hypot(bTorso.x - hitOnWall.x, bTorso.z - hitOnWall.z);
-      if (totalDist < 28) {
+      if (totalDist < 32) {
         chosenBot = bot;
         mirrorAimPoint = hitOnWall;
         break;
@@ -255,6 +285,12 @@ export async function attemptBankShotKill(client, cal, opts = {}) {
     }
 
     if (!mirrorAimPoint) {
+      if (waitForPlazaBotSteps < 14) {
+        waitForPlazaBotSteps++;
+        attempt--;
+        await client.waitMs(320);
+        continue;
+      }
       const nearest = findNearestAliveBot(s);
       if (!nearest) continue;
       chosenBot = nearest.bot;

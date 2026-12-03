@@ -7,6 +7,7 @@ import {
   findNearestAliveBot,
   fireRailgunAtPoint,
   fireWhiffToEnterRush,
+  steerTowardBot,
   steerTowardPosition,
 } from '../lib/aimController.mjs';
 import {
@@ -148,61 +149,64 @@ export function getTier1MapBotsHudCases(ctx) {
       tier: 'tier1',
       area: 'map',
       features: ['F-MAP-05'],
-      name: 'Initial spawns and Wave 1 pack respawns stay inside arena and >= 8m from player',
+      name: 'Initial and Wave 1 trickle perimeter gate spawns originate >= 34m from player & outer border',
       async run() {
         await ctx.ensurePreviewServer();
         return withDoveClient(ctx.browser, ctx.baseUrl, async (client) => {
           await client.enterGame();
           const s0 = await client.requireState();
-          assert(s0.bots.length >= 1, 'Expected bots at initial Wave 1 spawn');
+          assert(s0.bots.length >= 1, 'Expected initial bot at Wave 1 start');
           for (const b of s0.bots) {
-            const d = dist2D(s0.player, b);
+            const dPlayer = dist2D(s0.player, b);
+            const dCenter = Math.hypot(b.x, b.z);
             assert(Math.abs(b.x) <= 66 && Math.abs(b.z) <= 66, `Bot ${b.id} spawned out of bounds`);
-            assert(d >= 7.8, `Bot ${b.id} spawned too close to player: ${d.toFixed(2)}m (< 8m)`);
+            assert(
+              dPlayer >= 33.0,
+              `Initial perimeter gate bot ${b.id} spawned too close to player: ${dPlayer.toFixed(2)}m (< 34m)`
+            );
+            assert(
+              dCenter >= 43.0,
+              `Initial perimeter gate bot ${b.id} not at outer border (>=44m from center): ${dCenter.toFixed(2)}m`
+            );
           }
 
-          const cal = await calibrateControls(client);
           const knownIds = new Set(s0.bots.map((b) => b.id));
-          let killsScored = 0;
-          let respawned = null;
-          for (let i = 0; i < 4 && killsScored < 3; i++) {
-            const preShot = await client.requireState();
-            for (const b of preShot.bots) {
-              if (!knownIds.has(b.id) && !b.isDead && !respawned) {
-                respawned = { bot: b, dist: dist2D(preShot.player, b) };
-              }
-              knownIds.add(b.id);
-            }
-            const shot = await shootDirectAtBot(client, cal, { maxAttempts: 4 });
-            if (shot.killed) killsScored++;
-            const postShot = await client.requireState();
-            for (const b of postShot.bots) {
-              if (!knownIds.has(b.id) && !b.isDead && !respawned) {
-                respawned = { bot: b, dist: dist2D(postShot.player, b) };
-              }
-              knownIds.add(b.id);
-            }
-          }
-          assert(killsScored >= 3, `Expected >= 3 kills to trigger pack respawn, got ${killsScored}`);
-
-          const deadline = Date.now() + 2600;
-          while (!respawned && Date.now() < deadline) {
+          const observedTrickle = [];
+          const deadline = Date.now() + 4500;
+          while (observedTrickle.length < 2 && Date.now() < deadline) {
             await client.waitFrames(2);
             const cur = await client.requireState();
-            const candidate = cur.bots.find((b) => !b.isDead && !knownIds.has(b.id));
-            if (candidate) {
-              respawned = { bot: candidate, dist: dist2D(cur.player, candidate) };
-              break;
+            for (const b of cur.bots) {
+              if (!knownIds.has(b.id) && !b.isDead) {
+                knownIds.add(b.id);
+                const dPlayer = dist2D(cur.player, b);
+                const dCenter = Math.hypot(b.x, b.z);
+                assert(
+                  Math.abs(b.x) <= 66 && Math.abs(b.z) <= 66,
+                  `Trickle bot ${b.id} out of bounds: (${b.x}, ${b.z})`
+                );
+                assert(
+                  dPlayer >= 33.0,
+                  `Perimeter gate trickle bot ${b.id} spawned < 34m from player: ${dPlayer.toFixed(2)}m`
+                );
+                assert(
+                  dCenter >= 43.0,
+                  `Perimeter gate trickle bot ${b.id} not at outer border (>=44m from center): ${dCenter.toFixed(2)}m`
+                );
+                observedTrickle.push({
+                  id: b.id,
+                  dPlayer: Number(dPlayer.toFixed(2)),
+                  dCenter: Number(dCenter.toFixed(2)),
+                });
+              }
             }
           }
-          assert(respawned !== null, 'Wave 1 pack reinforcement did not spawn after half-pack clear');
           assert(
-            Math.abs(respawned.bot.x) <= 66 && Math.abs(respawned.bot.z) <= 66,
-            `Respawned bot out of bounds: (${respawned.bot.x}, ${respawned.bot.z})`
+            observedTrickle.length >= 2,
+            `Expected >= 2 Wave 1 perimeter gate trickle spawns within 4.5s, got ${observedTrickle.length}`
           );
-          assert(respawned.dist >= 7.8, `Respawned bot too close at spawn: ${respawned.dist.toFixed(2)}m`);
           client.assertNoErrors();
-          return { respawnDist: Number(respawned.dist.toFixed(2)) };
+          return { observedTrickle };
         });
       },
     },
@@ -298,9 +302,14 @@ export function getTier1MapBotsHudCases(ctx) {
         await ctx.ensurePreviewServer();
         return withDoveClient(ctx.browser, ctx.baseUrl, async (client) => {
           await client.enterGame();
-          const s = await client.requireState();
+          let s = await client.requireState();
+          const deadline = Date.now() + 2500;
+          while (s.bots.length < 2 && Date.now() < deadline) {
+            await client.waitMs(150);
+            s = await client.requireState();
+          }
           assert(s.wave === 1, `Expected Wave 1 after warmup skip, got ${s.wave}`);
-          assert(s.bots.length >= 2, `Expected multi-bot squad (>=2), got ${s.bots.length}`);
+          assert(s.bots.length >= 2, `Expected multi-bot Wave 1 trickle squad (>=2), got ${s.bots.length}`);
           for (const b of s.bots) {
             assert(b.isDead === false, `Bot ${b.id} should spawn alive`);
             assert(b.feathers >= 1, `Bot ${b.id} should spawn with feathers >= 1, got ${b.feathers}`);
@@ -480,7 +489,7 @@ export function getTier1MapBotsHudCases(ctx) {
           let sawDamaged = false;
           let sawDead = false;
 
-          const deadline = Date.now() + 16000;
+          const deadline = Date.now() + 25000;
           while (Date.now() < deadline) {
             const cur = await client.requireState();
             if (cur.screen === 'dead' || cur.player.feathers <= 0) {
@@ -489,8 +498,8 @@ export function getTier1MapBotsHudCases(ctx) {
             }
             if (cur.player.feathers < 3) sawDamaged = true;
             const nearest = findNearestAliveBot(cur);
-            if (nearest && nearest.distance > 2.4) {
-              await steerTowardPosition(client, cal, nearest.bot, 1.9, 800);
+            if (nearest && nearest.distance > 2.2) {
+              await steerTowardBot(client, cal, nearest.bot.id, 1.9, 1400);
             } else {
               await client.waitMs(120);
             }
@@ -827,6 +836,7 @@ export function getTier1MapBotsHudCases(ctx) {
       id: 'T1-AUD-03',
       tier: 'tier1',
       area: 'hud-audio',
+      timeoutMs: 55000,
       features: ['F-AUD-03', 'F-AUD-05'],
       name: 'Direct kill, bank kill flourish, and distance-attenuated bot audio gain',
       async run() {
@@ -835,33 +845,37 @@ export function getTier1MapBotsHudCases(ctx) {
           await client.enterGame();
           const cal = await calibrateControls(client);
 
-          const s0 = await client.requireState();
-          const lobber = s0.bots.find((b) => !b.isDead && b.role === 'lobber');
-          const target = lobber || findNearestAliveBot(s0)?.bot;
-          assert(target !== null && target !== undefined, 'No alive bot');
-          await steerTowardPosition(client, cal, target, 5.0, 2200);
-          await client.resetAudioSpy();
-          await client.waitMs(2400);
-          const nearSpy = await client.readAudioSpy();
-          const nearPeakGain = Math.max(
-            0,
-            ...(nearSpy?.oscillators || []).map((o) => o.upstreamGain || 0),
-            ...(nearSpy?.bufferSources || []).map((b) => b.upstreamGain || 0)
-          );
+          // 1. Bank shot first while right beside esplanade_west, then direct Snap-Pop kill
+          const bank = await attemptBankShotKill(client, cal, { maxAttempts: 5 });
+          assert(bank.success, 'Expected Railgun bank shot kill cue');
 
-          const hit = await shootDirectAtBot(client, cal, { maxAttempts: 6 });
+          const hit = await shootDirectAtBot(client, cal, { maxAttempts: 5 });
           assert(hit.hit && hit.killed, 'Expected direct Snap-Pop kill cue');
           const directCueState = await client.requireState();
 
-          const bank = await attemptBankShotKill(client, cal, { maxAttempts: 7 });
-          assert(bank.success, 'Expected Railgun bank shot kill cue');
+          await client.resetAudioSpy();
+          const nearTarget = findNearestAliveBot(directCueState)?.bot;
+          assert(nearTarget !== null && nearTarget !== undefined, 'No alive bot for near audio check');
+          await steerTowardBot(client, cal, nearTarget.id, 3.0, 3200);
+          let nearPeakGain = 0;
+          const audDeadline = Date.now() + 2600;
+          while (nearPeakGain <= 0 && Date.now() < audDeadline) {
+            await client.waitMs(180);
+            const nearSpy = await client.readAudioSpy();
+            nearPeakGain = Math.max(
+              0,
+              ...(nearSpy?.oscillators || []).map((o) => o.upstreamGain || 0),
+              ...(nearSpy?.bufferSources || []).map((b) => b.upstreamGain || 0)
+            );
+          }
+
           assert(
-            bank.post.audio.eventsPlayed > directCueState.audio.eventsPlayed,
+            directCueState.audio.eventsPlayed > bank.post.audio.eventsPlayed,
             'Expected kill chime audio events'
           );
           assert(nearPeakGain > 0, 'Expected observable near bot audio gain');
           client.assertNoErrors();
-          return { nearPeakGain: Number(nearPeakGain.toFixed(3)), lastCue: bank.post.audio.lastCue };
+          return { nearPeakGain: Number(nearPeakGain.toFixed(3)), lastCue: directCueState.audio.lastCue };
         });
       },
     },

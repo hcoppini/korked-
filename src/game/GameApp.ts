@@ -24,8 +24,10 @@ import {
   type KillSource,
   type ProjectileTarget,
   type WardrobeFinish,
+  type WeaponSlot,
+  type WeaponUpgradeStats,
 } from './types/CombatTypes.js';
-import type { DistrictId } from './types/WorldTypes.js';
+import type { BorderEdge, DistrictId, PerimeterGateSpawn } from './types/WorldTypes.js';
 
 declare global {
   interface Window {
@@ -44,7 +46,7 @@ const WARDROBE_STORAGE_KEY = 'dove.wardrobe';
 const POINTER_LOCK_FALLBACK_MS = 280;
 /** Simulation time-scale applied to the world (not player camera) during kill hit-stop. */
 const HIT_STOP_TIME_SCALE = 0.08;
-const MAX_PREVIEW_POOL = 8;
+const MAX_PREVIEW_POOL = 10;
 
 const KILL_SCORE: Record<KillSource, number> = {
   direct: 100,
@@ -105,8 +107,39 @@ interface GroundFizzWave {
   maxRadius: number;
   speed: number;
   hasHitPlayer: boolean;
+  isEnemyHazard: boolean;
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
+}
+
+interface CheckpointState {
+  wave: number;
+  activePerks: FizzPerkId[];
+  weaponUpgrades: WeaponUpgradeStats;
+  score: number;
+}
+
+interface BaguetteDecoy {
+  position: THREE.Vector3;
+  timer: number;
+  mesh: THREE.Group;
+  ringMat: THREE.MeshBasicMaterial;
+}
+
+interface FizzVortex {
+  position: THREE.Vector3;
+  timer: number;
+  mesh: THREE.Group;
+  ringMat: THREE.MeshBasicMaterial;
+}
+
+interface MiniKeg {
+  id: string;
+  position: THREE.Vector3;
+  mesh: THREE.Group;
+  hitProxy: THREE.Mesh;
+  alive: boolean;
+  target: ProjectileTarget;
 }
 
 interface ArchitecturalSpawn {
@@ -132,6 +165,78 @@ const _waveOriginKnee = new THREE.Vector3();
 const _playerKnee = new THREE.Vector3();
 const _districtQueryPt = new THREE.Vector3();
 const _heatDistrictSet = new Set<DistrictId>();
+const _tmpPerkDir = new THREE.Vector3();
+const _tmpPerkPos = new THREE.Vector3();
+
+// Shared lazy-cached geometries/materials for perk-spawned world props (zero GPU leak)
+let _kegBodyGeo: THREE.CylinderGeometry | null = null;
+let _kegBandGeo: THREE.TorusGeometry | null = null;
+let _kegCapGeo: THREE.CylinderGeometry | null = null;
+let _kegProxyGeo: THREE.CylinderGeometry | null = null;
+let _kegBodyMat: THREE.MeshLambertMaterial | null = null;
+let _kegBandMat: THREE.MeshLambertMaterial | null = null;
+let _kegCapMat: THREE.MeshBasicMaterial | null = null;
+let _kegProxyMat: THREE.MeshBasicMaterial | null = null;
+
+let _baguetteGeo: THREE.CylinderGeometry | null = null;
+let _baguetteStripeGeo: THREE.TorusGeometry | null = null;
+let _baguetteMat: THREE.MeshLambertMaterial | null = null;
+let _baguetteStripeMat: THREE.MeshLambertMaterial | null = null;
+
+let _vortexCoreGeo: THREE.SphereGeometry | null = null;
+let _vortexSwirlGeo: THREE.TorusGeometry | null = null;
+let _vortexCoreMat: THREE.MeshBasicMaterial | null = null;
+
+function ensurePerkPropAssets() {
+  if (!_kegBodyGeo) {
+    _kegBodyGeo = new THREE.CylinderGeometry(0.28, 0.25, 0.56, 10);
+    _kegBandGeo = new THREE.TorusGeometry(0.275, 0.024, 6, 12);
+    _kegBandGeo.rotateX(Math.PI / 2);
+    _kegCapGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.1, 8);
+    _kegProxyGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.75, 8);
+    _kegBodyMat = new THREE.MeshLambertMaterial({ color: 0x166534 });
+    _kegBandMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+    _kegCapMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+    _kegProxyMat = new THREE.MeshBasicMaterial({ visible: false });
+  }
+  if (!_baguetteGeo) {
+    _baguetteGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.72, 9);
+    _baguetteGeo.rotateZ(Math.PI / 2);
+    _baguetteStripeGeo = new THREE.TorusGeometry(0.112, 0.014, 5, 10);
+    _baguetteStripeGeo.rotateY(Math.PI / 2);
+    _baguetteMat = new THREE.MeshLambertMaterial({
+      color: 0xf59e0b,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.45,
+    });
+    _baguetteStripeMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
+  }
+  if (!_vortexCoreGeo) {
+    _vortexCoreGeo = new THREE.SphereGeometry(0.38, 12, 10);
+    _vortexSwirlGeo = new THREE.TorusGeometry(0.95, 0.065, 8, 22);
+    _vortexSwirlGeo.rotateX(Math.PI / 2);
+    _vortexCoreMat = new THREE.MeshBasicMaterial({
+      color: 0x111827,
+    });
+  }
+  return {
+    kegBodyGeo: _kegBodyGeo!,
+    kegBandGeo: _kegBandGeo!,
+    kegCapGeo: _kegCapGeo!,
+    kegProxyGeo: _kegProxyGeo!,
+    kegBodyMat: _kegBodyMat!,
+    kegBandMat: _kegBandMat!,
+    kegCapMat: _kegCapMat!,
+    kegProxyMat: _kegProxyMat!,
+    baguetteGeo: _baguetteGeo!,
+    baguetteStripeGeo: _baguetteStripeGeo!,
+    baguetteMat: _baguetteMat!,
+    baguetteStripeMat: _baguetteStripeMat!,
+    vortexCoreGeo: _vortexCoreGeo!,
+    vortexSwirlGeo: _vortexSwirlGeo!,
+    vortexCoreMat: _vortexCoreMat!,
+  };
+}
 
 export class GameApp {
   private readonly renderer: Renderer;
@@ -158,9 +263,28 @@ export class GameApp {
   private sniperPerches: SniperPerch[] = [];
   private spawnAnchorsBuilt = false;
   private perkDraftChoices: FizzPerkCard[] = [];
-  private perkDraftTimer = 0;
   private activePerks: FizzPerkId[] = [];
   private perkBannerTimeoutId: number | null = null;
+  private checkpointState: CheckpointState | null = null;
+  private isAwaitingPerkPick = false;
+  private isIntermission = false;
+  private waveClearProcessed = false;
+  private waveStartGraceTimer = 0;
+  private waveSpawnTimer = 0;
+  private perimeterEdgeCursor = 0;
+  private vampiricKillCounter = 0;
+  private kegKillCounter = 0;
+  private miniKegSerial = 0;
+  private decoyCooldownTimer = 0;
+  private readonly baguetteDecoys: BaguetteDecoy[] = [];
+  private readonly fizzVortices: FizzVortex[] = [];
+  private readonly miniKegs: MiniKeg[] = [];
+  private readonly stunnedBots = new Map<string, number>();
+  private readonly homingCorks = new Set<CorkProjectile>();
+  private readonly chainPoppedBotIds = new Set<string>();
+  private chainPopDepth = 0;
+  private lastWeaponSlot: WeaponSlot = 'popgun';
+  private lastQuickShivReady = true;
 
   // Up to 5-bounce ricochet preview rings, dashed lines & CS2-style final impact marker
   private readonly previewRings: THREE.Mesh[] = [];
@@ -184,7 +308,6 @@ export class GameApp {
   private wave = 1;
   private waveTotalToSpawn = 0;
   private waveSpawnedCount = 0;
-  private currentPackStartSize = 0;
   private waveIntermissionTimer = 0;
 
   private styleHeat = 0; // 0..100
@@ -223,7 +346,8 @@ export class GameApp {
       viewmodel: this.viewmodel,
       callbacks: {
         onFireCork: (origin, dir, mode) => this.spawnPlayerCork(origin, dir, mode),
-        onToothpickStab: (origin, dir) => this.handleToothpickStab(origin, dir),
+        onToothpickStab: (origin, dir, isWhirlwind) =>
+          this.handleToothpickStab(origin, dir, isWhirlwind),
         onRushStart: () => audioSynth.playRushStart(),
       },
       events: {
@@ -236,7 +360,10 @@ export class GameApp {
         },
         onLand: (impactSpeed) =>
           audioSynth.playLand(Math.min(1.5, impactSpeed / GameConfig.player.jumpForce)),
-        onSlide: () => audioSynth.playSlide(),
+        onSlide: () => {
+          audioSynth.playSlide();
+          this.trySpawnBaguetteDecoy();
+        },
         onAirDodge: () => audioSynth.playAirDodge(),
         onAwningBounce: (padId) => {
           audioSynth.playAwningBounce();
@@ -244,6 +371,8 @@ export class GameApp {
           this.addStyleHeat(12);
         },
         onWingGlideStart: () => audioSynth.playFlap(),
+        onDiveBombSlam: (pos) => this.handleDiveBombSlam(pos),
+        onAfterburnerBlast: (pos) => this.handleAfterburnerBlast(pos),
       },
     });
 
@@ -425,15 +554,19 @@ export class GameApp {
       }
     });
 
-    // Ghostrunner 0.2s Instant Restart on R or LMB while dead
+    // Ghostrunner 0.2s Instant Restart on R (or checkpoint retry if saved) or LMB when no checkpoint
     this.input.onKeyAction('KeyR', () => {
       if (this.screen === 'dead') {
-        this.instantRestart();
+        if (this.checkpointState && this.gameMode === 'survival') {
+          this.retryFromCheckpoint();
+        } else {
+          this.instantRestart(this.wave === 0 && this.gameMode === 'survival' ? 0 : 1);
+        }
       }
     });
     this.input.onRawMouseDown((button) => {
-      if (button === 0 && this.screen === 'dead') {
-        this.instantRestart();
+      if (button === 0 && this.screen === 'dead' && !this.checkpointState) {
+        this.instantRestart(this.wave === 0 && this.gameMode === 'survival' ? 0 : 1);
       }
     });
 
@@ -520,17 +653,17 @@ export class GameApp {
 
     // Zero-friction Fizz Perk Draft hotkeys [1], [2], [3] (no pointer unlock)
     this.input.onKeyAction('Digit1', () => {
-      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length === 3) {
+      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length > 0) {
         this.selectPerk(0);
       }
     });
     this.input.onKeyAction('Digit2', () => {
-      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length === 3) {
+      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length > 1) {
         this.selectPerk(1);
       }
     });
     this.input.onKeyAction('Digit3', () => {
-      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length === 3) {
+      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length > 2) {
         this.selectPerk(2);
       }
     });
@@ -542,7 +675,11 @@ export class GameApp {
         onSkipWarmup: () => this.skipWarmupToWave1(),
         onResume: () => this.enterGame(),
         onRestart: () =>
-          this.instantRestart(this.wave === 0 && this.gameMode === 'survival' ? 0 : 1),
+          this.instantRestart(
+            this.wave === 0 && this.gameMode === 'survival' && this.screen !== 'dead' ? 0 : 1
+          ),
+        onRetryCheckpoint: () => this.retryFromCheckpoint(),
+        onSelectPerk: (index) => this.selectPerk(index),
         onQuitToTitle: () => this.quitToTitle(),
         onFovChange: (fov) => {
           this.player.setBaseFov(fov);
@@ -590,6 +727,8 @@ export class GameApp {
 
   private setupTitleDiorama(): void {
     this.clearArenaEntities();
+    this.checkpointState = null;
+    this.activePerks = [];
     this.level.setDioramaVisible(true);
     this.level.resetToys();
     this.isGameOver = false;
@@ -994,27 +1133,18 @@ export class GameApp {
     this.ensureSpawnAnchors();
     if (this.sniperPerches.length === 0) return null;
     const playerPos = avoid[0] ?? this.player.position;
-    const minPlayerDist = Math.max(10.0, GameConfig.bots.minSpawnDistanceFromPlayer);
-    const activeDistrict = this.getPlayerDistrict();
-    this.populateHeatDistricts(activeDistrict);
+    const minOuterDist = GameConfig.bots.perimeterMinPlayerDist;
 
-    const selectPerch = (
-      onlyHeatDistricts: boolean,
-      minBand?: number,
-      maxBand?: number
-    ): SniperPerch | null => {
+    const selectPerch = (minDist: number): SniperPerch | null => {
       let best: SniperPerch | null = null;
       let bestScore = -Infinity;
       for (let i = 0; i < this.sniperPerches.length; i++) {
         const perch = this.sniperPerches[i];
-        if (onlyHeatDistricts && !_heatDistrictSet.has(perch.district)) continue;
         const pDist = Math.hypot(
           perch.pos.x - playerPos.x,
           perch.pos.z - playerPos.z
         );
-        if (pDist < minPlayerDist) continue;
-        if (minBand !== undefined && pDist < minBand) continue;
-        if (maxBand !== undefined && pDist > maxBand) continue;
+        if (pDist < minDist) continue;
 
         let occupied = false;
         for (let j = 1; j < avoid.length; j++) {
@@ -1025,8 +1155,7 @@ export class GameApp {
         }
         if (occupied) continue;
 
-        const activeBonus = perch.district === activeDistrict ? 0.45 : 0.0;
-        const score = perch.pos.y * 0.35 + activeBonus + Math.random() * 1.2;
+        const score = perch.pos.y * 0.35 + Math.random() * 1.4;
         if (score > bestScore) {
           bestScore = score;
           best = perch;
@@ -1035,25 +1164,13 @@ export class GameApp {
       return best;
     };
 
-    if (Math.random() < 0.85) {
-      const heatPick =
-        selectPerch(true, 12.0, 34.0) ??
-        selectPerch(true);
-      if (heatPick) return heatPick;
-    }
-
-    return selectPerch(false, 12.0, 34.0) ?? selectPerch(false);
+    return selectPerch(minOuterDist) ?? selectPerch(22.0);
   }
 
   private getWaveMaxConcurrent(): number {
     if (this.gameMode === 'classic') return Math.min(8, 4 + this.wave);
     const isFrenzy = this.wave > 0 && this.wave % 5 === 0;
     return Math.min(16, 6 + this.wave * 2 + (isFrenzy ? 2 : 0));
-  }
-
-  private getPackSize(): number {
-    if (this.gameMode === 'classic') return 4;
-    return this.wave >= 3 || (this.wave > 0 && this.wave % 5 === 0) ? 6 : 5;
   }
 
   private pickRoleForWave(spawnIndex: number): BotRole {
@@ -1081,47 +1198,139 @@ export class GameApp {
     return 'runner';
   }
 
-  private spawnPack(packSize: number, isFrenzyBossPack: boolean = false): void {
-    const remaining = this.waveTotalToSpawn - this.waveSpawnedCount;
-    const freeSlots = this.getWaveMaxConcurrent() - this.bots.length;
-    const count = Math.min(packSize, remaining, freeSlots);
-    if (count <= 0) return;
+  private pickPerimeterGateSpawn(
+    avoid: readonly THREE.Vector3[]
+  ): { pos: THREE.Vector3; inwardYaw: number } {
+    const gates = this.level.colliderSet.perimeterGates ?? [];
+    const playerPos = avoid[0] ?? this.player.position;
+    const minPlayerDist = GameConfig.bots.perimeterMinPlayerDist;
 
-    this.currentPackBotIds.clear();
+    if (gates.length === 0) {
+      return {
+        pos: this.pickArchitecturalSpawn(avoid, false),
+        inwardYaw: 0,
+      };
+    }
+
+    const edges: readonly BorderEdge[] = ['north', 'east', 'south', 'west'];
+    const startEdgeIdx = this.perimeterEdgeCursor % edges.length;
+    this.perimeterEdgeCursor = (this.perimeterEdgeCursor + 1) % edges.length;
+
+    const pickFromEdge = (
+      edge: BorderEdge | null,
+      minDist: number
+    ): PerimeterGateSpawn | null => {
+      const candidates: PerimeterGateSpawn[] = [];
+      for (let i = 0; i < gates.length; i++) {
+        const g = gates[i];
+        if (edge !== null && g.edge !== edge) continue;
+        const pDist = Math.hypot(g.pos.x - playerPos.x, g.pos.z - playerPos.z);
+        if (pDist < minDist) continue;
+
+        let occupied = false;
+        for (let j = 1; j < avoid.length; j++) {
+          const b = avoid[j];
+          const dx = g.pos.x - b.x;
+          const dz = g.pos.z - b.z;
+          if (dx * dx + dz * dz < 1.8 * 1.8) {
+            occupied = true;
+            break;
+          }
+        }
+        if (!occupied) {
+          candidates.push(g);
+        }
+      }
+      if (candidates.length === 0) return null;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    };
+
+    for (let offset = 0; offset < edges.length; offset++) {
+      const gate = pickFromEdge(edges[(startEdgeIdx + offset) % edges.length], minPlayerDist);
+      if (gate) {
+        return { pos: gate.pos.clone(), inwardYaw: gate.inwardYaw };
+      }
+    }
+
+    // Fallback if all perimeter gates are somehow < 34m or crowded: pick farthest gate
+    let farthest = gates[0];
+    let maxDistSq = -1;
+    for (let i = 0; i < gates.length; i++) {
+      const g = gates[i];
+      const dx = g.pos.x - playerPos.x;
+      const dz = g.pos.z - playerPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > maxDistSq) {
+        maxDistSq = dSq;
+        farthest = g;
+      }
+    }
+    return { pos: farthest.pos.clone(), inwardYaw: farthest.inwardYaw };
+  }
+
+  private updateWaveTrickleSpawner(worldDt: number): void {
+    if (this.wave <= 0 || this.isAwaitingPerkPick) return;
+
+    if (this.waveStartGraceTimer > 0) {
+      this.waveStartGraceTimer = Math.max(0, this.waveStartGraceTimer - worldDt);
+      if (this.waveStartGraceTimer > 0) return;
+      this.isIntermission = false;
+    }
+
+    if (this.waveSpawnedCount >= this.waveTotalToSpawn) return;
+
+    this.waveSpawnTimer -= worldDt;
+    if (this.bots.length >= this.getWaveMaxConcurrent()) {
+      this.waveSpawnTimer = Math.max(0, this.waveSpawnTimer);
+      return;
+    }
+
+    if (this.waveSpawnTimer > 0) return;
+
+    const isFrenzy = this.gameMode === 'survival' && this.wave > 0 && this.wave % 5 === 0;
+    const isBoss = isFrenzy && this.waveSpawnedCount === 0;
+    let role: BotRole = isBoss ? 'enforcer' : this.pickRoleForWave(this.waveSpawnedCount);
+
     const avoid: THREE.Vector3[] = [this.player.position];
     for (const b of this.bots) {
       if (!b.isDead) avoid.push(b.position);
     }
 
-    for (let i = 0; i < count; i++) {
-      const isBoss = isFrenzyBossPack && i === 0;
-      let role: BotRole = isBoss ? 'enforcer' : this.pickRoleForWave(this.waveSpawnedCount);
-      let spawnPos: THREE.Vector3;
-      let perchBounds: THREE.Box3 | undefined;
+    let spawnPos: THREE.Vector3;
+    let perchBounds: THREE.Box3 | undefined;
+    let inwardYaw: number | null = null;
 
-      if (role === 'sniper') {
-        const perch = this.pickSniperPerch(avoid);
-        if (perch) {
-          spawnPos = perch.pos.clone();
-          perchBounds = perch.bounds;
-        } else {
-          role = 'lobber';
-          spawnPos = this.pickArchitecturalSpawn(avoid, true);
-        }
+    if (role === 'sniper') {
+      const perch = this.pickSniperPerch(avoid);
+      if (perch) {
+        spawnPos = perch.pos.clone();
+        perchBounds = perch.bounds;
       } else {
-        spawnPos = this.pickArchitecturalSpawn(avoid, role !== 'enforcer');
+        role = 'lobber';
+        const gate = this.pickPerimeterGateSpawn(avoid);
+        spawnPos = gate.pos;
+        inwardYaw = gate.inwardYaw;
       }
-
-      const bot = this.createBot(spawnPos, role, isBoss, perchBounds);
-      avoid.push(bot.position);
-      this.currentPackBotIds.add(bot.id);
-      this.waveSpawnedCount += 1;
+    } else {
+      const gate = this.pickPerimeterGateSpawn(avoid);
+      spawnPos = gate.pos;
+      inwardYaw = gate.inwardYaw;
     }
 
-    this.currentPackStartSize = this.currentPackBotIds.size;
+    const bot = this.createBot(spawnPos, role, isBoss, perchBounds);
+    if (inwardYaw !== null) {
+      bot.mesh.rotation.y = inwardYaw;
+    }
+    this.currentPackBotIds.add(bot.id);
+    this.waveSpawnedCount += 1;
+    this.waveSpawnTimer = GameConfig.bots.trickleIntervalSec;
   }
 
-  private startWave(waveNum: number, announce: boolean = true): void {
+  private startWave(
+    waveNum: number,
+    announce: boolean = true,
+    graceSec: number = 0
+  ): void {
     this.wave = Math.max(0, waveNum);
     if (this.wave === 0) {
       this.startWarmupWave(announce);
@@ -1138,8 +1347,12 @@ export class GameApp {
           : 8 + this.wave * 4;
     this.waveSpawnedCount = 0;
     this.currentPackBotIds.clear();
-    this.currentPackStartSize = 0;
     this.waveIntermissionTimer = 0;
+    this.waveClearProcessed = false;
+    this.isAwaitingPerkPick = false;
+    this.waveStartGraceTimer = Math.max(0, graceSec);
+    this.isIntermission = this.waveStartGraceTimer > 0;
+    this.waveSpawnTimer = 0;
     this.activeAttackTokens.clear();
 
     this.hud.updateWaveProgress(
@@ -1153,8 +1366,6 @@ export class GameApp {
       this.hud.showWaveBanner(this.wave, isFrenzy);
       audioSynth.playWaveStart();
     }
-
-    this.spawnPack(this.getPackSize(), isFrenzy);
   }
 
   private isWarmupSpotClear(x: number, z: number): boolean {
@@ -1321,7 +1532,6 @@ export class GameApp {
     this.waveTotalToSpawn = 2;
     this.waveSpawnedCount = 2;
     this.currentPackBotIds.clear();
-    this.currentPackStartSize = 2;
     this.waveIntermissionTimer = 0;
     this.activeAttackTokens.clear();
 
@@ -1381,12 +1591,33 @@ export class GameApp {
     return bot;
   }
 
+  private hasPerk(id: FizzPerkId): boolean {
+    return this.activePerks.includes(id);
+  }
+
+  private findBotByMesh(obj: THREE.Object3D): Bot | null {
+    for (let i = 0; i < this.bots.length; i++) {
+      const bot = this.bots[i];
+      if (bot.mesh === obj || bot.getProjectileTarget().mesh === obj) {
+        return bot;
+      }
+    }
+    return null;
+  }
+
+  private syncHudFeathers(): void {
+    const maxDisplay = Math.max(GameConfig.player.maxFeathers, this.player.feathers);
+    this.hud.updateFeathers(this.player.feathers, maxDisplay);
+    this.lastFeathersShown = this.player.feathers;
+  }
+
   private pruneDeadBots(): void {
     for (let i = this.bots.length - 1; i >= 0; i--) {
       const bot = this.bots[i];
       if (bot.isDead) {
         this.activeAttackTokens.delete(bot.id);
         this.currentPackBotIds.delete(bot.id);
+        this.stunnedBots.delete(bot.id);
         bot.dispose();
         this.bots.splice(i, 1);
         this.botTargets.splice(i, 1);
@@ -1426,6 +1657,8 @@ export class GameApp {
       mode === 'snap'
         ? GameConfig.combat.snapPopMaxBounces + this.player.weaponUpgrades.snapPopBonusBounces
         : undefined;
+    const hasPinball = this.hasPerk('pinball_wizard');
+    const hasDrill = mode === 'railgun' && this.hasPerk('corkscrew_drill');
 
     let cork!: CorkProjectile;
     cork = new CorkProjectile(
@@ -1437,6 +1670,11 @@ export class GameApp {
       {
         mode,
         maxBounces: snapMaxBounces,
+        pinballGrowth: hasPinball,
+        pierceArmor: hasDrill,
+        onDrillShockwave: hasDrill
+          ? (hitPoint, dir) => this.handleDrillShockwave(hitPoint, dir)
+          : undefined,
         boreMult:
           mode === 'railgun' ? this.player.weaponUpgrades.railgunBoreMult : 1.0,
         onMiss: () => {
@@ -1444,20 +1682,24 @@ export class GameApp {
             this.player.onCorkMissed();
           }
         },
-        onHit: (isRicochet, _target, bounceCount, hitPoint, result, meta) =>
+        onHit: (isRicochet, targetObj, bounceCount, hitPoint, result, meta) =>
           this.handlePlayerCorkHit(
             isRicochet,
             hitPoint,
             result,
             meta?.mode,
             bounceCount,
-            cork
+            cork,
+            targetObj
           ),
         onTavernSignHit: (hitPoint, signId) => {
           audioSynth.playBellDong();
           this.level.triggerSignSwing(signId);
           this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, -1, 0), 3);
           this.addStyleHeat(16);
+          if (this.hasPerk('tavern_jackpot')) {
+            this.triggerTavernJackpot(hitPoint, cork.velocity);
+          }
         },
         onCollateral: (_killCount, hitPoint) => {
           // 2+ Bird Collateral -> 100% Fizz Pressure + Golden Feather Drop!
@@ -1465,7 +1707,7 @@ export class GameApp {
           this.spawnGoldenFeather(hitPoint);
           this.addStyleHeat(28);
         },
-        enableMagnetism: mode !== 'snap',
+        enableMagnetism: mode !== 'snap' || (snapMaxBounces ?? 0) > 0,
         enemyOrbs: mode === 'railgun' ? this.botCorks : undefined,
         onOrbNuke:
           mode === 'railgun'
@@ -1514,6 +1756,37 @@ export class GameApp {
     this.botCorks.push(cork);
   }
 
+  private spawnVisualRing(
+    origin: THREE.Vector3,
+    maxRadius: number,
+    speed: number,
+    colorHex: number
+  ): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.fizzWaveGeo, mat);
+    mesh.position.set(origin.x, Math.max(0.08, origin.y + 0.08), origin.z);
+    mesh.scale.setScalar(0.5);
+    mesh.raycast = NOOP_RAYCAST;
+    this.renderer.scene.add(mesh);
+
+    this.fizzWaves.push({
+      origin: origin.clone(),
+      radius: 0.5,
+      maxRadius,
+      speed,
+      hasHitPlayer: true,
+      isEnemyHazard: false,
+      mesh,
+      mat,
+    });
+  }
+
   private spawnEnforcerFizzWave(origin: THREE.Vector3, isBoss: boolean): void {
     audioSynth.playCoolerBurst();
     this.particles.emitBreadcrumbBurst(origin, 14);
@@ -1537,6 +1810,7 @@ export class GameApp {
       maxRadius: GameConfig.combat.enforcerWaveRadius + (isBoss ? 1.5 : 0),
       speed: GameConfig.combat.enforcerWaveSpeed,
       hasHitPlayer: false,
+      isEnemyHazard: true,
       mesh,
       mat,
     });
@@ -1550,7 +1824,7 @@ export class GameApp {
       const lifeRatio = Math.max(0, 1 - wave.radius / wave.maxRadius);
       wave.mat.opacity = 0.88 * lifeRatio;
 
-      if (!wave.hasHitPlayer) {
+      if (wave.isEnemyHazard && !wave.hasHitPlayer) {
         const distXZ = Math.hypot(
           this.player.position.x - wave.origin.x,
           this.player.position.z - wave.origin.z
@@ -1597,6 +1871,7 @@ export class GameApp {
       if (!cork) continue;
       cork.update(dt, colliders, targets);
       if (cork.isDead) {
+        this.homingCorks.delete(cork);
         const idx = list.indexOf(cork);
         if (idx !== -1) list.splice(idx, 1);
       }
@@ -1609,11 +1884,17 @@ export class GameApp {
       audioSynth.playGoldenFeather();
       if (this.player.feathers < GameConfig.player.maxFeathers) {
         this.player.feathers += 1;
-        this.hud.updateFeathers(this.player.feathers, GameConfig.player.maxFeathers);
+        this.syncHudFeathers();
       } else {
         this.score += 150 * this.styleMultiplier;
         this.hud.updateScore(this.score);
         this.addStyleHeat(15);
+      }
+      if (this.hasPerk('golden_flock_frenzy')) {
+        this.player.bottomlessFizzTimer = Math.max(this.player.bottomlessFizzTimer, 3.5);
+        if (this.player.fizzPressure < GameConfig.combat.snapPopCost) {
+          this.player.refundFizz(GameConfig.combat.snapPopCost);
+        }
       }
     });
     this.goldenFeathers.push(feather);
@@ -1635,10 +1916,17 @@ export class GameApp {
         const res = bot.applyDamage(damage, true);
         if (res.killed) {
           killsFromBlast += 1;
-          this.registerKill(source, _botCenter, false);
+          const killPos = _botCenter.clone();
+          this.registerKill(source, killPos, false);
+          if (this.hasPerk('contagious_carbonation')) {
+            this.triggerChainPop(killPos, bot.id);
+          }
         } else {
           bot.launchUpward(10.5);
           this.registerArmorBreak(_botCenter);
+          if (this.hasPerk('contagious_carbonation')) {
+            bot.isCarbonated = true;
+          }
         }
       }
     }
@@ -1661,6 +1949,10 @@ export class GameApp {
     this.hud.showHitmarker('parry');
     this.addStyleHeat(24);
 
+    if (this.hasPerk('fizz_orb_vortex')) {
+      this.spawnFizzVortex(hitPoint);
+    }
+
     const radius = GameConfig.combat.orbNukeRadius;
     const radiusSq = radius * radius;
     const killsFromBlast = this.applyRadialBlast(
@@ -1670,14 +1962,8 @@ export class GameApp {
       'railgun'
     );
 
-    // Chain-detonate any Fizz Coolers caught in the shrapnel burst
-    for (const cooler of this.level.fizzCoolers) {
-      if (!cooler.alive) continue;
-      if (cooler.position.distanceToSquared(hitPoint) <= radiusSq) {
-        cooler.explode();
-        this.handleCoolerExplode(cooler);
-      }
-    }
+    // Chain-detonate any Fizz Coolers & Mini Kegs caught in the shrapnel burst
+    this.detonateCoolersAndKegsInRadius(hitPoint, radiusSq);
 
     if (killsFromBlast > 0) {
       this.player.reloadInstant();
@@ -1690,13 +1976,41 @@ export class GameApp {
     return killsFromBlast;
   }
 
+  private detonateCoolersAndKegsInRadius(
+    center: THREE.Vector3,
+    radiusSq: number,
+    ignoreCooler?: FizzCoolerToy,
+    ignoreKeg?: MiniKeg
+  ): void {
+    for (const cooler of this.level.fizzCoolers) {
+      if (!cooler.alive || cooler === ignoreCooler) continue;
+      if (cooler.position.distanceToSquared(center) <= radiusSq) {
+        cooler.explode();
+        this.handleCoolerExplode(cooler);
+      }
+    }
+    for (const keg of this.miniKegs) {
+      if (!keg.alive || keg === ignoreKeg) continue;
+      if (keg.position.distanceToSquared(center) <= radiusSq) {
+        this.detonateMiniKeg(keg);
+      }
+    }
+  }
+
   private handleCoolerExplode(cooler: FizzCoolerToy): void {
+    const expressOwned = this.hasPerk('express_coolers');
+    if (expressOwned) {
+      cooler.respawnTimer = Math.min(cooler.respawnTimer, 4.0);
+    }
+
     audioSynth.playCoolerBurst();
     this.particles.emitBreadcrumbBurst(cooler.position, 22);
     this.particles.emitBounceSpark(cooler.position, _wallNormal.set(0, 1, 0), 3);
 
     const blastRadius =
-      GameConfig.combat.coolerBlastRadius * this.player.weaponUpgrades.coolerBlastMult;
+      GameConfig.combat.coolerBlastRadius *
+      this.player.weaponUpgrades.coolerBlastMult *
+      (expressOwned ? 1.6 : 1.0);
     const killsFromBlast = this.applyRadialBlast(
       cooler.position,
       blastRadius,
@@ -1704,21 +2018,588 @@ export class GameApp {
       'cooler'
     );
 
-    // Volatile Coolers perk enables chain-detonating nearby coolers
-    if (this.player.weaponUpgrades.coolerBlastMult > 1.0) {
+    // Volatile Coolers / Express Coolers chain-detonate nearby coolers & mini kegs
+    if (this.player.weaponUpgrades.coolerBlastMult > 1.0 || expressOwned) {
       const blastRadiusSq = blastRadius * blastRadius;
-      for (const other of this.level.fizzCoolers) {
-        if (!other.alive || other === cooler) continue;
-        if (other.position.distanceToSquared(cooler.position) <= blastRadiusSq) {
-          other.explode();
-          this.handleCoolerExplode(other);
-        }
-      }
+      this.detonateCoolersAndKegsInRadius(cooler.position, blastRadiusSq, cooler);
     }
 
     if (killsFromBlast > 0) {
       this.player.reloadInstant();
       this.hitStopTimer = GameConfig.combat.hitStopDuration * 1.4;
+    }
+  }
+
+  private spawnMiniKeg(at: THREE.Vector3): void {
+    const assets = ensurePerkPropAssets();
+    this.miniKegSerial += 1;
+    const id = `mini_keg_${this.miniKegSerial}`;
+
+    const group = new THREE.Group();
+    group.position.set(at.x, 0.28, at.z);
+    group.raycast = NOOP_RAYCAST;
+
+    const body = new THREE.Mesh(assets.kegBodyGeo, assets.kegBodyMat);
+    body.raycast = NOOP_RAYCAST;
+    const bandTop = new THREE.Mesh(assets.kegBandGeo, assets.kegBandMat);
+    bandTop.position.y = 0.14;
+    bandTop.raycast = NOOP_RAYCAST;
+    const bandBot = new THREE.Mesh(assets.kegBandGeo, assets.kegBandMat);
+    bandBot.position.y = -0.14;
+    bandBot.raycast = NOOP_RAYCAST;
+    const cap = new THREE.Mesh(assets.kegCapGeo, assets.kegCapMat);
+    cap.position.y = 0.31;
+    cap.raycast = NOOP_RAYCAST;
+
+    const hitProxy = new THREE.Mesh(assets.kegProxyGeo, assets.kegProxyMat);
+    hitProxy.position.y = 0.06;
+
+    group.add(body, bandTop, bandBot, cap, hitProxy);
+    this.renderer.scene.add(group);
+
+    const pos = new THREE.Vector3(at.x, 0.34, at.z);
+    const keg: MiniKeg = {
+      id,
+      position: pos,
+      mesh: group,
+      hitProxy,
+      alive: true,
+      target: {
+        id,
+        mesh: hitProxy,
+        getTargetCenter: (out: THREE.Vector3) => out.copy(pos),
+        isAlive: () => keg.alive,
+        onHit: (): DamageResult => {
+          if (!keg.alive) return { killed: false, armorBroken: false };
+          this.detonateMiniKeg(keg);
+          return { killed: true, armorBroken: true };
+        },
+      },
+    };
+    this.miniKegs.push(keg);
+  }
+
+  private detonateMiniKeg(keg: MiniKeg): void {
+    if (!keg.alive) return;
+    keg.alive = false;
+    this.renderer.scene.remove(keg.mesh);
+    const idx = this.miniKegs.indexOf(keg);
+    if (idx !== -1) {
+      this.miniKegs.splice(idx, 1);
+    }
+
+    audioSynth.playCoolerBurst();
+    this.particles.emitBreadcrumbBurst(keg.position, 22);
+    this.particles.emitBounceSpark(keg.position, _wallNormal.set(0, 1, 0), 3);
+
+    const blastRadius =
+      GameConfig.combat.coolerBlastRadius *
+      this.player.weaponUpgrades.coolerBlastMult *
+      (this.hasPerk('express_coolers') ? 1.6 : 1.0);
+    this.spawnVisualRing(keg.position, blastRadius, 22.0, 0x34d399);
+
+    const killsFromBlast = this.applyRadialBlast(
+      keg.position,
+      blastRadius,
+      GameConfig.combat.ricochetDamage,
+      'cooler'
+    );
+    this.detonateCoolersAndKegsInRadius(keg.position, blastRadius * blastRadius, undefined, keg);
+
+    if (killsFromBlast > 0) {
+      this.player.reloadInstant();
+      this.hitStopTimer = GameConfig.combat.hitStopDuration * 1.3;
+    }
+  }
+
+  private stunBot(bot: Bot, durationSec: number): void {
+    if (bot.isDead) return;
+    const prev = this.stunnedBots.get(bot.id) ?? 0;
+    this.stunnedBots.set(bot.id, Math.max(prev, durationSec));
+    bot.setDecoyTarget(bot.position);
+  }
+
+  private handleDrillShockwave(hitPoint: THREE.Vector3, dir: THREE.Vector3): void {
+    const radius = 5.0;
+    const radiusSq = radius * radius;
+    this.spawnVisualRing(hitPoint, radius, 24.0, 0xffd32a);
+    this.particles.emitBounceSpark(hitPoint, dir, 3);
+    audioSynth.playDiveBombSlam();
+
+    for (const bot of this.bots) {
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      _tmpPerkDir.subVectors(_botCenter, hitPoint);
+      const distSq = _tmpPerkDir.lengthSq();
+      if (distSq > radiusSq || distSq < 0.04) continue;
+      const dist = Math.sqrt(distSq);
+      _tmpPerkDir.divideScalar(dist);
+      if (dist > 2.2 && _tmpPerkDir.dot(dir) < -0.25) continue;
+
+      const res = bot.applyDamage(GameConfig.combat.directDamage, true, {
+        mode: 'railgun',
+        pierceArmor: true,
+      });
+      if (res.killed) {
+        const killPos = _botCenter.clone();
+        this.registerKill('railgun', killPos, false);
+        if (this.hasPerk('contagious_carbonation')) {
+          this.triggerChainPop(killPos, bot.id);
+        }
+      } else {
+        bot.launchAirborne(9.0);
+        this.registerArmorBreak(_botCenter);
+      }
+    }
+  }
+
+  private triggerTavernJackpot(hitPoint: THREE.Vector3, incomingVel: THREE.Vector3): void {
+    const stunRadius = 5.0;
+    const stunRadiusSq = stunRadius * stunRadius;
+    this.spawnVisualRing(hitPoint, stunRadius, 20.0, 0xffd32a);
+    audioSynth.playSignJackpotDing();
+
+    // 5m brass stun ring
+    for (const bot of this.bots) {
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      if (_botCenter.distanceToSquared(hitPoint) <= stunRadiusSq) {
+        bot.launchAirborne(4.5);
+        this.stunBot(bot, 2.2);
+      }
+    }
+
+    // 2 homing gold corks targeting nearest alive bots
+    const candidates: { bot: Bot; distSq: number }[] = [];
+    for (const bot of this.bots) {
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      candidates.push({ bot, distSq: _botCenter.distanceToSquared(hitPoint) });
+    }
+    candidates.sort((a, b) => a.distSq - b.distSq);
+
+    const spawnOrigin = _tmpPerkPos.copy(hitPoint);
+    spawnOrigin.y = Math.max(0.85, spawnOrigin.y);
+    const fallbackFwd =
+      incomingVel.lengthSq() > 1e-4
+        ? incomingVel.clone().normalize()
+        : new THREE.Vector3(0, 0, -1);
+
+    for (let i = 0; i < 2; i++) {
+      let shotDir: THREE.Vector3;
+      if (candidates.length > 0) {
+        const pick = candidates[i % candidates.length].bot;
+        pick.getProjectileTarget().getTargetCenter(_botCenter);
+        shotDir = _botCenter.clone().sub(spawnOrigin).normalize();
+      } else {
+        const angle = i === 0 ? -0.35 : 0.35;
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        shotDir = new THREE.Vector3(
+          fallbackFwd.x * c - fallbackFwd.z * s,
+          0.05,
+          fallbackFwd.x * s + fallbackFwd.z * c
+        ).normalize();
+      }
+
+      let splitCork!: CorkProjectile;
+      splitCork = new CorkProjectile(
+        this.renderer.scene,
+        spawnOrigin.clone().addScaledVector(shotDir, 0.35),
+        shotDir,
+        true,
+        this.particles,
+        {
+          mode: 'shrapnel',
+          isShrapnel: true,
+          speed: 44.0,
+          maxBounces: 2,
+          enableMagnetism: true,
+          onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
+            this.handlePlayerCorkHit(
+              isRicochet,
+              hitPt,
+              res,
+              meta?.mode,
+              bounceCount,
+              splitCork,
+              targetObj
+            ),
+        }
+      );
+      this.playerCorks.push(splitCork);
+      this.homingCorks.add(splitCork);
+    }
+  }
+
+  private spawnShrapnelBurst(hitPoint: THREE.Vector3, incomingVel?: THREE.Vector3): void {
+    const origin = _tmpPerkPos.copy(hitPoint);
+    origin.y = Math.max(0.7, origin.y);
+    const baseAngle =
+      incomingVel && incomingVel.lengthSq() > 1e-4
+        ? Math.atan2(incomingVel.x, incomingVel.z)
+        : Math.random() * Math.PI * 2;
+
+    audioSynth.playChainPop();
+    for (let i = 0; i < 3; i++) {
+      const ang = baseAngle + (i * Math.PI * 2) / 3;
+      const dir = new THREE.Vector3(Math.sin(ang), 0.06, Math.cos(ang)).normalize();
+      let shrapnel!: CorkProjectile;
+      shrapnel = new CorkProjectile(
+        this.renderer.scene,
+        origin.clone().addScaledVector(dir, 0.35),
+        dir,
+        true,
+        this.particles,
+        {
+          mode: 'shrapnel',
+          isShrapnel: true,
+          enableMagnetism: true,
+          onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
+            this.handlePlayerCorkHit(
+              isRicochet,
+              hitPt,
+              res,
+              meta?.mode,
+              bounceCount,
+              shrapnel,
+              targetObj
+            ),
+        }
+      );
+      this.playerCorks.push(shrapnel);
+    }
+  }
+
+  private triggerChainPop(center: THREE.Vector3, originBotId?: string): void {
+    if (this.chainPopDepth >= 3) return;
+    if (originBotId) {
+      if (this.chainPoppedBotIds.has(originBotId)) return;
+      this.chainPoppedBotIds.add(originBotId);
+    }
+
+    const radius = 4.5;
+    const radiusSq = radius * radius;
+    this.chainPopDepth += 1;
+
+    try {
+      this.spawnVisualRing(center, radius, 22.0, 0x34d399);
+      this.particles.emitBreadcrumbBurst(center, 18);
+      this.particles.emitFeatherBurst(center, 12, 0x34d399);
+      audioSynth.playChainPop();
+
+      for (const bot of this.bots) {
+        if (bot.isDead) continue;
+        if (bot.id === originBotId || this.chainPoppedBotIds.has(bot.id)) continue;
+        bot.getProjectileTarget().getTargetCenter(_botCenter);
+        if (_botCenter.distanceToSquared(center) <= radiusSq) {
+          bot.isCarbonated = true;
+          const killPos = _botCenter.clone();
+          const res = bot.applyDamage(GameConfig.combat.directDamage, true);
+          if (res.killed) {
+            this.registerKill('direct', killPos, false);
+            this.triggerChainPop(killPos, bot.id);
+          } else {
+            bot.launchUpward(7.5);
+            this.registerArmorBreak(killPos);
+          }
+        }
+      }
+
+      this.detonateCoolersAndKegsInRadius(center, radiusSq);
+    } finally {
+      this.chainPopDepth -= 1;
+      if (this.chainPopDepth <= 0) {
+        this.chainPopDepth = 0;
+        this.chainPoppedBotIds.clear();
+      }
+    }
+  }
+
+  private handleDiveBombSlam(pos: THREE.Vector3): void {
+    const radius = 5.5;
+    const radiusSq = radius * radius;
+    audioSynth.playDiveBombSlam();
+    this.spawnVisualRing(pos, radius, 26.0, 0xff9f1a);
+    this.particles.emitBreadcrumbBurst(pos, 26);
+    this.particles.emitFeatherBurst(pos, 16, 0xffd32a);
+    this.addStyleHeat(16);
+
+    let hitAny = false;
+    for (const bot of this.bots) {
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      const dx = _botCenter.x - pos.x;
+      const dz = _botCenter.z - pos.z;
+      if (dx * dx + dz * dz <= radiusSq && Math.abs(_botCenter.y - pos.y) <= 4.0) {
+        bot.launchAirborne(13.5);
+        hitAny = true;
+      }
+    }
+
+    this.detonateCoolersAndKegsInRadius(pos, radiusSq);
+    if (hitAny) {
+      this.hud.showHitmarker('normal');
+      audioSynth.playHitmarker(false);
+    }
+  }
+
+  private handleAfterburnerBlast(pos: THREE.Vector3): void {
+    const radius = 4.5;
+    const radiusSq = radius * radius;
+    audioSynth.playAfterburnerJet();
+    this.spawnVisualRing(pos, radius, 22.0, 0x38bdf8);
+    this.particles.emitBreadcrumbBurst(pos, 18);
+    this.particles.emitBounceSpark(pos, _wallNormal.set(0, -1, 0), 3);
+
+    for (const bot of this.bots) {
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      const dx = _botCenter.x - pos.x;
+      const dz = _botCenter.z - pos.z;
+      if (dx * dx + dz * dz <= radiusSq && _botCenter.y <= pos.y + 1.4) {
+        const killPos = _botCenter.clone();
+        const res = bot.applyDamage(GameConfig.combat.directDamage, true);
+        if (res.killed) {
+          this.registerKill('direct', killPos, false);
+          if (this.hasPerk('contagious_carbonation')) {
+            this.triggerChainPop(killPos, bot.id);
+          }
+        } else {
+          bot.launchAirborne(9.5);
+          this.registerArmorBreak(killPos);
+          if (this.hasPerk('contagious_carbonation')) {
+            bot.isCarbonated = true;
+          }
+        }
+      }
+    }
+
+    this.detonateCoolersAndKegsInRadius(pos, radiusSq);
+  }
+
+  private trySpawnBaguetteDecoy(): void {
+    if (!this.hasPerk('breadcrumb_decoy') || this.decoyCooldownTimer > 0) return;
+    this.decoyCooldownTimer = 6.0;
+
+    const assets = ensurePerkPropAssets();
+    const pos = new THREE.Vector3(
+      this.player.position.x,
+      Math.max(0.28, this.player.position.y - GameConfig.player.cameraHeight + 0.28),
+      this.player.position.z
+    );
+
+    const group = new THREE.Group();
+    group.position.copy(pos);
+    group.raycast = NOOP_RAYCAST;
+
+    const loaf = new THREE.Mesh(assets.baguetteGeo, assets.baguetteMat);
+    loaf.raycast = NOOP_RAYCAST;
+    group.add(loaf);
+
+    for (let i = -1; i <= 1; i++) {
+      const stripe = new THREE.Mesh(assets.baguetteStripeGeo, assets.baguetteStripeMat);
+      stripe.position.x = i * 0.16;
+      stripe.raycast = NOOP_RAYCAST;
+      group.add(stripe);
+    }
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffd32a,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this.fizzWaveGeo, ringMat);
+    ring.position.y = -0.22;
+    ring.scale.setScalar(1.3);
+    ring.raycast = NOOP_RAYCAST;
+    group.add(ring);
+
+    this.renderer.scene.add(group);
+    this.baguetteDecoys.push({
+      position: pos,
+      timer: 2.2,
+      mesh: group,
+      ringMat,
+    });
+    audioSynth.playDecoyDrop();
+  }
+
+  private updateBaguetteDecoys(worldDt: number): void {
+    if (this.decoyCooldownTimer > 0) {
+      this.decoyCooldownTimer = Math.max(0, this.decoyCooldownTimer - worldDt);
+    }
+    if (this.baguetteDecoys.length === 0) return;
+
+    const now = performance.now();
+    for (let i = this.baguetteDecoys.length - 1; i >= 0; i--) {
+      const decoy = this.baguetteDecoys[i];
+      decoy.timer -= worldDt;
+      decoy.mesh.rotation.y += worldDt * 3.2;
+      decoy.ringMat.opacity = 0.45 + 0.35 * Math.sin(now * 0.015);
+
+      for (let b = 0; b < this.bots.length; b++) {
+        const bot = this.bots[b];
+        if (!bot.isDead && !this.stunnedBots.has(bot.id)) {
+          bot.setDecoyTarget(decoy.position);
+        }
+      }
+
+      if (decoy.timer <= 0) {
+        this.renderer.scene.remove(decoy.mesh);
+        decoy.ringMat.dispose();
+        this.baguetteDecoys.splice(i, 1);
+
+        if (this.baguetteDecoys.length === 0) {
+          for (let b = 0; b < this.bots.length; b++) {
+            if (!this.stunnedBots.has(this.bots[b].id)) {
+              this.bots[b].setDecoyTarget(null);
+            }
+          }
+        }
+
+        const radius = 5.5;
+        audioSynth.playCoolerBurst();
+        this.spawnVisualRing(decoy.position, radius, 22.0, 0xffd32a);
+        this.particles.emitBreadcrumbBurst(decoy.position, 28);
+        this.particles.emitFeatherBurst(decoy.position, 14, 0xffd32a);
+        this.applyRadialBlast(
+          decoy.position,
+          radius,
+          GameConfig.combat.ricochetDamage,
+          'cooler'
+        );
+        this.detonateCoolersAndKegsInRadius(decoy.position, radius * radius);
+      }
+    }
+  }
+
+  private spawnFizzVortex(at: THREE.Vector3): void {
+    const assets = ensurePerkPropAssets();
+    const pos = at.clone();
+    pos.y = Math.max(0.85, pos.y);
+
+    const group = new THREE.Group();
+    group.position.copy(pos);
+    group.raycast = NOOP_RAYCAST;
+
+    const core = new THREE.Mesh(assets.vortexCoreGeo, assets.vortexCoreMat);
+    core.raycast = NOOP_RAYCAST;
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const swirl = new THREE.Mesh(assets.vortexSwirlGeo, ringMat);
+    swirl.raycast = NOOP_RAYCAST;
+    group.add(core, swirl);
+    this.renderer.scene.add(group);
+
+    this.fizzVortices.push({
+      position: pos,
+      timer: 2.0,
+      mesh: group,
+      ringMat,
+    });
+    audioSynth.playVortexPull();
+  }
+
+  private updateFizzVortices(worldDt: number): void {
+    if (this.fizzVortices.length === 0) return;
+
+    const pullRadiusSq = 12.0 * 12.0;
+    const pullSpeed = 9.5;
+    for (let i = this.fizzVortices.length - 1; i >= 0; i--) {
+      const vortex = this.fizzVortices[i];
+      vortex.timer -= worldDt;
+      vortex.mesh.rotation.y += worldDt * 8.0;
+      const pulse = 0.85 + Math.sin(performance.now() * 0.02) * 0.2;
+      vortex.mesh.scale.setScalar(pulse);
+
+      for (let b = 0; b < this.bots.length; b++) {
+        const bot = this.bots[b];
+        if (bot.isDead) continue;
+        const dx = vortex.position.x - bot.position.x;
+        const dz = vortex.position.z - bot.position.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= pullRadiusSq && dSq > 0.35 * 0.35) {
+          const dist = Math.sqrt(dSq);
+          const step = Math.min(dist - 0.3, pullSpeed * worldDt);
+          bot.position.x += (dx / dist) * step;
+          bot.position.z += (dz / dist) * step;
+          bot.mesh.position.copy(bot.position);
+          if (!this.stunnedBots.has(bot.id)) {
+            bot.setDecoyTarget(vortex.position);
+          }
+        }
+      }
+
+      if (vortex.timer <= 0) {
+        this.renderer.scene.remove(vortex.mesh);
+        vortex.ringMat.dispose();
+        this.fizzVortices.splice(i, 1);
+
+        if (this.fizzVortices.length === 0 && this.baguetteDecoys.length === 0) {
+          for (let b = 0; b < this.bots.length; b++) {
+            if (!this.stunnedBots.has(this.bots[b].id)) {
+              this.bots[b].setDecoyTarget(null);
+            }
+          }
+        }
+
+        const blastRadius = 6.5;
+        audioSynth.playCoolerBurst();
+        this.spawnVisualRing(vortex.position, blastRadius, 24.0, 0x38bdf8);
+        this.particles.emitBreadcrumbBurst(vortex.position, 28);
+        this.particles.emitBounceSpark(vortex.position, _wallNormal.set(0, 1, 0), 4);
+        this.applyRadialBlast(
+          vortex.position,
+          blastRadius,
+          GameConfig.combat.orbNukeDamage,
+          'railgun'
+        );
+        this.detonateCoolersAndKegsInRadius(vortex.position, blastRadius * blastRadius);
+      }
+    }
+  }
+
+  private updateHomingCorks(worldDt: number): void {
+    if (this.homingCorks.size === 0 || worldDt <= 0) return;
+
+    const steerRate = Math.min(1, worldDt * 9.5);
+    for (const cork of this.homingCorks) {
+      if (cork.isDead) {
+        this.homingCorks.delete(cork);
+        continue;
+      }
+      let nearestBot: Bot | null = null;
+      let nearestDistSq = 28 * 28;
+      for (let i = 0; i < this.bots.length; i++) {
+        const bot = this.bots[i];
+        if (bot.isDead) continue;
+        bot.getProjectileTarget().getTargetCenter(_botCenter);
+        const dSq = _botCenter.distanceToSquared(cork.mesh.position);
+        if (dSq < nearestDistSq) {
+          nearestDistSq = dSq;
+          nearestBot = bot;
+        }
+      }
+      if (!nearestBot) continue;
+
+      nearestBot.getProjectileTarget().getTargetCenter(_botCenter);
+      _tmpPerkDir.subVectors(_botCenter, cork.mesh.position);
+      if (_tmpPerkDir.lengthSq() <= 1e-4) continue;
+      _tmpPerkDir.normalize();
+
+      const speed = cork.velocity.length();
+      if (speed <= 1e-4) continue;
+      _tmpPerkPos.copy(cork.velocity).divideScalar(speed);
+      _tmpPerkPos.lerp(_tmpPerkDir, steerRate).normalize();
+      cork.velocity.copy(_tmpPerkPos).multiplyScalar(speed);
     }
   }
 
@@ -1732,7 +2613,8 @@ export class GameApp {
     result: DamageResult | undefined,
     mode?: string,
     bounceCount: number = 0,
-    cork?: CorkProjectile
+    cork?: CorkProjectile,
+    targetObj?: THREE.Object3D
   ): void {
     if (!result) return;
     if (result.armorClanged) {
@@ -1740,15 +2622,28 @@ export class GameApp {
       this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, 1, 0), 1);
       return;
     }
+
+    const hitBot = targetObj ? this.findBotByMesh(targetObj) : null;
+    if (
+      hitBot &&
+      !hitBot.isDead &&
+      this.hasPerk('contagious_carbonation') &&
+      (mode === 'snap' || mode === 'thrown_shiv' || !result.killed)
+    ) {
+      hitBot.isCarbonated = true;
+    }
+
     if (result.killed) {
       const src: KillSource =
-        mode === 'enemy_orb'
+        mode === 'enemy_orb' || mode === 'sniper_bolt'
           ? 'parry'
-          : mode === 'railgun'
-            ? 'railgun'
-            : isRicochet
-              ? 'ricochet'
-              : 'direct';
+          : mode === 'thrown_shiv'
+            ? 'toothpick'
+            : mode === 'railgun'
+              ? 'railgun'
+              : isRicochet
+                ? 'ricochet'
+                : 'direct';
 
       const isCollateral = (cork?.killCount ?? 0) >= 2;
       const isSignOrBumper = Boolean(cork && (cork.hitTavernSign || cork.hitStreetBumper));
@@ -1784,6 +2679,18 @@ export class GameApp {
       } else {
         this.registerKill(src, hitPoint, this.gameMode === 'classic');
       }
+
+      if (
+        this.hasPerk('shrapnel_vintage') &&
+        mode !== 'shrapnel' &&
+        (src === 'railgun' || src === 'ricochet')
+      ) {
+        this.spawnShrapnelBurst(hitPoint, cork?.velocity);
+      }
+
+      if (this.hasPerk('contagious_carbonation')) {
+        this.triggerChainPop(hitPoint, hitBot?.id);
+      }
     } else if (result.armorBroken) {
       this.registerArmorBreak(hitPoint);
       if (this.gameMode === 'classic') {
@@ -1792,12 +2699,39 @@ export class GameApp {
     }
   }
 
-  private handleToothpickStab(origin: THREE.Vector3, direction: THREE.Vector3): void {
+  private handleToothpickStab(
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+    isWhirlwind: boolean = false
+  ): void {
     audioSynth.playToothpickStab();
 
-    // 1. Toothpick Cork Parry: deflect slow incoming enemy orbs back into the flock!
-    const parryRange = GameConfig.combat.parryRange;
+    const hasSonicParry = this.hasPerk('sonic_uncork_parry');
+    const hasOliveSkewer = this.hasPerk('olive_skewer_dash');
+    const hasThrowingShiv = this.hasPerk('throwing_toothpicks');
+    const hasCarbonation = this.hasPerk('contagious_carbonation');
+
+    if (isWhirlwind) {
+      this.spawnVisualRing(
+        new THREE.Vector3(
+          this.player.position.x,
+          Math.max(0.15, this.player.position.y - GameConfig.player.cameraHeight + 0.55),
+          this.player.position.z
+        ),
+        3.8,
+        24.0,
+        0xffd32a
+      );
+      this.particles.emitFeatherBurst(origin, 14, 0xffd32a);
+      audioSynth.playSonicParry();
+    }
+
+    // 1. Toothpick Cork Parry: deflect incoming enemy orbs/bolts back into the flock!
+    const baseParryRange = hasSonicParry ? 4.8 : GameConfig.combat.parryRange;
+    const parryRange = isWhirlwind ? Math.max(baseParryRange, 3.8) : baseParryRange;
     const parryCos = Math.cos(THREE.MathUtils.degToRad(GameConfig.combat.parryConeDeg));
+    let deflectedCount = 0;
+
     for (let i = this.botCorks.length - 1; i >= 0; i--) {
       const orb = this.botCorks[i];
       if (!orb || orb.isDead) continue;
@@ -1805,41 +2739,113 @@ export class GameApp {
       const dist = _toOrb.length();
       if (dist > parryRange) continue;
       if (dist > 1e-4) _toOrb.divideScalar(dist);
-      if (dist > 0.6 && direction.dot(_toOrb) < parryCos) continue;
+      if (!isWhirlwind && dist > 0.6 && direction.dot(_toOrb) < parryCos) continue;
 
       this.botCorks.splice(i, 1);
+      const origMode = orb.mode;
+      let deflectDir = direction;
+      if (hasSonicParry) {
+        let bestBot: Bot | null = null;
+        let bestDistSq = 32 * 32;
+        for (const bot of this.bots) {
+          if (bot.isDead) continue;
+          bot.getProjectileTarget().getTargetCenter(_botCenter);
+          const dSq = _botCenter.distanceToSquared(origin);
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestBot = bot;
+          }
+        }
+        if (bestBot) {
+          bestBot.getProjectileTarget().getTargetCenter(_botCenter);
+          deflectDir = _botCenter.clone().sub(origin).normalize();
+        }
+      }
+
       orb.deflect(
-        origin.clone().addScaledVector(direction, 0.75),
-        direction,
-        (isRicochet, _t, _b, hitPt, res) =>
-          this.handlePlayerCorkHit(isRicochet, hitPt, res, 'enemy_orb')
+        origin.clone().addScaledVector(deflectDir, 0.75),
+        deflectDir,
+        (isRicochet, targetObj, bounceCount, hitPt, res) => {
+          let finalRes = res;
+          if (hasSonicParry && finalRes && !finalRes.killed) {
+            const hitBot = this.findBotByMesh(targetObj);
+            if (hitBot && !hitBot.isDead) {
+              finalRes = hitBot.applyDamage(GameConfig.combat.ricochetDamage, true, {
+                isParried: true,
+                pierceArmor: true,
+              });
+            }
+          }
+          this.handlePlayerCorkHit(
+            isRicochet,
+            hitPt,
+            finalRes,
+            origMode,
+            bounceCount,
+            orb,
+            targetObj
+          );
+        }
       );
+      if (hasSonicParry) {
+        orb.velocity.multiplyScalar(1.35);
+        this.homingCorks.add(orb);
+      }
       this.playerCorks.push(orb);
+      deflectedCount += 1;
 
       audioSynth.playParryTing();
       this.hud.showHitmarker('parry');
-      this.particles.emitBounceSpark(orb.mesh.position, direction, 3);
+      this.particles.emitBounceSpark(orb.mesh.position, deflectDir, 3);
       this.player.reloadInstant();
       this.addStyleHeat(30);
       this.hitStopTimer = GameConfig.combat.hitStopDuration * 1.3;
-      return;
-    }
 
-    // 2. Check Fizz Coolers within melee reach
-    const range = GameConfig.combat.toothpickRange;
-    const halfCone = THREE.MathUtils.degToRad(GameConfig.combat.toothpickConeDeg);
-    for (const cooler of this.level.fizzCoolers) {
-      if (!cooler.alive) continue;
-      _toBot.subVectors(cooler.position, origin);
-      const dist = _toBot.length();
-      if (dist <= range + 0.65 && (dist <= 0.5 || direction.angleTo(_toBot.divideScalar(dist)) <= halfCone)) {
-        cooler.explode();
-        this.handleCoolerExplode(cooler);
+      if (!hasSonicParry && !isWhirlwind) {
         return;
       }
     }
 
-    // 3. Melee target selection (prioritizes bots mid-windup for clash priority!)
+    if (deflectedCount > 0 && hasSonicParry) {
+      this.spawnVisualRing(origin, 4.8, 22.0, 0x38bdf8);
+      audioSynth.playSonicParry();
+    }
+
+    // 2. Check Fizz Coolers & Mini Kegs within melee reach
+    const range = isWhirlwind ? 3.8 : GameConfig.combat.toothpickRange;
+    const halfCone = THREE.MathUtils.degToRad(GameConfig.combat.toothpickConeDeg);
+    let hitProp = false;
+    for (const cooler of this.level.fizzCoolers) {
+      if (!cooler.alive) continue;
+      _toBot.subVectors(cooler.position, origin);
+      const dist = _toBot.length();
+      if (
+        dist <= range + 0.65 &&
+        (isWhirlwind || dist <= 0.5 || direction.angleTo(_toBot.divideScalar(dist)) <= halfCone)
+      ) {
+        cooler.explode();
+        this.handleCoolerExplode(cooler);
+        hitProp = true;
+        if (!isWhirlwind) return;
+      }
+    }
+    for (let i = this.miniKegs.length - 1; i >= 0; i--) {
+      const keg = this.miniKegs[i];
+      if (!keg.alive) continue;
+      _toBot.subVectors(keg.position, origin);
+      const dist = _toBot.length();
+      if (
+        dist <= range + 0.65 &&
+        (isWhirlwind || dist <= 0.5 || direction.angleTo(_toBot.divideScalar(dist)) <= halfCone)
+      ) {
+        this.detonateMiniKeg(keg);
+        hitProp = true;
+        if (!isWhirlwind) return;
+      }
+    }
+
+    // 3. Melee target selection (360-deg on Whirlwind, multi-pierce on Olive Skewer, else best single target)
+    const hitBots: Bot[] = [];
     let best: Bot | null = null;
     let bestScore = Infinity;
 
@@ -1851,27 +2857,76 @@ export class GameApp {
       if (dist > range + GameConfig.combat.botRadius) continue;
       if (dist > 1e-4) _toBot.divideScalar(dist);
       const angle = dist > 1e-4 ? direction.angleTo(_toBot) : 0;
-      if (angle > halfCone) continue;
+      if (!isWhirlwind && angle > halfCone) continue;
       if (!this.hasLineOfSight(origin, _botCenter, dist)) continue;
-      const clashBonus = bot.isMidMeleeWindup() ? -2.0 : 0;
-      const score = angle * 4 + dist + clashBonus;
-      if (score < bestScore) {
-        bestScore = score;
-        best = bot;
+
+      if (isWhirlwind || hasOliveSkewer) {
+        hitBots.push(bot);
+      } else {
+        const clashBonus = bot.isMidMeleeWindup() ? -2.0 : 0;
+        const score = angle * 4 + dist + clashBonus;
+        if (score < bestScore) {
+          bestScore = score;
+          best = bot;
+        }
       }
     }
 
-    if (!best) return;
-    best.getProjectileTarget().getTargetCenter(_botCenter);
-    const result = best.applyDamage(GameConfig.combat.toothpickDamage, false);
-    this.particles.emitBreadcrumbBurst(_botCenter, 8);
-    if (result.killed) {
-      this.registerKill('toothpick', _botCenter, true);
-      this.spawnGoldenFeather(_botCenter);
-    } else if (result.armorBroken) {
-      this.player.velocity.x *= 0.25;
-      this.player.velocity.z *= 0.25;
-      this.registerArmorBreak(_botCenter);
+    if (!isWhirlwind && !hasOliveSkewer && best) {
+      hitBots.push(best);
+    }
+
+    if (hitBots.length === 0) {
+      if (deflectedCount === 0 && !hitProp && hasThrowingShiv) {
+        const javelinOrigin = origin.clone().addScaledVector(direction, 0.5);
+        let javelin!: CorkProjectile;
+        javelin = new CorkProjectile(
+          this.renderer.scene,
+          javelinOrigin,
+          direction,
+          true,
+          this.particles,
+          {
+            mode: 'thrown_shiv',
+            enableMagnetism: false,
+            onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
+              this.handlePlayerCorkHit(
+                isRicochet,
+                hitPt,
+                res,
+                meta?.mode ?? 'thrown_shiv',
+                bounceCount,
+                javelin,
+                targetObj
+              ),
+          }
+        );
+        this.playerCorks.push(javelin);
+        audioSynth.playJavelinThrow();
+      }
+      return;
+    }
+
+    for (const targetBot of hitBots) {
+      if (targetBot.isDead) continue;
+      targetBot.getProjectileTarget().getTargetCenter(_botCenter);
+      const hitCenter = _botCenter.clone();
+      const result = targetBot.applyDamage(GameConfig.combat.toothpickDamage, false);
+      this.particles.emitBreadcrumbBurst(hitCenter, 8);
+      if (hasCarbonation && !result.killed && !targetBot.isDead) {
+        targetBot.isCarbonated = true;
+      }
+      if (result.killed) {
+        this.registerKill('toothpick', hitCenter, true);
+        this.spawnGoldenFeather(hitCenter);
+        if (hasCarbonation) {
+          this.triggerChainPop(hitCenter, targetBot.id);
+        }
+      } else if (result.armorBroken) {
+        this.player.velocity.x *= 0.25;
+        this.player.velocity.z *= 0.25;
+        this.registerArmorBreak(hitCenter);
+      }
     }
   }
 
@@ -1960,6 +3015,37 @@ export class GameApp {
     }
     this.player.triggerKillKick(isBank);
     this.player.onKillFocusGain();
+    if (this.hasPerk('time_freeze_hang') && !this.player.isGrounded) {
+      this.player.onKillFocusGain(0.9);
+    }
+    if (source === 'toothpick' && this.hasPerk('olive_skewer_dash')) {
+      this.player.resetShivCooldown();
+    }
+    if (
+      this.hasPerk('vampiric_aperitivo') &&
+      (source === 'toothpick' || source === 'parry')
+    ) {
+      this.vampiricKillCounter += 1;
+      if (this.vampiricKillCounter >= 3) {
+        this.vampiricKillCounter = 0;
+        const maxOverheal = GameConfig.player.maxOverhealFeathers;
+        if (this.player.feathers < maxOverheal) {
+          this.player.feathers = Math.min(maxOverheal, this.player.feathers + 1);
+          this.syncHudFeathers();
+        }
+        this.player.isRushActive = true;
+        this.player.rushTimer = Math.max(this.player.rushTimer, 3.0);
+        audioSynth.playVampiricHeal();
+        audioSynth.playRushStart();
+      }
+    }
+    if (this.hasPerk('express_coolers')) {
+      this.kegKillCounter += 1;
+      if (this.kegKillCounter >= 4) {
+        this.kegKillCounter = 0;
+        this.spawnMiniKeg(at);
+      }
+    }
     this.hitStopTimer = GameConfig.combat.hitStopDuration * (isBank ? 1.45 : 1);
   }
 
@@ -1978,7 +3064,7 @@ export class GameApp {
     audioSynth.playPlayerHurt();
     audioSynth.playFeatherBreak(0.8);
     this.hud.flashDamage(isMelee);
-    this.hud.updateFeathers(this.player.feathers, GameConfig.player.maxFeathers);
+    this.syncHudFeathers();
 
     if (result.killed) {
       this.handlePlayerDeath();
@@ -1994,7 +3080,8 @@ export class GameApp {
       this.score,
       this.kills,
       this.bankKills,
-      this.maxStyleReached
+      this.maxStyleReached,
+      this.gameMode === 'survival' ? this.checkpointState?.wave : undefined
     );
     this.setScreen('dead');
   }
@@ -2004,6 +3091,7 @@ export class GameApp {
     this.playerCorks.length = 0;
     for (const c of this.botCorks) c.destroy(false);
     this.botCorks.length = 0;
+    this.homingCorks.clear();
     for (const b of this.bots) b.dispose();
     this.bots.length = 0;
     this.botTargets.length = 0;
@@ -2014,12 +3102,33 @@ export class GameApp {
       w.mat.dispose();
     }
     this.fizzWaves.length = 0;
+    for (const d of this.baguetteDecoys) {
+      this.renderer.scene.remove(d.mesh);
+      d.ringMat.dispose();
+    }
+    this.baguetteDecoys.length = 0;
+    for (const v of this.fizzVortices) {
+      this.renderer.scene.remove(v.mesh);
+      v.ringMat.dispose();
+    }
+    this.fizzVortices.length = 0;
+    for (const k of this.miniKegs) {
+      this.renderer.scene.remove(k.mesh);
+    }
+    this.miniKegs.length = 0;
+    this.stunnedBots.clear();
+    this.chainPoppedBotIds.clear();
+    this.chainPopDepth = 0;
     this.activeAttackTokens.clear();
     this.currentPackBotIds.clear();
-    this.currentPackStartSize = 0;
     this.warmupBankMarker.visible = false;
     this.perkDraftChoices = [];
-    this.perkDraftTimer = 0;
+    this.isAwaitingPerkPick = false;
+    this.isIntermission = false;
+    this.waveClearProcessed = false;
+    this.waveStartGraceTimer = 0;
+    this.waveSpawnTimer = 0;
+    this.decoyCooldownTimer = 0;
     this.hud.hidePerkDraft();
     this.clearThermalHighlights();
     this.hud.updateInfraredVisor(false);
@@ -2033,9 +3142,12 @@ export class GameApp {
     this.clearArenaEntities();
     this.level.resetToys();
 
+    this.checkpointState = null;
     this.activePerks = [];
     this.perkDraftChoices = [];
-    this.perkDraftTimer = 0;
+    this.vampiricKillCounter = 0;
+    this.kegKillCounter = 0;
+    this.perimeterEdgeCursor = 0;
     this.player.resetWeaponUpgrades();
     this.hud.hidePerkDraft();
 
@@ -2059,8 +3171,46 @@ export class GameApp {
     this.enterGame();
   }
 
+  private retryFromCheckpoint(): void {
+    if (!this.checkpointState || this.gameMode !== 'survival') {
+      this.instantRestart(1);
+      return;
+    }
+
+    const cp = this.checkpointState;
+    this.clearArenaEntities();
+    this.level.resetToys();
+
+    this.activePerks = [...cp.activePerks];
+    this.perkDraftChoices = [];
+    this.vampiricKillCounter = 0;
+    this.kegKillCounter = 0;
+    this.perimeterEdgeCursor = 0;
+    this.styleHeat = 0;
+    this.styleMultiplier = 1;
+    this.hitStopTimer = 0;
+    this.lastFocusTimeScale = 1.0;
+    this.isGameOver = false;
+    this.lastFeathersShown = -1;
+
+    this.player.resetForRespawn(new THREE.Vector3(0, 0, 7.5));
+    this.player.setPerks(this.activePerks);
+    this.player.applyWeaponUpgrade(cp.weaponUpgrades);
+    this.player.yaw = 0;
+    this.player.pitch = 0;
+
+    this.score = cp.score;
+    this.hud.hideDeathScreen();
+    this.hud.resetStats();
+    this.hud.updateScore(this.score);
+    this.syncHudFeathers();
+
+    this.startWave(cp.wave + 1, true, GameConfig.bots.waveStartGraceSec);
+    this.enterGame();
+  }
+
   private startPerkDraft(): void {
-    const pool = [...FIZZ_PERK_CATALOG];
+    const pool = FIZZ_PERK_CATALOG.filter((card) => !this.activePerks.includes(card.id));
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       const tmp = pool[i];
@@ -2068,8 +3218,9 @@ export class GameApp {
       pool[j] = tmp;
     }
     this.perkDraftChoices = pool.slice(0, 3);
-    this.perkDraftTimer = 8.0;
-    this.hud.showPerkDraft(this.perkDraftChoices, 8.0);
+    if (this.perkDraftChoices.length > 0) {
+      this.hud.showPerkDraft(this.perkDraftChoices, this.activePerks);
+    }
   }
 
   private showPerkSelectedBanner(title: string): void {
@@ -2095,6 +3246,19 @@ export class GameApp {
 
     const upgrades = this.player.weaponUpgrades;
     switch (card.id) {
+      case 'double_tap_uncork':
+        this.player.applyWeaponUpgrade({
+          snapPopSpreadCount: Math.max(2, upgrades.snapPopSpreadCount + 1),
+          snapPopBonusBounces: upgrades.snapPopBonusBounces + 2,
+        });
+        break;
+      case 'express_coolers':
+        for (const cooler of this.level.fizzCoolers) {
+          if (!cooler.alive && cooler.respawnTimer > 4.0) {
+            cooler.respawnTimer = 4.0;
+          }
+        }
+        break;
       case 'split_cork':
         this.player.applyWeaponUpgrade({
           snapPopSpreadCount: upgrades.snapPopSpreadCount + 1,
@@ -2124,13 +3288,27 @@ export class GameApp {
         break;
     }
 
-    this.activePerks.push(card.id);
+    if (!this.activePerks.includes(card.id)) {
+      this.activePerks.push(card.id);
+    }
+    this.player.setPerks(this.activePerks);
+
+    if (this.checkpointState && this.checkpointState.wave === this.wave) {
+      this.checkpointState.activePerks = [...this.activePerks];
+      this.checkpointState.weaponUpgrades = { ...this.player.weaponUpgrades };
+    }
+
+    const wasAwaiting = this.isAwaitingPerkPick;
+    this.isAwaitingPerkPick = false;
     this.perkDraftChoices = [];
-    this.perkDraftTimer = 0;
     this.hud.hidePerkDraft();
     this.hud.showHitmarker('parry');
     audioSynth.playPerkSelect();
     this.showPerkSelectedBanner(card.title);
+
+    if (wasAwaiting) {
+      this.startWave(this.wave + 1, true, GameConfig.bots.waveStartGraceSec);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2214,12 +3392,28 @@ export class GameApp {
       this.syncStyleMultiplier();
     }
 
-    // 3. Bots (Role-coded AI + Attack Tokens + Anti-Camp Mortar)
+    // 3. Bots (Role-coded AI + Attack Tokens + Anti-Camp Mortar + Stun & Decoys)
     _botPositions.length = 0;
     for (const bot of this.bots) {
       if (!bot.isDead) _botPositions.push(bot.position);
     }
     for (const bot of this.bots) {
+      let stunTimer = this.stunnedBots.get(bot.id) ?? 0;
+      if (stunTimer > 0) {
+        stunTimer -= worldDt;
+        if (stunTimer <= 0) {
+          this.stunnedBots.delete(bot.id);
+          if (this.baguetteDecoys.length === 0 && this.fizzVortices.length === 0) {
+            bot.setDecoyTarget(null);
+          }
+        } else {
+          this.stunnedBots.set(bot.id, stunTimer);
+          bot.setDecoyTarget(bot.position);
+          bot.update(worldDt * 0.15, this.player.position, colliders, undefined, undefined, _botPositions);
+          continue;
+        }
+      }
+
       bot.update(
         worldDt,
         this.player.position,
@@ -2239,7 +3433,11 @@ export class GameApp {
       );
     }
 
-    // 4. Projectiles & Ground Fizz-Waves (combine bots + Fizz Coolers as shootable targets)
+    // 4. Projectiles, Decoys, Vortices & Ground Fizz-Waves (combine bots + Fizz Coolers + Mini Kegs)
+    this.updateBaguetteDecoys(worldDt);
+    this.updateFizzVortices(worldDt);
+    this.updateHomingCorks(worldDt);
+
     _combinedTargets.length = 0;
     for (let i = 0; i < this.botTargets.length; i++) {
       _combinedTargets.push(this.botTargets[i]);
@@ -2249,26 +3447,40 @@ export class GameApp {
         _combinedTargets.push(this.coolerTargets[i]);
       }
     }
+    for (let i = 0; i < this.miniKegs.length; i++) {
+      if (this.miniKegs[i].alive) {
+        _combinedTargets.push(this.miniKegs[i].target);
+      }
+    }
 
     this.updateCorks(this.playerCorks, worldDt, _combinedTargets);
     this.updateCorks(this.botCorks, worldDt, [this.playerTarget]);
     this.updateFizzWaves(worldDt);
 
-    // 5. Magnetized Golden Feathers
+    // 5. Magnetized Golden Feathers (3x magnet range with Golden Reserve)
+    const hasGoldenFrenzy = this.hasPerk('golden_flock_frenzy');
     for (let i = this.goldenFeathers.length - 1; i >= 0; i--) {
       const f = this.goldenFeathers[i];
       f.update(dt, this.player.position);
+      if (!f.isDead && hasGoldenFrenzy) {
+        if (f.position.distanceTo(this.player.position) <= 3.45) {
+          f.position.lerp(this.player.position, Math.min(1, dt * 24));
+        }
+        f.update(dt * 2, this.player.position);
+      }
       if (f.isDead) {
         this.goldenFeathers.splice(i, 1);
       }
     }
 
-    // 6. Lifecycle & Wave Progression
+    // 6. Lifecycle, Outer Perimeter Trickle Spawner & Safe Wave Breather / Checkpoints
     if (this.warmupBankMarker.visible) {
       const pulse = 1 + Math.sin(performance.now() * 0.006) * 0.07;
       this.warmupBankMarker.scale.setScalar(pulse);
     }
     this.pruneDeadBots();
+    this.updateWaveTrickleSpawner(worldDt);
+
     const unspawned = Math.max(0, this.waveTotalToSpawn - this.waveSpawnedCount);
     const remaining = unspawned + this.bots.length;
     this.hud.updateWaveProgress(
@@ -2278,57 +3490,65 @@ export class GameApp {
       this.gameMode === 'survival' && this.wave > 0 && this.wave % 5 === 0
     );
 
-    if (this.waveSpawnedCount < this.waveTotalToSpawn) {
-      const maxConcurrent = this.getWaveMaxConcurrent();
-      const freeSlots = maxConcurrent - this.bots.length;
-      const packDead = this.currentPackStartSize - this.currentPackBotIds.size;
-      const halfPackDead =
-        this.currentPackStartSize > 0 &&
-        packDead >= Math.ceil(this.currentPackStartSize * 0.5);
-      if (
-        freeSlots > 0 &&
-        (this.bots.length === 0 ||
-          (halfPackDead &&
-            (freeSlots >= Math.min(3, unspawned) || this.bots.length < 10)))
-      ) {
-        this.spawnPack(
-          this.getPackSize(),
-          this.gameMode === 'survival' && this.wave > 0 && this.wave % 5 === 0
-        );
-      }
-    } else if (this.bots.length === 0) {
+    if (this.waveSpawnedCount >= this.waveTotalToSpawn && this.bots.length === 0) {
       if (this.wave === 0) {
         this.warmupBankMarker.visible = false;
         this.player.reloadInstant();
         this.startWave(1, true);
-      } else if (this.waveIntermissionTimer <= 0) {
-        this.waveIntermissionTimer = 1.8;
-      } else {
+      } else if (!this.waveClearProcessed) {
+        this.waveClearProcessed = true;
+        this.isIntermission = true;
+
+        // Immediately clear stray enemy projectiles & ground fizz-waves on wave clear
+        for (const orb of this.botCorks) orb.destroy(false);
+        this.botCorks.length = 0;
+        for (let i = this.fizzWaves.length - 1; i >= 0; i--) {
+          const w = this.fizzWaves[i];
+          if (w.isEnemyHazard) {
+            this.renderer.scene.remove(w.mesh);
+            w.mat.dispose();
+            this.fizzWaves.splice(i, 1);
+          }
+        }
+
+        // Heal feathers (full heal after 5th Frenzy wave, +1 otherwise, preserving 4/3 overheal)
+        if (this.wave > 0 && this.wave % 5 === 0) {
+          this.player.feathers = Math.max(
+            this.player.feathers,
+            GameConfig.player.maxFeathers
+          );
+        } else if (this.player.feathers < GameConfig.player.maxFeathers) {
+          this.player.feathers = Math.min(
+            GameConfig.player.maxFeathers,
+            this.player.feathers + 1
+          );
+        }
+        this.syncHudFeathers();
+        this.player.reloadInstant();
+
+        if (this.gameMode === 'survival' && this.wave >= 2 && this.wave % 2 === 0) {
+          this.checkpointState = {
+            wave: this.wave,
+            activePerks: [...this.activePerks],
+            weaponUpgrades: { ...this.player.weaponUpgrades },
+            score: this.score,
+          };
+          this.startPerkDraft();
+          if (this.perkDraftChoices.length > 0) {
+            this.isAwaitingPerkPick = true;
+          } else {
+            this.waveIntermissionTimer = 1.8;
+          }
+        } else {
+          this.waveIntermissionTimer = 1.8;
+        }
+      } else if (!this.isAwaitingPerkPick && this.waveIntermissionTimer > 0) {
         this.waveIntermissionTimer -= worldDt;
         if (this.waveIntermissionTimer <= 0) {
-          // Fountain Bread-Feast full heal after every 5th Flock Frenzy wave, +1 feather otherwise
-          if (this.wave > 0 && this.wave % 5 === 0) {
-            this.player.feathers = GameConfig.player.maxFeathers;
-          } else if (this.player.feathers < GameConfig.player.maxFeathers) {
-            this.player.feathers = Math.min(
-              GameConfig.player.maxFeathers,
-              this.player.feathers + 1
-            );
-          }
-          this.hud.updateFeathers(this.player.feathers, GameConfig.player.maxFeathers);
-          if (this.gameMode === 'survival' && this.wave >= 2 && this.wave % 2 === 0) {
-            this.startPerkDraft();
-          }
+          this.waveIntermissionTimer = 0;
+          this.isIntermission = false;
           this.startWave(this.wave + 1, true);
         }
-      }
-    }
-
-    if (this.perkDraftChoices.length > 0) {
-      this.perkDraftTimer = Math.max(0, this.perkDraftTimer - dt);
-      this.hud.updatePerkDraftTimer(this.perkDraftTimer);
-      if (this.perkDraftTimer <= 0) {
-        this.selectPerk(0);
       }
     }
 
@@ -2358,9 +3578,18 @@ export class GameApp {
       this.player.isInfraredActive
     );
 
+    const quickShivReady = this.player.quickShivReady;
+    if (
+      this.player.weaponSlot !== this.lastWeaponSlot ||
+      quickShivReady !== this.lastQuickShivReady
+    ) {
+      this.lastWeaponSlot = this.player.weaponSlot;
+      this.lastQuickShivReady = quickShivReady;
+      this.hud.updateWeaponStance(this.player.weaponSlot, quickShivReady);
+    }
+
     if (this.player.feathers !== this.lastFeathersShown) {
-      this.lastFeathersShown = this.player.feathers;
-      this.hud.updateFeathers(this.player.feathers, GameConfig.player.maxFeathers);
+      this.syncHudFeathers();
     }
   }
 
@@ -2514,7 +3743,9 @@ export class GameApp {
           : 'snap';
     const maxWallBounces =
       previewMode === 'railgun'
-        ? GameConfig.combat.railgunMaxBounces
+        ? this.hasPerk('pinball_wizard')
+          ? 8
+          : GameConfig.combat.railgunMaxBounces
         : previewMode === 'classic'
           ? 2
           : 0;
@@ -2528,6 +3759,11 @@ export class GameApp {
     for (let i = 0; i < this.coolerTargets.length; i++) {
       if (this.coolerTargets[i].isAlive()) {
         _combinedTargets.push(this.coolerTargets[i]);
+      }
+    }
+    for (let i = 0; i < this.miniKegs.length; i++) {
+      if (this.miniKegs[i].alive) {
+        _combinedTargets.push(this.miniKegs[i].target);
       }
     }
 
@@ -2750,6 +3986,7 @@ export class GameApp {
         isInfraredActive: p.isInfraredActive,
         worldTimeScale: this.lastFocusTimeScale,
         focusSlowMoRatio: p.getFocusSlowMoRatio(),
+        weaponSlot: p.weaponSlot,
       },
       bots: this.bots.map((b) => ({
         id: b.id,
@@ -2768,6 +4005,9 @@ export class GameApp {
       districts: (this.level.colliderSet.districts ?? []).map((d) => d.id),
       perkDraftActive: this.perkDraftChoices.length > 0,
       activePerks: [...this.activePerks],
+      weaponSlot: p.weaponSlot,
+      checkpointWave: this.checkpointState?.wave ?? 0,
+      isIntermission: this.isIntermission,
       audio: audioSynth.getDiagnostics(),
     };
   }

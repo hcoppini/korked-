@@ -84,6 +84,26 @@
         </div>
       </div>
 
+      <!-- Frameless Bottom-Right: Weapon Stance & Quick-Shiv Pill -->
+      <div
+        id="weapon-stance-hud"
+        class="weapon-stance-hud"
+        data-weapon-slot="popgun"
+        data-quick-shiv-ready="true"
+        aria-label="Weapon Stance"
+      >
+        <div class="stance-row">
+          <span class="stance-key">[Q]</span>
+          <span id="stance-popgun" class="stance-option active" data-slot="popgun">POPGUN</span>
+          <span class="stance-sep">/</span>
+          <span id="stance-shiv" class="stance-option" data-slot="shiv">SHIV <small>+20% SPD</small></span>
+        </div>
+        <div id="quick-shiv-pill" class="quick-shiv-pill ready">
+          <span class="stance-key">[F / V]</span>
+          <span>QUICK-SHIV</span>
+        </div>
+      </div>
+
       <!-- Center-Locked Crosshair, Fizz Pressure Arc, Wing-Glide Arc & Threat Chevrons -->
       <div class="crosshair-container">
         <div id="threat-ring" class="threat-ring" aria-hidden="true">
@@ -195,13 +215,14 @@
       <!-- Kinetic Wave Callout -->
       <div id="wave-banner" class="wave-banner" aria-live="polite">WAVE 01</div>
 
-      <!-- Pointer-Lock-Safe 3-Card Fizz Perk Draft Banner -->
+      <!-- Safe Untimed Checkpoint 3-Card Fizz Perk Draft Banner -->
       <div id="perk-draft-banner" class="perk-draft-banner" hidden aria-live="polite">
         <div class="perk-draft-header">
-          <span class="perk-draft-title">FIZZ PERK DRAFT — PRESS [1] [2] [3]</span>
-          <span id="perk-draft-timer" class="perk-draft-timer">8s</span>
+          <span class="perk-draft-title">CHECKPOINT SAVED // PICK 1 SKILL ([1] [2] [3] or CLICK)</span>
+          <span class="perk-draft-safe-tag">UNTIMED</span>
         </div>
         <div id="perk-draft-cards" class="perk-draft-cards"></div>
+        <div id="perk-owned-strip" class="perk-owned-strip" hidden></div>
       </div>
     </div>
 
@@ -394,7 +415,10 @@
         </div>
 
         <div class="death-subactions">
-          <button id="restart-btn" class="poster-btn primary" type="button">RETRY NOW</button>
+          <button id="btn-retry-checkpoint" class="poster-btn primary" type="button" hidden>
+            RETRY CHECKPOINT — WAVE 1 [R]
+          </button>
+          <button id="btn-fresh-run" class="poster-btn" type="button">FRESH RUN (WAVE 1)</button>
           <button id="death-quit-btn" class="poster-btn" type="button">TITLE</button>
         </div>
         <div class="death-esc-hint">[ESC] UNLOCK CURSOR FOR MENU</div>

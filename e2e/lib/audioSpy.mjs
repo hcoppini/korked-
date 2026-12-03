@@ -85,12 +85,24 @@ export function audioSpyInitScript() {
 
     const findUpstreamPeakGain = (sourceNodeId) => {
       let maxGain = 0;
-      const outgoing = spyState.connections.filter((c) => c.srcId === sourceNodeId);
-      for (const edge of outgoing) {
-        const gInfo = spyState.gainMap.get(edge.destId);
-        if (gInfo) {
-          const val = gInfo.peakScheduled > 0 ? gInfo.peakScheduled : gInfo.lastKnownValue;
-          if (val > maxGain) maxGain = val;
+      const visited = new Set([sourceNodeId]);
+      const queue = [{ id: sourceNodeId, depth: 0 }];
+      while (queue.length > 0) {
+        const { id, depth } = queue.shift();
+        if (depth >= 4) continue;
+        const outgoing = spyState.connections.filter((c) => c.srcId === id);
+        for (const edge of outgoing) {
+          if (visited.has(edge.destId)) continue;
+          visited.add(edge.destId);
+          const gInfo = spyState.gainMap.get(edge.destId);
+          if (gInfo) {
+            const val = gInfo.peakScheduled > 0 ? gInfo.peakScheduled : gInfo.lastKnownValue;
+            if (val > maxGain) maxGain = val;
+            continue;
+          }
+          if (typeof edge.destId === 'number' && edge.destId > 0) {
+            queue.push({ id: edge.destId, depth: depth + 1 });
+          }
         }
       }
       return maxGain;
@@ -240,12 +252,12 @@ export function audioSpyInitScript() {
             initialFreq: o.initialFreq,
             freqValues: o.freqValues,
             startedAt: o.startedAt,
-            upstreamGain: o.upstreamGain,
+            upstreamGain: Math.max(o.upstreamGain, findUpstreamPeakGain(o.id)),
           })),
           bufferSources: spyState.bufferSources.slice(-80).map((b) => ({
             id: b.id,
             startedAt: b.startedAt,
-            upstreamGain: b.upstreamGain,
+            upstreamGain: Math.max(b.upstreamGain, findUpstreamPeakGain(b.id)),
           })),
         };
       },

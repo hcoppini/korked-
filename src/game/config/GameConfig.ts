@@ -44,6 +44,9 @@ export const GameConfig = {
     airDodgeFovBonus: 5,
     shivChargeCooldown: 1.25,
     shivChargeImpulse: 10.0,
+    quickShivCooldown: 0.42,
+    shivStanceSpeedMul: 1.20,
+    maxOverhealFeathers: 4,
     // v2 Verticality & Wing-Glide
     wingGlideDuration: 1.5,
     wingGlideGravity: 2.6,
@@ -53,6 +56,7 @@ export const GameConfig = {
     // v2.2 Focus Slow-Mo (Prada Infrared + Railgun Aim)
     focusSlowMoDuration: 3.0,
     focusSlowMoScale: 0.24,
+    chronoPerchSlowMoScale: 0.12,
     focusAirGravityScale: 0.18,
     focusAirMaxFallSpeed: -1.8,
     focusPassiveRechargeRate: 0.35,
@@ -163,6 +167,10 @@ export const GameConfig = {
     shootRange: 26,
     meleeCooldown: 0.85,
     minSpawnDistanceFromPlayer: 10.0,
+    perimeterMinRadius: 44.0,
+    perimeterMinPlayerDist: 34.0,
+    trickleIntervalSec: 0.88,
+    waveStartGraceSec: 1.5,
     lobberTelegraphSec: 0.45,
     runnerMeleeWindupSec: 0.35,
     enforcerMeleeWindupSec: 0.48,

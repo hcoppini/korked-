@@ -7,19 +7,26 @@ import type { ArenaBox, ColliderSet } from '../types/WorldTypes.js';
 import type {
   CombatState,
   DamageResult,
+  FizzPerkId,
   GameMode,
   IWeaponViewmodel,
   MovementEvents,
   ProjectileTarget,
   WardrobeFinish,
   WeaponActionCallbacks,
+  WeaponSlot,
   WeaponUpgradeStats,
   WeaponViewmodelState,
 } from '../types/CombatTypes.js';
 
+export interface PlayerMovementEvents extends MovementEvents {
+  onDiveBombSlam?: (pos: THREE.Vector3) => void;
+  onAfterburnerBlast?: (pos: THREE.Vector3) => void;
+}
+
 export interface PlayerOptions {
   callbacks?: WeaponActionCallbacks;
-  events?: MovementEvents;
+  events?: PlayerMovementEvents;
   viewmodel?: IWeaponViewmodel;
 }
 
@@ -32,6 +39,7 @@ export class Player {
 
   // Combat State
   public gameMode: GameMode = 'survival';
+  public weaponSlot: WeaponSlot = 'popgun';
   public hasCork: boolean = true;
   public isRushActive: boolean = false;
   public rushTimer: number = 0;
@@ -46,6 +54,8 @@ export class Player {
   public isInfraredActive: boolean = false;
   public worldTimeScale: number = 1.0;
   public weaponUpgrades: WeaponUpgradeStats = { ...GameConfig.weaponUpgrades };
+  public activePerks: Set<FizzPerkId> = new Set();
+  public bottomlessFizzTimer: number = 0;
   public elevatedCampTimer: number = 0;
   public wardrobeFinish: WardrobeFinish = 'rosso';
 
@@ -56,6 +66,7 @@ export class Player {
   private viewmodel: IWeaponViewmodel | null = null;
   private stabProgress: number = 0;
   private isStabbing: boolean = false;
+  private canChainStab: boolean = false;
   private toothpickCooldownTimer: number = 0;
   private snapPopCooldownTimer: number = 0;
   private userBaseFov: number = GameConfig.player.baseFov;
@@ -95,6 +106,7 @@ export class Player {
   private airDodgeTilt: number = 0;
   private shivChargeCooldownTimer: number = 0;
   private shivChargeLungeTimer: number = 0;
+  private isDiveBombing: boolean = false;
   private canalUpdraftCooldown: number = 0;
 
   // Core Refs & Callbacks
@@ -102,7 +114,7 @@ export class Player {
   private scene: THREE.Scene;
   private input: InputManager;
   private callbacks: WeaponActionCallbacks | null = null;
-  private events: MovementEvents | null = null;
+  private events: PlayerMovementEvents | null = null;
   private legacyOnFireCork: ((startPos: THREE.Vector3, direction: THREE.Vector3) => void) | null = null;
   private legacyOnToothpickStab: ((hitTarget: THREE.Object3D | null) => void) | null = null;
 
@@ -132,7 +144,7 @@ export class Player {
   // Pre-allocated Scratch Objects (zero hot-loop allocations)
   private readonly tmpDir: THREE.Vector3 = new THREE.Vector3();
   private readonly tmpOrigin: THREE.Vector3 = new THREE.Vector3();
-  private readonly viewmodelState: WeaponViewmodelState = {
+  private readonly viewmodelState: WeaponViewmodelState & { weaponSlot?: WeaponSlot } = {
     hasCork: true,
     isRush: false,
     isStabbing: false,
@@ -147,6 +159,7 @@ export class Player {
     wardrobeFinish: 'rosso',
     isInfraredActive: false,
     focusSlowMoRatio: 1,
+    weaponSlot: 'popgun',
   };
 
   constructor(
@@ -281,6 +294,108 @@ export class Player {
     this.weaponUpgrades = { ...GameConfig.weaponUpgrades };
   }
 
+  public get quickShivReady(): boolean {
+    return (
+      !this.disposed &&
+      this.shivChargeCooldownTimer <= 0 &&
+      (!this.isStabbing || this.canChainStab)
+    );
+  }
+
+  public get hasOliveSkewerDash(): boolean {
+    return this.activePerks.has('olive_skewer_dash');
+  }
+
+  public set hasOliveSkewerDash(enabled: boolean) {
+    if (enabled) this.activePerks.add('olive_skewer_dash');
+    else this.activePerks.delete('olive_skewer_dash');
+  }
+
+  public get hasWhirlwindCorkscrew(): boolean {
+    return this.activePerks.has('whirlwind_corkscrew');
+  }
+
+  public set hasWhirlwindCorkscrew(enabled: boolean) {
+    if (enabled) this.activePerks.add('whirlwind_corkscrew');
+    else this.activePerks.delete('whirlwind_corkscrew');
+  }
+
+  public get hasMeteorDiveBomb(): boolean {
+    return this.activePerks.has('meteor_dive_bomb');
+  }
+
+  public set hasMeteorDiveBomb(enabled: boolean) {
+    if (enabled) this.activePerks.add('meteor_dive_bomb');
+    else this.activePerks.delete('meteor_dive_bomb');
+  }
+
+  public get hasJetFizzAfterburner(): boolean {
+    return this.activePerks.has('jet_fizz_afterburner');
+  }
+
+  public set hasJetFizzAfterburner(enabled: boolean) {
+    const had = this.activePerks.has('jet_fizz_afterburner');
+    if (enabled) {
+      this.activePerks.add('jet_fizz_afterburner');
+      if (!had) {
+        this.airFlapsRemaining += 2;
+      }
+    } else {
+      this.activePerks.delete('jet_fizz_afterburner');
+      this.airFlapsRemaining = Math.min(this.airFlapsRemaining, GameConfig.player.maxAirFlaps);
+    }
+  }
+
+  public get hasChronoPerch(): boolean {
+    return this.activePerks.has('time_freeze_hang');
+  }
+
+  public set hasChronoPerch(enabled: boolean) {
+    if (enabled) this.activePerks.add('time_freeze_hang');
+    else this.activePerks.delete('time_freeze_hang');
+  }
+
+  public setPerks(perks: Iterable<FizzPerkId>): void {
+    const hadAfterburner = this.hasJetFizzAfterburner;
+    this.activePerks.clear();
+    for (const perk of perks) {
+      this.activePerks.add(perk);
+    }
+    if (!hadAfterburner && this.hasJetFizzAfterburner) {
+      this.airFlapsRemaining += 2;
+    } else if (hadAfterburner && !this.hasJetFizzAfterburner) {
+      this.airFlapsRemaining = Math.min(this.airFlapsRemaining, GameConfig.player.maxAirFlaps);
+    }
+  }
+
+  public resetPerks(): void {
+    this.activePerks.clear();
+    this.bottomlessFizzTimer = 0;
+    this.isDiveBombing = false;
+    this.airFlapsRemaining = Math.min(this.airFlapsRemaining, GameConfig.player.maxAirFlaps);
+  }
+
+  public resetShivCooldown(): void {
+    this.shivChargeCooldownTimer = 0;
+    this.toothpickCooldownTimer = 0;
+    this.canChainStab = true;
+  }
+
+  public toggleWeaponSlot(): void {
+    if (this.disposed) return;
+    this.weaponSlot = this.weaponSlot === 'popgun' ? 'shiv' : 'popgun';
+    if (this.weaponSlot === 'shiv') {
+      this.isChargingRailgun = false;
+      this.isInfraredActive = false;
+      this.railgunCharge = 0;
+    }
+    this.updateWeaponVisibility();
+  }
+
+  private getMaxAirFlaps(): number {
+    return GameConfig.player.maxAirFlaps + (this.hasJetFizzAfterburner ? 2 : 0);
+  }
+
   public applyWeaponUpgrade(patch: Partial<WeaponUpgradeStats>): void {
     if (patch.snapPopFireRateMult !== undefined && Number.isFinite(patch.snapPopFireRateMult)) {
       this.weaponUpgrades.snapPopFireRateMult = Math.max(0.1, patch.snapPopFireRateMult);
@@ -372,8 +487,10 @@ export class Player {
       this.toothpickMesh.visible = false;
       return;
     }
-    this.popgunMesh.visible = !this.isRushActive && !this.isStabbing && this.hasCork;
-    this.toothpickMesh.visible = this.isRushActive || this.isStabbing;
+    const showToothpick =
+      this.isRushActive || this.isStabbing || this.weaponSlot === 'shiv';
+    this.popgunMesh.visible = !showToothpick && this.hasCork;
+    this.toothpickMesh.visible = showToothpick;
   }
 
   private syncBodyMesh(): void {
@@ -449,6 +566,10 @@ export class Player {
       this.tryShivCharge();
       return;
     }
+    if (this.weaponSlot === 'shiv') {
+      this.weaponSlot = 'popgun';
+      this.updateWeaponVisibility();
+    }
     if (this.fizzPressure > 0) {
       this.isChargingRailgun = true;
       this.isInfraredActive = true;
@@ -504,33 +625,50 @@ export class Player {
   public tryShoot(): boolean {
     if (this.disposed) return false;
 
-    if (this.isRushActive && !this.isStabbing && this.toothpickCooldownTimer <= 0) {
-      this.isStabbing = true;
-      this.stabProgress = 0;
-      this.toothpickCooldownTimer = GameConfig.combat.toothpickCooldown;
-      this.stabKickPitch = -0.035;
+    if (this.isRushActive || this.weaponSlot === 'shiv') {
+      const canStab = !this.isStabbing || this.canChainStab;
+      if (canStab && this.toothpickCooldownTimer <= 0) {
+        this.isStabbing = true;
+        this.stabProgress = 0;
+        this.canChainStab = false;
+        this.toothpickCooldownTimer = GameConfig.combat.toothpickCooldown;
+        this.stabKickPitch = -0.035;
+        this.updateWeaponVisibility();
 
-      // Forward horizontal lunge micro-impulse along look heading
-      const fwdX = -Math.sin(this.yaw);
-      const fwdZ = -Math.cos(this.yaw);
-      this.velocity.x += fwdX * GameConfig.player.lungeImpulse;
-      this.velocity.z += fwdZ * GameConfig.player.lungeImpulse;
-
-      this.viewmodel?.triggerStab();
-
-      this.camera.updateMatrixWorld();
-      this.camera.getWorldDirection(this.tmpDir);
-      this.tmpOrigin.copy(this.camera.position);
-
-      if (this.callbacks) {
-        this.callbacks.onToothpickStab(this.tmpOrigin.clone(), this.tmpDir.clone());
-      } else {
-        audioSynth.playToothpickStab();
-        if (this.legacyOnToothpickStab) {
-          this.legacyOnToothpickStab(null);
+        // Forward horizontal lunge micro-impulse along look heading
+        const fwdX = -Math.sin(this.yaw);
+        const fwdZ = -Math.cos(this.yaw);
+        const lungeMul = this.hasOliveSkewerDash ? 2.0 : 1.0;
+        this.velocity.x += fwdX * GameConfig.player.lungeImpulse * lungeMul;
+        this.velocity.z += fwdZ * GameConfig.player.lungeImpulse * lungeMul;
+        if (this.hasOliveSkewerDash) {
+          this.shivChargeLungeTimer = Math.max(this.shivChargeLungeTimer, 0.22);
         }
+
+        this.viewmodel?.triggerStab();
+
+        this.camera.updateMatrixWorld();
+        this.camera.getWorldDirection(this.tmpDir);
+        this.tmpOrigin.copy(this.camera.position);
+
+        const isWhirlwind =
+          this.hasWhirlwindCorkscrew && (this.isSliding || !this.isGrounded);
+
+        if (this.callbacks) {
+          this.callbacks.onToothpickStab(
+            this.tmpOrigin.clone(),
+            this.tmpDir.clone(),
+            isWhirlwind
+          );
+        } else {
+          audioSynth.playToothpickStab();
+          if (this.legacyOnToothpickStab) {
+            this.legacyOnToothpickStab(null);
+          }
+        }
+        return true;
       }
-      return true;
+      return false;
     }
 
     if (this.gameMode === 'classic') {
@@ -565,7 +703,9 @@ export class Player {
     }
 
     if (this.fizzPressure > 0 && this.snapPopCooldownTimer <= 0) {
-      this.fizzPressure = Math.max(0, this.fizzPressure - GameConfig.combat.snapPopCost);
+      const snapCost =
+        this.bottomlessFizzTimer > 0 ? 0 : GameConfig.combat.snapPopCost;
+      this.fizzPressure = Math.max(0, this.fizzPressure - snapCost);
       this.snapPopCooldownTimer =
         GameConfig.combat.snapPopCooldown /
         Math.max(0.1, this.weaponUpgrades.snapPopFireRateMult);
@@ -618,27 +758,33 @@ export class Player {
   }
 
   public tryShivCharge(): boolean {
-    if (this.disposed || this.isStabbing || this.shivChargeCooldownTimer > 0) {
+    const canStab = !this.isStabbing || this.canChainStab;
+    if (this.disposed || !canStab || this.shivChargeCooldownTimer > 0) {
       return false;
     }
 
     this.isStabbing = true;
     this.stabProgress = 0;
-    this.shivChargeCooldownTimer = GameConfig.player.shivChargeCooldown;
+    this.canChainStab = false;
+    this.shivChargeCooldownTimer = GameConfig.player.quickShivCooldown;
     this.shivChargeLungeTimer = 0.22;
-    this.toothpickCooldownTimer = Math.max(this.toothpickCooldownTimer, 0.35);
+    this.toothpickCooldownTimer = Math.max(
+      this.toothpickCooldownTimer,
+      GameConfig.player.quickShivCooldown
+    );
     this.stabKickPitch = -0.048;
     this.updateWeaponVisibility();
 
     // Directional horizontal burst along aim heading (capped at max momentum speed)
     const fwdX = -Math.sin(this.yaw);
     const fwdZ = -Math.cos(this.yaw);
-    const impulse = GameConfig.player.shivChargeImpulse;
+    const lungeMul = this.hasOliveSkewerDash ? 2.0 : 1.0;
+    const impulse = GameConfig.player.shivChargeImpulse * lungeMul;
     this.velocity.x += fwdX * impulse;
     this.velocity.z += fwdZ * impulse;
 
     const horizCap =
-      GameConfig.player.baseSpeed * GameConfig.player.maxMomentumSpeedMul;
+      GameConfig.player.baseSpeed * GameConfig.player.maxMomentumSpeedMul * lungeMul;
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     if (horizSpeed > horizCap) {
       const scale = horizCap / horizSpeed;
@@ -656,8 +802,15 @@ export class Player {
     this.camera.getWorldDirection(this.tmpDir);
     this.tmpOrigin.copy(this.camera.position);
 
+    const isWhirlwind =
+      this.hasWhirlwindCorkscrew && (this.isSliding || !this.isGrounded);
+
     if (this.callbacks) {
-      this.callbacks.onToothpickStab(this.tmpOrigin.clone(), this.tmpDir.clone());
+      this.callbacks.onToothpickStab(
+        this.tmpOrigin.clone(),
+        this.tmpDir.clone(),
+        isWhirlwind
+      );
     } else {
       audioSynth.playToothpickStab();
       if (this.legacyOnToothpickStab) {
@@ -805,6 +958,11 @@ export class Player {
     this.isInfraredActive = false;
     this.worldTimeScale = 1.0;
     this.resetWeaponUpgrades();
+    this.resetPerks();
+    this.weaponSlot = 'popgun';
+    this.canChainStab = false;
+    this.isDiveBombing = false;
+    this.airFlapsRemaining = this.getMaxAirFlaps();
     this.consecutiveAwningBounces = 0;
     this.elevatedCampTimer = 0;
     this.bobWeight = 0;
@@ -857,9 +1015,23 @@ export class Player {
       this.snapPopCooldownTimer = Math.max(0, this.snapPopCooldownTimer - clampedDt);
     }
 
-    // Railgun charge progression + Prada Infrared + Focus Slow-Mo drain + instant melee shortcut (F / E)
+    if (this.bottomlessFizzTimer > 0) {
+      this.bottomlessFizzTimer = Math.max(0, this.bottomlessFizzTimer - clampedDt);
+    }
+
+    // Weapon slot toggle (Q or mouse wheel scroll) at ANY Fizz %
+    const wheelDelta = this.input.consumeWheelDelta();
+    if (this.input.consumeKeyPress('KeyQ') || wheelDelta !== 0) {
+      this.toggleWeaponSlot();
+    }
+
+    // Railgun charge progression + Prada Infrared + Focus Slow-Mo drain + instant melee shortcut (F / V / E / Middle Mouse)
     if (this.gameMode === 'survival' && !this.isRushActive && this.fizzPressure > 0) {
       if (this.input.isRightMouseDown()) {
+        if (this.weaponSlot === 'shiv') {
+          this.weaponSlot = 'popgun';
+          this.updateWeaponVisibility();
+        }
         this.isChargingRailgun = true;
         this.isInfraredActive = true;
         this.railgunCharge = Math.min(
@@ -878,7 +1050,12 @@ export class Player {
       this.railgunCharge = 0;
     }
 
-    if (this.input.consumeKeyPress('KeyF') || this.input.consumeKeyPress('KeyE')) {
+    if (
+      this.input.consumeKeyPress('KeyF') ||
+      this.input.consumeKeyPress('KeyV') ||
+      this.input.consumeKeyPress('KeyE') ||
+      this.input.consumeMiddleMousePress()
+    ) {
       this.tryShivCharge();
     }
 
@@ -926,8 +1103,12 @@ export class Player {
       wishZ = -normStrafe * sinYaw - normFwd * cosYaw;
     }
 
-    const maxSpeed =
-      GameConfig.player.baseSpeed * (this.isRushActive ? GameConfig.player.rushSpeedMul : 1.0);
+    const speedMul = this.isRushActive
+      ? GameConfig.player.rushSpeedMul
+      : this.weaponSlot === 'shiv'
+        ? GameConfig.player.shivStanceSpeedMul
+        : 1.0;
+    const maxSpeed = GameConfig.player.baseSpeed * speedMul;
     const accel = this.isGrounded ? GameConfig.player.groundAccel : GameConfig.player.airAccel;
     const decel = this.isGrounded ? GameConfig.player.groundDecel : GameConfig.player.airDecel;
 
@@ -940,7 +1121,7 @@ export class Player {
     if (this.isGrounded) {
       this.landedTimer += clampedDt;
       this.coyoteTimer = GameConfig.player.coyoteTime;
-      this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
+      this.airFlapsRemaining = this.getMaxAirFlaps();
       this.airDodgesRemaining = 1;
     } else {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - clampedDt);
@@ -975,7 +1156,17 @@ export class Player {
     this.prevSlideDown = slideDown;
 
     const currentHorizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    const footY = this.position.y - GameConfig.player.cameraHeight;
     if (
+      slideJustPressed &&
+      !this.isGrounded &&
+      this.hasMeteorDiveBomb &&
+      footY > 1.6
+    ) {
+      this.isDiveBombing = true;
+      this.isGliding = false;
+      this.velocity.y = -28;
+    } else if (
       slideJustPressed &&
       !this.isGrounded &&
       this.airDodgesRemaining > 0
@@ -1144,15 +1335,26 @@ export class Player {
       this.coyoteTimer <= 0 &&
       this.airFlapsRemaining > 0
     ) {
+      this.isDiveBombing = false;
       this.velocity.y = Math.max(this.velocity.y, GameConfig.player.flapForce);
       this.airFlapsRemaining--;
       this.jumpBufferTimer = 0;
       this.events?.onFlap?.();
+      if (this.hasJetFizzAfterburner) {
+        this.events?.onAfterburnerBlast?.(
+          new THREE.Vector3(
+            this.position.x,
+            this.position.y - GameConfig.player.cameraHeight,
+            this.position.z
+          )
+        );
+      }
     }
 
     // Apex-Only Mid-Air Wing-Glide (Hold Space while airborne & falling: velocity.y <= 0)
     if (
       !this.isGrounded &&
+      !this.isDiveBombing &&
       this.velocity.y <= 0 &&
       spaceDown &&
       this.wingGlideRemaining > 0
@@ -1213,9 +1415,13 @@ export class Player {
       );
     }
 
+    const activeSlowMoScale =
+      this.hasChronoPerch && !this.isGrounded
+        ? GameConfig.player.chronoPerchSlowMoScale
+        : GameConfig.player.focusSlowMoScale;
     const targetTimeScale =
       this.isInfraredActive && this.focusSlowMoRemaining > 0
-        ? GameConfig.player.focusSlowMoScale
+        ? activeSlowMoScale
         : 1.0;
     const timeScaleAlpha = Math.min(1, clampedDt * GameConfig.player.focusTimeScaleLerpSpeed);
     this.worldTimeScale = THREE.MathUtils.lerp(
@@ -1358,6 +1564,7 @@ export class Player {
       if (this.stabProgress >= 1.0) {
         this.isStabbing = false;
         this.stabProgress = 0;
+        this.canChainStab = false;
         this.toothpickMesh.position.z = -0.38;
         this.updateWeaponVisibility();
       }
@@ -1379,6 +1586,7 @@ export class Player {
       this.viewmodelState.wardrobeFinish = this.wardrobeFinish;
       this.viewmodelState.isInfraredActive = this.isInfraredActive;
       this.viewmodelState.focusSlowMoRatio = this.getFocusSlowMoRatio();
+      this.viewmodelState.weaponSlot = this.weaponSlot;
       this.viewmodel.update(clampedDt, this.viewmodelState);
     }
   }
@@ -1553,13 +1761,19 @@ export class Player {
           this.velocity.y = landedBox.bounceVelocity ?? GameConfig.player.awningBounceVelY;
           this.isGrounded = false;
           this.isSliding = false;
-          this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
+          this.isDiveBombing = false;
+          this.airFlapsRemaining = this.getMaxAirFlaps();
           this.airDodgesRemaining = 1;
           this.consecutiveAwningBounces += 1;
           if (this.consecutiveAwningBounces <= 2) {
             this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
           }
           this.events?.onAwningBounce?.(landedBox.id);
+          if (this.hasJetFizzAfterburner) {
+            this.events?.onAfterburnerBlast?.(
+              new THREE.Vector3(curX, nextFootY, curZ)
+            );
+          }
         } else {
           const wasGrounded = this.isGrounded;
           const impactSpeed = Math.abs(this.velocity.y);
@@ -1572,6 +1786,12 @@ export class Player {
             this.landedTimer = 0;
             this.airDodgesRemaining = 1;
             this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
+            if (this.isDiveBombing) {
+              this.isDiveBombing = false;
+              this.events?.onDiveBombSlam?.(
+                new THREE.Vector3(curX, nextFootY, curZ)
+              );
+            }
             if (impactSpeed > 1.5) {
               this.landDipOffset = -Math.min(
                 GameConfig.player.landDipAmount,
@@ -1579,6 +1799,8 @@ export class Player {
               );
               this.events?.onLand?.(impactSpeed);
             }
+          } else {
+            this.isDiveBombing = false;
           }
         }
       } else {
@@ -1589,6 +1811,7 @@ export class Player {
           nextFootY = this.floorTopY;
           this.velocity.set(0, 0, 0);
           this.isGrounded = true;
+          this.isDiveBombing = false;
           this.consecutiveAwningBounces = 0;
           this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
         }
@@ -1607,7 +1830,8 @@ export class Player {
       this.velocity.y = Math.max(this.velocity.y, GameConfig.arena.canalUpdraftLiftY);
       this.isGrounded = false;
       this.isSliding = false;
-      this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
+      this.isDiveBombing = false;
+      this.airFlapsRemaining = this.getMaxAirFlaps();
       this.airDodgesRemaining = 1;
       this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
       if (this.canalUpdraftCooldown <= 0) {

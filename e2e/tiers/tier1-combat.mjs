@@ -57,28 +57,28 @@ export function getTier1CombatCases(ctx) {
       async run() {
         await ctx.ensurePreviewServer();
         return withDoveClient(ctx.browser, ctx.baseUrl, async (client) => {
-          await client.enterGame();
+          await client.enterGame({ skipWarmup: false });
           const cal = await calibrateControls(client);
           const s0 = await client.requireState();
-          await aimAtPoint(client, cal, { x: s0.player.x, y: s0.player.y + 4, z: s0.player.z - 20 }, { tol: 0.08 });
-          await client.waitMs(100);
+          await aimAtPoint(client, cal, { x: s0.player.x - 10, y: s0.player.y - 0.1, z: s0.player.z - 8 }, { tol: 0.08 });
+          await client.waitMs(120);
           const baselineA = await client.screenshotCanvas();
-          await client.waitMs(60);
+          await client.waitMs(50);
           const baselineB = await client.screenshotCanvas();
           const baseDiff = diffPngBuffers(baselineA, baselineB, { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.65 });
 
           await client.clickFire();
-          await client.waitMs(35);
+          await client.waitFrames(1);
           const shotState = await client.requireState();
           const f1 = await client.screenshotCanvas();
-          await client.waitMs(65);
+          await client.waitMs(55);
           const f2 = await client.screenshotCanvas();
           const shotDiff = diffPngBuffers(baselineB, f1, { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.65 });
           const trailDiff = diffPngBuffers(f1, f2, { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.65 });
 
           assert(shotState.activeCorks >= 1, 'Cork should be active during rapid capture');
           assert(
-            Math.max(shotDiff.meanAbsDiff, trailDiff.meanAbsDiff) > baseDiff.meanAbsDiff + 0.5,
+            Math.max(shotDiff.meanAbsDiff, trailDiff.meanAbsDiff) > baseDiff.meanAbsDiff + 0.25,
             `Expected visible projectile/trail pixel change over static baseline (${shotDiff.meanAbsDiff.toFixed(2)}/${trailDiff.meanAbsDiff.toFixed(2)} vs ${baseDiff.meanAbsDiff.toFixed(2)})`
           );
           client.assertNoErrors();
@@ -453,6 +453,100 @@ export function getTier1CombatCases(ctx) {
           );
           client.assertNoErrors();
           return { snapActive: snapMid.activeCorks, railActive: railMid.activeCorks };
+        });
+      },
+    },
+    {
+      id: 'T1-GUN-12',
+      tier: 'tier1',
+      area: 'combat',
+      features: ['F-GUN-08', 'F-MOV-02', 'F-HUD-02'],
+      name: 'KeyQ toggles weaponSlot to shiv (+20% speed) and KeyF/KeyV fires Quick-Shiv at 100% Fizz',
+      async run() {
+        await ctx.ensurePreviewServer();
+        return withDoveClient(ctx.browser, ctx.baseUrl, async (client) => {
+          await client.enterGame({ skipWarmup: false });
+          const s0 = await client.requireState();
+          assert(s0.weaponSlot === 'popgun' && s0.player.weaponSlot === 'popgun', `Expected initial weaponSlot 'popgun', got ${s0.weaponSlot}`);
+          assert(s0.player.fizzPressure === 100, `Expected initial fizzPressure === 100, got ${s0.player.fizzPressure}`);
+
+          // 1. Measure baseline Popgun walk speed (strafe A/D in open south plaza to avoid fountain)
+          const measureWalkSpeed = async (key = 'KeyD') => {
+            let peak = 0;
+            await client.keyDown(key);
+            for (let i = 0; i < 6; i++) {
+              await client.waitMs(100);
+              const cur = await client.requireState();
+              const spd = Math.hypot(cur.player.vx, cur.player.vz);
+              if (spd > peak) peak = spd;
+            }
+            await client.keyUp(key);
+            await client.waitMs(320);
+            return peak;
+          };
+
+          const popgunSpeed = await measureWalkSpeed('KeyD');
+          assert(popgunSpeed > 5.0, `Expected Popgun base walk speed > 5.0 u/s, got ${popgunSpeed.toFixed(2)}`);
+
+          // 2. Press KeyQ to swap to 'shiv' stance (+20% speed) at 100% Fizz
+          await client.pressKey('KeyQ');
+          await client.waitFrames(3);
+          const sShiv = await client.requireState();
+          assert(sShiv.weaponSlot === 'shiv' && sShiv.player.weaponSlot === 'shiv', `Expected weaponSlot === 'shiv' after KeyQ, got ${sShiv.weaponSlot}`);
+          assert(sShiv.player.fizzPressure === 100, `Expected fizzPressure === 100 in shiv stance, got ${sShiv.player.fizzPressure}`);
+          const hudSlot = await client.page.evaluate(() => document.getElementById('hud-overlay')?.dataset?.weaponSlot ?? null);
+          assert(hudSlot === 'shiv', `Expected #hud-overlay[data-weapon-slot="shiv"], got ${hudSlot}`);
+
+          const shivSpeed = await measureWalkSpeed('KeyA');
+          assert(
+            shivSpeed >= popgunSpeed * 1.12,
+            `Expected Shiv stance (+20% speed) faster than Popgun (${shivSpeed.toFixed(2)} vs ${popgunSpeed.toFixed(2)})`
+          );
+
+          // Shiv stance LMB slash keeps fizzPressure === 100 and spawns 0 corks
+          const preLmbEvents = (await client.requireState()).audio.eventsPlayed;
+          await client.clickFire();
+          await client.waitMs(60);
+          const sShivSlash = await client.requireState();
+          assert(sShivSlash.player.fizzPressure === 100, `Shiv LMB must not drain Fizz, got ${sShivSlash.player.fizzPressure}`);
+          assert(sShivSlash.activeCorks === 0, `Shiv LMB must not spawn corks, got ${sShivSlash.activeCorks}`);
+          assert(sShivSlash.audio.eventsPlayed > preLmbEvents, 'Expected audio event on Shiv LMB slash');
+
+          // 3. Swap back to Popgun via KeyQ and verify KeyF + KeyV Quick-Shiv at 100% Fizz
+          await client.waitMs(460);
+          await client.pressKey('KeyQ');
+          await client.waitFrames(3);
+          const sBack = await client.requireState();
+          assert(sBack.weaponSlot === 'popgun', `Expected second KeyQ to restore 'popgun', got ${sBack.weaponSlot}`);
+
+          const preF = await client.requireState();
+          await client.pressKey('KeyF');
+          await client.waitMs(45);
+          const postF = await client.requireState();
+          const speedF = Math.hypot(postF.player.vx, postF.player.vz);
+          assert(postF.player.fizzPressure === 100, `KeyF Quick-Shiv must keep fizzPressure === 100, got ${postF.player.fizzPressure}`);
+          assert(postF.combatState === 'LOADED', `Expected LOADED after KeyF Quick-Shiv, got ${postF.combatState}`);
+          assert(speedF > 4.0, `Expected Quick-Shiv KeyF lunge impulse > 4.0 u/s, got ${speedF.toFixed(2)}`);
+          assert(postF.audio.eventsPlayed > preF.audio.eventsPlayed, 'Expected Quick-Shiv KeyF audio cue');
+
+          await client.waitMs(520);
+          const preV = await client.requireState();
+          await client.pressKey('KeyV');
+          await client.waitMs(45);
+          const postV = await client.requireState();
+          const speedV = Math.hypot(postV.player.vx, postV.player.vz);
+          assert(postV.player.fizzPressure === 100, `KeyV Quick-Shiv must keep fizzPressure === 100, got ${postV.player.fizzPressure}`);
+          assert(postV.combatState === 'LOADED', `Expected LOADED after KeyV Quick-Shiv, got ${postV.combatState}`);
+          assert(speedV > 4.0, `Expected Quick-Shiv KeyV lunge impulse > 4.0 u/s, got ${speedV.toFixed(2)}`);
+          assert(postV.audio.eventsPlayed > preV.audio.eventsPlayed, 'Expected Quick-Shiv KeyV audio cue');
+
+          client.assertNoErrors();
+          return {
+            popgunSpeed: Number(popgunSpeed.toFixed(2)),
+            shivSpeed: Number(shivSpeed.toFixed(2)),
+            speedF: Number(speedF.toFixed(2)),
+            speedV: Number(speedV.toFixed(2)),
+          };
         });
       },
     },

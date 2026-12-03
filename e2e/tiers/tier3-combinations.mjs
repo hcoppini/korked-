@@ -6,6 +6,7 @@ import {
   findNearestAliveBot,
   fireRailgunAtPoint,
   fireWhiffToEnterRush,
+  steerTowardBot,
   steerTowardPosition,
   wrapAngle,
 } from '../lib/aimController.mjs';
@@ -308,18 +309,29 @@ export function getTier3CombinationCases(ctx) {
           await client.enterGame();
           const cal = await calibrateControls(client);
 
-          const s0 = await client.requireState();
-          const nearTarget = s0.bots.find((b) => !b.isDead && b.role === 'lobber') || findNearestAliveBot(s0)?.bot;
+          const lobberWaitDeadline = Date.now() + 3600;
+          let s0 = await client.requireState();
+          let nearTarget = s0.bots.find((b) => !b.isDead && b.role === 'lobber');
+          while (!nearTarget && Date.now() < lobberWaitDeadline) {
+            await client.waitMs(150);
+            s0 = await client.requireState();
+            nearTarget = s0.bots.find((b) => !b.isDead && b.role === 'lobber');
+          }
+          if (!nearTarget) nearTarget = findNearestAliveBot(s0)?.bot;
           assert(nearTarget !== undefined && nearTarget !== null, 'No alive bot');
-          await steerTowardPosition(client, cal, nearTarget, 5.0, 2200);
           await client.resetAudioSpy();
-          await client.waitMs(2400);
-          const nearSpy = await client.readAudioSpy();
-          const nearMax = Math.max(
-            0,
-            ...(nearSpy?.oscillators || []).map((o) => o.upstreamGain || 0),
-            ...(nearSpy?.bufferSources || []).map((b) => b.upstreamGain || 0)
-          );
+          await steerTowardBot(client, cal, nearTarget.id, 3.0, 5200);
+          let nearMax = 0;
+          const nearAudDeadline = Date.now() + 4200;
+          while (nearMax <= 0 && Date.now() < nearAudDeadline) {
+            await client.waitMs(220);
+            const nearSpy = await client.readAudioSpy();
+            nearMax = Math.max(
+              0,
+              ...(nearSpy?.oscillators || []).map((o) => o.upstreamGain || 0),
+              ...(nearSpy?.bufferSources || []).map((b) => b.upstreamGain || 0)
+            );
+          }
 
           const s = await client.requireState();
           const cornerTarget = { x: s.player.x > 0 ? -42 : 42, y: 0, z: s.player.z > 0 ? -42 : 42 };

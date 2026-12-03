@@ -3,6 +3,7 @@ import { GameConfig } from '../config/GameConfig.js';
 import type {
   IWeaponViewmodel,
   WardrobeFinish,
+  WeaponSlot,
   WeaponViewmodelState,
 } from '../types/CombatTypes.js';
 
@@ -481,7 +482,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.root.visible = visible;
   }
 
-  public update(dt: number, state: WeaponViewmodelState): void {
+  public update(
+    dt: number,
+    state: WeaponViewmodelState & { weaponSlot?: WeaponSlot }
+  ): void {
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) {
       return;
     }
@@ -496,14 +500,16 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     }
 
     // 1. Modal weapon & seated cork visibility
-    this.popgunGroup.visible = !state.isRush && !state.isStabbing;
-    this.toothpickGroup.visible = state.isRush || state.isStabbing;
-    this.corkPlugMesh.visible = !state.isRush && !state.isStabbing && state.hasCork;
+    const showToothpick =
+      state.isRush || state.isStabbing || state.weaponSlot === 'shiv';
+    this.popgunGroup.visible = !showToothpick;
+    this.toothpickGroup.visible = showToothpick;
+    this.corkPlugMesh.visible = !showToothpick && state.hasCork;
 
     // 2. Smooth locomotion weights
     const targetGrounded = state.isGrounded ? 1.0 : 0.22;
     const targetSpeed = Math.min(Math.max(state.moveSpeedRatio, 0), 1.5);
-    const targetRush = state.isRush ? 1.0 : 0.0;
+    const targetRush = state.isRush || state.weaponSlot === 'shiv' ? 1.0 : 0.0;
     const targetCharge = state.isChargingRailgun ? state.railgunCharge : 0.0;
     const targetGlide = state.isGliding ? 1.0 : 0.0;
 
@@ -539,7 +545,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       this.flashTimer = Math.max(0, this.flashTimer - step);
     }
 
-    this.muzzleFlashMesh.visible = !state.isRush && this.flashTimer > 0;
+    this.muzzleFlashMesh.visible = !showToothpick && this.flashTimer > 0;
     if (this.muzzleFlashMesh.visible) {
       const flashScale = 0.75 + (this.flashTimer / 0.065) * 0.6;
       this.muzzleFlashMesh.scale.setScalar(flashScale);
@@ -653,7 +659,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     }
 
     const thrust = stabP > 0 ? Math.pow(Math.sin(stabP * Math.PI), 0.7) : 0;
-    const rushBreath = state.isRush ? Math.sin(state.bobPhase * 0.5) * 0.008 : 0;
+    const rushBreath =
+      state.isRush || state.weaponSlot === 'shiv'
+        ? Math.sin(state.bobPhase * 0.5) * 0.008
+        : 0;
 
     this.toothpickGroup.position.set(
       TOOTHPICK_REST_X - thrust * 0.09,

@@ -345,6 +345,110 @@ body {
     drop-shadow(2px 3px 0 rgba(15, 13, 12, 0.9));
 }
 
+/* Frameless Bottom-Right Weapon Stance & Quick-Shiv Pill */
+.weapon-stance-hud {
+  position: fixed;
+  right: 28px;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 8px 14px;
+  background: rgba(15, 13, 12, 0.76);
+  border-right: 4px solid var(--emerald);
+  box-shadow: 4px 4px 0 rgba(15, 13, 12, 0.85);
+  transform: skewX(-5deg);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.weapon-stance-hud[data-weapon-slot='shiv'] {
+  border-right-color: var(--gold);
+  box-shadow:
+    0 0 14px rgba(255, 211, 42, 0.28),
+    4px 4px 0 rgba(15, 13, 12, 0.88);
+}
+
+.stance-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.stance-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--stone);
+  opacity: 0.85;
+}
+
+.stance-option {
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: rgba(230, 213, 184, 0.45);
+  transition: color 0.12s ease, text-shadow 0.12s ease;
+}
+
+.stance-option small {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.stance-option.active {
+  color: var(--cream);
+  text-shadow: 1px 1px 0 rgba(15, 13, 12, 0.95);
+}
+
+.weapon-stance-hud[data-weapon-slot='shiv'] .stance-option[data-slot='shiv'].active {
+  color: var(--gold);
+}
+
+.weapon-stance-hud[data-weapon-slot='popgun'] .stance-option[data-slot='popgun'].active {
+  color: var(--emerald);
+}
+
+.stance-sep {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: rgba(230, 213, 184, 0.35);
+}
+
+.quick-shiv-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(230, 213, 184, 0.45);
+  transition: color 0.1s ease, opacity 0.1s ease;
+}
+
+.quick-shiv-pill.ready {
+  color: var(--cream);
+}
+
+.quick-shiv-pill.ready::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--emerald);
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.8);
+}
+
+.quick-shiv-pill:not(.ready)::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: rgba(230, 213, 184, 0.25);
+}
+
 .feather-slot.broken {
   opacity: 0.28;
   border-bottom: 3px solid var(--stone);
@@ -671,7 +775,7 @@ body {
 }
 
 /* ============================================================================
-   POINTER-LOCK-SAFE 3-CARD FIZZ PERK DRAFT BANNER (UPPER-TOP-CENTER)
+   SAFE UNTIMED CHECKPOINT 3-CARD FIZZ PERK DRAFT BANNER
    ============================================================================ */
 
 .perk-draft-banner {
@@ -679,9 +783,9 @@ body {
   top: 48px;
   left: 50%;
   transform: translateX(-50%) skewX(-4deg);
-  width: min(760px, 78vw);
+  width: min(820px, 84vw);
   z-index: 14;
-  pointer-events: none;
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -697,7 +801,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 5px 14px;
+  padding: 6px 14px;
   background: var(--ink-panel);
   border-left: 5px solid var(--gold);
   border-bottom: 2px solid rgba(255, 211, 42, 0.35);
@@ -707,45 +811,75 @@ body {
 .perk-draft-title {
   font-family: var(--font-display);
   font-size: 16px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   color: var(--gold);
 }
 
-.perk-draft-timer {
+.perk-draft-safe-tag {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   color: var(--emerald);
   background: rgba(52, 211, 153, 0.12);
   border: 1px solid rgba(52, 211, 153, 0.45);
-  padding: 1px 8px;
-}
-
-.perk-draft-timer.urgent {
-  color: var(--orange);
-  background: rgba(249, 115, 22, 0.16);
-  border-color: rgba(249, 115, 22, 0.6);
+  padding: 2px 8px;
 }
 
 .perk-draft-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .perk-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 11px 13px;
   background: var(--ink-panel);
-  border: 1px solid rgba(253, 246, 233, 0.18);
+  border: 1px solid rgba(253, 246, 233, 0.2);
   border-left: 4px solid var(--emerald);
   box-shadow: 4px 4px 0 rgba(15, 13, 12, 0.92);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  transition:
+    transform 0.12s ease,
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    box-shadow 0.12s ease;
   animation: perk-card-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.perk-card:hover,
+.perk-card:focus-visible {
+  outline: none;
+  transform: translateY(-3px);
+  background: rgba(28, 24, 22, 0.96);
+  border-color: var(--gold);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.45),
+    4px 4px 0 rgba(255, 211, 42, 0.65);
+}
+
+.perk-card[data-category='BALLISTICS'] {
+  border-left-color: var(--emerald);
+}
+
+.perk-card[data-category='SHIV'] {
+  border-left-color: var(--terracotta);
+}
+
+.perk-card[data-category='AERIAL'] {
+  border-left-color: #38bdf8;
+}
+
+.perk-card[data-category='CHAOS'] {
+  border-left-color: var(--gold);
 }
 
 .perk-card:nth-child(2) {
@@ -763,6 +897,12 @@ body {
   gap: 8px;
 }
 
+.perk-card-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .perk-key-badge {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -774,13 +914,48 @@ body {
   box-shadow: 2px 2px 0 rgba(15, 13, 12, 0.9);
 }
 
+.perk-category-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  padding: 2px 6px;
+  border: 1px solid rgba(253, 246, 233, 0.3);
+  color: var(--cream);
+  background: rgba(253, 246, 233, 0.08);
+}
+
+.perk-category-badge[data-category='BALLISTICS'] {
+  color: var(--emerald);
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(52, 211, 153, 0.12);
+}
+
+.perk-category-badge[data-category='SHIV'] {
+  color: #fb923c;
+  border-color: rgba(217, 93, 57, 0.65);
+  background: rgba(217, 93, 57, 0.16);
+}
+
+.perk-category-badge[data-category='AERIAL'] {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.perk-category-badge[data-category='CHAOS'] {
+  color: var(--gold);
+  border-color: rgba(255, 211, 42, 0.55);
+  background: rgba(255, 211, 42, 0.14);
+}
+
 .perk-badge {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.14em;
-  color: var(--emerald);
-  border: 1px solid rgba(52, 211, 153, 0.45);
+  letter-spacing: 0.12em;
+  color: var(--stone);
+  border: 1px solid rgba(230, 213, 184, 0.35);
   padding: 1px 6px;
 }
 
@@ -796,8 +971,63 @@ body {
 .perk-desc {
   font-family: var(--font-ui);
   font-size: 11px;
-  line-height: 1.3;
+  line-height: 1.32;
   color: var(--stone);
+}
+
+.perk-owned-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: rgba(15, 13, 12, 0.84);
+  border-left: 3px solid var(--stone);
+  box-shadow: 3px 3px 0 rgba(15, 13, 12, 0.9);
+}
+
+.perk-owned-strip[hidden] {
+  display: none !important;
+}
+
+.perk-owned-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--stone);
+  margin-right: 2px;
+}
+
+.perk-owned-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cream);
+  background: rgba(253, 246, 233, 0.08);
+  border: 1px solid rgba(253, 246, 233, 0.25);
+  padding: 2px 7px;
+}
+
+.perk-owned-pill[data-category='BALLISTICS'] {
+  border-color: rgba(52, 211, 153, 0.55);
+  color: var(--emerald);
+}
+
+.perk-owned-pill[data-category='SHIV'] {
+  border-color: rgba(217, 93, 57, 0.65);
+  color: #fb923c;
+}
+
+.perk-owned-pill[data-category='AERIAL'] {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+}
+
+.perk-owned-pill[data-category='CHAOS'] {
+  border-color: rgba(255, 211, 42, 0.55);
+  color: var(--gold);
 }
 
 @keyframes perk-banner-slide-in {
@@ -1199,15 +1429,27 @@ body {
 
 .death-subactions {
   display: flex;
-  gap: 12px;
-  width: 300px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: min(440px, 86vw);
 }
 
 .death-subactions .poster-btn {
+  flex: 1 1 170px;
   justify-content: center;
   border-left-width: 4px;
   padding: 10px 14px;
   font-size: 15px;
+}
+
+.death-subactions .poster-btn.primary {
+  flex: 1 1 100%;
+  font-size: 17px;
+}
+
+.death-subactions .poster-btn[hidden] {
+  display: none !important;
 }
 
 .death-esc-hint {

@@ -1,166 +1,175 @@
-# CORKED — Gameplay, World & Rebrand Plan (v3 Multi-Agent Blueprint)
+# CORKED — Gameplay Pacing, Checkpoints, Perimeter Spawning & 18-Perk Overhaul Plan (v4)
 
-> **Official Rebrand:** **DOVE -> CORKED** (percussive, chaotic street-pigeon popgun identity).
-> **Scope:** Complete gameplay, 4-district real-world city architecture, bullet-time + pigeon-plane ballistics, roguelite Fizz Perks, enemy silhouette contrast, HUD de-duplication, and **CORKED** visual/UI rebrand.
-> **Execution Model:** Built for `phased-autopilot` / `/teamwork` parallel execution. **Strict disjoint file ownership** is enforced in Phase 1 so 4 agents can work simultaneously with zero merge conflicts.
+> **Baseline:** Built directly on top of commit `3207ed3` (`CORKED v3`).
+> **Scope:** Fix immediate wave overwhelm, stop enemies from pecking the player during skill selection, add Death Checkpoints every 2 waves, unlock Anytime Toothpick Melee (even with full Fizz), and expand the roguelite pool from 5 stat boosts to **18 creative, toy-like, build-defining skills** across 4 playstyles.
+> **Execution Model:** Strict multi-agent `phased-autopilot` / `/teamwork` layout with **zero file overlap** in Phase 1.
 
 ---
 
-## 1. Locked-In Design Pillars & Root-Cause Fixes
+## 1. Root-Cause Diagnosis of Current v3 Pain Points
 
-| Pillar / Issue | Root Cause in Current Codebase | Locked-In **CORKED** v3 Fix |
+| Pain Point Experienced | Exact Bug / Cause in `GameApp.ts` & `Player.ts` | Locked-In v4 Solution |
 | :--- | :--- | :--- |
-| **1. Rebrand to `CORKED`** | `"DOVE"` (`index.html`, `AlleyTextures.ts` labels, `WeaponViewmodel.ts` / menus) sounds peaceful and slow—opposite of sneaker pigeons blasting champagne corks. | Rebrand all player-facing UI (`<title>`, `.title-wordmark`, pause/death headers, bottle labels, shop signs, `public/favicon.svg`, `package.json` metadata) to **CORKED**. *(Preserve internal `window.__DOVE_STATE__` E2E hook so Playwright tests stay unbroken.)* |
-| **2. Single Clean Health Display** | `index.html` (`#bottom-left-hud`, L75–97) and `HUD.ts` render **both** `#feathers-display` (3 feather SVGs + `3/3`) and `#feather-health-bar` (segmented bar) stacked together. | Delete `#feather-health-bar` & `#feather-bar-segments` completely across HTML/CSS/TS. Keep the iconic **3-Feather SVG** indicator + add a center-reticle **Focus Slow-Mo** arc. |
-| **3. 4-District Real City (Kill the "Backrooms" Feel)** | `AlleyLevel.ts` builds a symmetrical cardinal box bowl around `(0,0,0)` with wall-to-wall indoor-style brick, blank 90° corridors, and `addTavernSign` floating on empty walls (`y = 3.85–4.5m`). | Expand into an **Asymmetric 4-District Mediterranean City** (*Piazza Navona Fountain & Café Hub*, *Campo Open-Air Market*, *Venetian Canal & Arched Bridge*, *Terracotta Rooftop & Clothesline Terraces*) with raised sidewalks/curbs, real storefronts under every sign, landmark sightlines, and **District Heat-Zone Spawning**. |
-| **4. True Bullet-Time + Mid-Air Hang** | `focusSlowMoScale` is `0.55` (barely slowed) for `1.8s` (minus `0.42s` Railgun charge), and `Player.ts` (L1138) applies **100% unscaled gravity (`24.0 m/s²`)**, dropping airborne players to the ground before they can aim. | Drop `focusSlowMoScale` to **`0.24`**, extend duration to **`3.0s`**, and add **Bullet-Time Air Hang** (`focusAirGravityScale: 0.18`, clamped fall speed) while holding `RMB` airborne. |
-| **5. Effortless "Pigeon-Level" Aiming** | Camera eye height is `1.25m` (`3–5m` elevated), while `Bot.ts` hitboxes (`1.22m`) center at `y ≈ 0.61m`.<br>• `Snap-Pop` (`0` bounces) dies instantly on slightly low floor hits and sails over heads when aimed level.<br>• `Railgun` floor-skims too high (`0.80m`) and returns early in `CorkProjectile.ts` (L1892, L2283) **before** `computeMagnetizedBounceDir` (0° magnetism on skims!).<br>• Wall bounces preserve `velocity.y`, climbing into the sky (`y > 2.5m`) after 1–2 rebounds. | • Lower `railgunFloorSkimHeight` to **`0.58m`** (pigeon center-of-mass) and apply horizontal bounce magnetism *after* floor-skimming.<br>• Add **Pigeon-Plane Horizon Leveling** on wall rebounds so vertical drift gently pulls toward `y = 0.60m` when grounded targets are ahead.<br>• Give `Snap-Pop` (`LMB`) **1 shallow floor-graze skip** (`normal.y > 0.7`) at `y = 0.58m` instead of deleting the cork on bricks. |
-| **6. Eye-Level Trick-Shot Bumpers & Fizz Refund Economy** | Tavern signs sit at `y = 3.85–4.5m` (forcing eyes *away* from ankle-high bots), and 1-target Railgun bank shots drain 100% Fizz with 0 refund. | • Place **Street-Level Bank Bumpers (`y = 1.0–1.7m`)**—angled brass bistro menu boards & parked scooter mirrors—right on alley corners inside horizontal pigeon sightlines.<br>• Refund **50% Fizz** (+Focus bonus) on *any* `1+` bounce Railgun kill, and **100% Fizz** on **Sign/Bumper ricochet kills** or `2+` collaterals. |
-| **7. High-Contrast Enemy Role Silhouettes** | In shadowed alleys, Runners, Lobbers, and Enforcers read as nearly identical dark charcoal spheres until `RMB` Infrared is held. | Upgrade `Bot.ts` non-thermal geometry/materials with high-contrast street attire: **Runner** (bright courier cap + vibrant vest/sneakers), **Lobber** (crisp white baker toque/apron + glowing fizz-jar arc), **Enforcer** (gleaming brass centurion crest + broad shoulders), **Sniper** (bright rooftop beret/visor glint + pre-lock laser beam). |
-| **8. Between-Wave Roguelite "Fizz Perks"** | `Player.ts` already implements `weaponUpgrades` (`snapPopFireRateMult`, `snapPopSpreadCount`, `railgunBoreMult`, `focusRechargeMult`), and nothing in `GameApp.ts` uses it. | Wire up a mandatory, zero-friction (`1` / `2` / `3` keyboard-selectable, pointer-lock stays active!) **3-Card "Fizz Perk" Draft** every 2 waves (*Split-Cork Scatter*, *Wide-Bore Railgun*, *Bouncy Snap-Pop*, *Volatile Coolers*, *Extended Bullet-Time*). |
+| **1. "I can't even select the skill points and I'm already being pecked"** | In `GameApp.ts` (L2319–2322), `this.startPerkDraft()` and `this.startWave(this.wave + 1, true)` are called **on the exact same frame**! Wave 3 spawns 6 birds while the perk banner just opened, and dying resets you all the way to Wave 1 with 0 perks. | • **Safe Breather Gate:** On even waves (`wave % 2 === 0`), **halt `startWave(wave + 1)` completely** while `isAwaitingPerkPick` is true. Zero bots exist on the map while you read and pick `[1]/[2]/[3]`, followed by a `1.5s` "GET READY" beat.<br>• **Death Checkpoints Every 2 Waves:** Clearing Wave 2, 4, 6, 8... saves a **Checkpoint** (wave + unlocked perks). Dying lets you press `[R]` to **Retry from Checkpoint** with all your perks intact (or start a Fresh Run). |
+| **2. "Chaos is immediate and overwhelming — birds should appear from map borders"** | In `GameApp.ts` (L957–978, L1084), `pickArchitecturalSpawn` prioritizes **`12m–34m` close-range spawns** AND gives a `+0.55` score bonus to **`dotFwd < 0.45` (spawning behind your back!)**, dropping **5–6 birds in 1 instant frame** (`spawnPack`). At `10 m/s`, Runners peck your spine `1.2s` after spawning. | • **Delete Rear-Ambush & Close-Band Logic:** Remove `sideOrRearBonus` and `12m–34m` close spawning.<br>• **All-Around Outer Perimeter Trickle:** Add dedicated **Outer Border Spawns (`45m–58m` from center)** along all 4 map edges (N, S, E, W). Replace instant 6-bird frame dumps with a **Staggered Trickle Timer (`1` bird every `0.80s–1.15s`)** rotating around all 4 outer borders so you watch flocks stream down the streets from afar. |
+| **3. "Can't use melee when I still have ammo"** | When `fizzPressure > 0`, `Player.ts` hides the Toothpick completely, gives zero UI indication of melee, has no weapon-swap key, and locks `KeyF`/`KeyE` behind a sluggish `1.25s` cooldown. | • **Voluntary Shiv Stance (`Q` or `Mouse Wheel`):** Toggle between **Popgun** and **Toothpick Shiv** anytime—even at 100% Fizz! Holding the Shiv grants **+20% CS-style Knife-Sprint Speed** and lets `LMB` slash/lunge freely without spending Fizz (`RMB` or `Q` flips instantly back to Popgun).<br>• **Crisp Offhand Quick-Shiv (`F` / `V` / `E` / `MMB` / `Mouse4`):** Instant `0.42s` offhand olive-toothpick slash & parry while keeping the Popgun equipped, with a clear HUD badge. |
+| **4. "Skills every 2 waves are boring"** | `FIZZ_PERK_CATALOG` (`CombatTypes.ts`, L37–68) only has 5 basic `%` stat multipliers (`+spread`, `+bore`, `+bounces`, `+recharge`, `+radius`) that repeat constantly and don't add new mechanics. | Replace/expand into an **18-Perk Build-Defining Catalog** (6+ full non-repeating drafts covering 12+ waves!) spanning **Ballistics**, **Toothpick Melee/Parry**, **Aerial/Movement Tech**, and **Fizzy Chain-Reaction Toys**. |
 
 ---
 
-## 2. Parallel Multi-Agent Execution Graph
+## 2. The 18 Creative Skills Catalog (Every 2 Waves — Non-Repeating Drafts)
+
+Every draft deals **3 distinct non-owned perks** (ideally mixing categories so the player always sees wild variedad):
+
+### Archetype I — Trick-Shot & Popgun Ballistics (5 Perks)
+1. **`shrapnel_vintage` — SHRAPNEL VINTAGE:** Every Railgun or wall-bank kill bursts the victim into **3 ricocheting mini-corks** in a radial fan.
+2. **`pinball_wizard` — PINBALL WIZARD:** Every wall bounce grows your cork **+25% larger, +15% faster, and +4° more magnetic**, raising max Railgun bounces from 5 to **8**.
+3. **`double_tap_uncork` — DOUBLE-TAP UNCORK:** `Snap-Pop` (`LMB`) fires a **2-cork V-split burst** with **+2 wall bounces**, turning hipfire into a hallway ricochet scattergun.
+4. **`corkscrew_drill` — CORKSCREW DRILL:** Charged Railgun shots **drill straight through Enforcer/Boss armor** (1-shot kill instead of armor-clang) and blast a `5m` pressure cone behind them.
+5. **`tavern_jackpot` — TAVERN JACKPOT:** Banking off any **Tavern Sign or Street Bumper** splits your shot into **2 homing gold corks** that seek the nearest birds + emits a `5m` brass stun ring.
+
+### Archetype II — Toothpick Shiv, Quick-Melee & Parry (5 Perks — All Usable With Full Ammo!)
+6. **`olive_skewer_dash` — OLIVE SKEWER DASH:** Toothpick lunges (`Q` stance `LMB` or Quick-Shiv `F`/`V`/`MMB`) dash **2x farther (`16m/s` burst)**, pierce through multiple birds in a line, and **instantly reset melee cooldown on kill**.
+7. **`sonic_uncork_parry` — SONIC UNCORK PARRY:** Any Toothpick swing unleashes a wide `4.8m` sonic cone that **deflects ALL enemy orbs & sniper bolts at once**, turning them into `2x`-speed explosive homing seekers.
+8. **`throwing_toothpicks` — THROWING TOOTHPICKS:** Using Quick-Shiv (`F`/`V`/`MMB`) or Shiv `LMB` with no enemy in melee reach **hurls a spectral Olive-Toothpick javelin (`18m` range)** that skewers a bird and drops a Fizz-refill crumb.
+9. **`vampiric_aperitivo` — VAMPIRIC APERITIVO:** Every **3rd melee or parry kill** restores **+1 Feather** (up to **4/3 Gold Overheal Feather**!) and grants `3.0s` of Overdrive sprint speed without draining Fizz.
+10. **`whirlwind_corkscrew` — WHIRLWIND CORKSCREW:** Triggering Melee while **Sliding or Airborne** performs a **`360°` spinning feather-blade slash (`3.8m` radius)** that shreds surrounding Runners and parries rear projectiles.
+
+### Archetype III — Pigeon Movement, Aerial & Slam Tech (4 Perks)
+11. **`meteor_dive_bomb` — METEOR DIVE-BOMB:** Pressing Crouch/Slide while airborne (`y > 1.8m`) **slams straight into the cobblestones**, erupting a fizzy geyser (`5.5m` radius) that launches nearby birds helplessly into the sky for easy slow-mo airshots.
+12. **`breadcrumb_decoy` — EXPLOSIVE BAGUETTE DECOY:** Sliding drops a steaming **Golden Baguette** (`6s` cooldown) that taunts nearby pigeons into swarming it for `2.2s` before **detonating like a Fizz Cooler**.
+13. **`jet_fizz_afterburner` — JET-FIZZ AFTERBURNER:** Grants **+2 extra mid-air pigeon flaps (3 total)**; every air-flap or awning bounce vents a pressurized fizzy blast downward that pops any bird directly underneath you.
+14. **`time_freeze_hang` — CHRONO PERCH:** Holding `RMB` while airborne slows time to a near-standstill (**`0.12x` scale**), highlights enemy weakspots, and **refunds +0.9s of Bullet-Time per mid-air kill**.
+
+### Archetype IV — Crowd Chaos, Traps & Chain Reactions (4 Perks)
+15. **`contagious_carbonation` — CONTAGIOUS CARBONATION:** Birds hit by `Snap-Pop` or melee become **Over-Pressurized**; when killed, they **explode in a `4.5m` fizzy pop** that chains to adjacent birds.
+16. **`fizz_orb_vortex` — FIZZ-ORB BLACK HOLE:** Shooting an enemy's green orb in mid-air (Orb Nuke) spawns a **`2.0s` Gravity Fizz Vortex** that sucks nearby birds into a tight clump before detonating.
+17. **`express_coolers` — KEG DELIVERY:** Fizz Coolers respawn **3x faster (`4s`)** with **+60% blast radius**, and every **4th kill drops a live Mini Fizz Keg** at the victim's feet.
+18. **`golden_flock_frenzy` — GOLDEN RESERVE:** Golden Feathers pull in from **3x distance** and grant **`3.5s` of Bottomless Fizz (`0%` Snap-Pop cost + faster fire rate)** on pickup.
+
+---
+
+## 3. Parallel Multi-Agent Execution Graph
 
 ```text
-PHASE 0: Shared Contracts, Perk Definitions & Tuning Constants (1 Agent — Fast Lock)
-   └── GameConfig.ts, WorldTypes.ts, CombatTypes.ts
+PHASE 0: Shared Contracts, 18-Perk Catalog & Spawn/Checkpoint Config (1 Agent)
+   └── GameConfig.ts, CombatTypes.ts, WorldTypes.ts
           │
           ▼
-PHASE 1: Simultaneous Core Redesign (4 Parallel Agents — ZERO File Overlap)
-   ├── [Agent 1A: City Architect] ──> AlleyLevel.ts, AlleyTextures.ts
-   ├── [Agent 1B: Ballistics]     ──> CorkProjectile.ts
-   ├── [Agent 1C: Player & Bots]  ──> Player.ts, Bot.ts, BotSteering.ts, WeaponViewmodel.ts
-   └── [Agent 1D: Brand & HUD]    ──> index.html, style.css, HUD.ts, public/favicon.svg, package.json
+PHASE 1: Simultaneous Core Systems (4 Parallel Agents — ZERO File Overlap)
+   ├── [Agent 1A: Border Spawns]  ──> AlleyLevel.ts
+   ├── [Agent 1B: Toy Ballistics] ──> CorkProjectile.ts
+   ├── [Agent 1C: Melee & Moves]  ──> Player.ts, WeaponViewmodel.ts, InputManager.ts, Bot.ts
+   └── [Agent 1D: Checkpoint HUD] ──> index.html, style.css, HUD.ts
           │
           ▼
-PHASE 2: Master Loop, Heat-Zone Spawns, Bank Economy & Perks (1 Agent)
+PHASE 2: Master Loop — Safe Intermission, Checkpoints, Trickle & 18 Perks (1 Agent)
    └── GameApp.ts, AudioSynth.ts
           │
           ▼
-PHASE 3: Build Audit & Playwright E2E Verification (1 Agent)
-   └── e2e/tiers/*.mjs (additive v3 checks) -> npm run build && node e2e/run.mjs
+PHASE 3: Build & Playwright E2E Verification (1 Agent)
+   └── e2e/tiers/*.mjs -> npm run build && node e2e/run.mjs
 ```
 
 ---
 
-## Phase 0 — Shared Types, Perk Catalog & Tuning Config (Sequential Prerequisite)
+## Phase 0 — Shared Types, 18-Perk Catalog & Config Constants
 
-* **Goal:** Lock every shared constant and TypeScript interface upfront so Phase 1 agents never touch the same shared files.
 * **Owned Files:**
   * `src/game/config/GameConfig.ts`
-  * `src/game/types/WorldTypes.ts`
   * `src/game/types/CombatTypes.ts`
+  * `src/game/types/WorldTypes.ts`
 * **Tasks:**
-  1. **Bullet-Time & Mid-Air Hang Tuning (`GameConfig.player`):**
-     * Set `focusSlowMoScale: 0.24` (down from `0.55`) and `focusSlowMoDuration: 3.0` (up from `1.8`).
-     * Add `focusAirGravityScale: 0.18` and `focusAirMaxFallSpeed: -1.8`.
-  2. **Pigeon-Plane Ballistics & Bank Refund Tuning (`GameConfig.combat`):**
-     * Set `railgunFloorSkimHeight: 0.58` (down from `0.8`).
-     * Add `snapPopFloorGrazes: 1`, ` snapPopBonusBounces: 0` (upgradable via perk), `wallBounceVerticalDamping: 0.35`, and `pigeonPlaneTargetY: 0.60`.
-     * Add `bankKillFizzRefund: 50`, `signKillFizzRefund: 100`, and `coolerPerkBlastMult: 1.0`.
-  3. **4-District City Metadata (`WorldTypes.ts` & `GameConfig.arena`):**
-     * Expand `arena.halfSize` to `62.0` (adjusting canal boundary/updraft X coordinates proportionally).
-     * Add `DistrictId = 'plaza' | 'market' | 'canal' | 'rooftops'` and `DistrictAnchor` / `DistrictZone` interfaces on `ColliderSet` (`districts?: DistrictZone[]`, `isStreetBumper?: boolean` on `ColliderRegisterOptions`).
-  4. **Roguelite Fizz Perks & Reticle State (`CombatTypes.ts` & `GameConfig.weaponUpgrades`):**
-     * Extend `WeaponUpgradeStats` with `snapPopBonusBounces: number` and `coolerBlastMult: number`.
-     * Define `FizzPerkId = 'split_cork' | 'wide_bore' | 'bouncy_snap' | 'hyper_focus' | 'volatile_coolers'` and `FizzPerkCard { id: FizzPerkId; title: string; desc: string; badge: string }`.
-     * Ensure `CombatState` carries `focusSlowMoRatio: number` for the HUD reticle arc.
+  1. **18-Perk Catalog & Active Set (`CombatTypes.ts`):**
+     * Expand `FizzPerkId` union and `FIZZ_PERK_CATALOG` to all **18 perks** above, adding `category: 'BALLISTICS' | 'SHIV' | 'AERIAL' | 'CHAOS'` on `FizzPerkCard`.
+     * Add `WeaponSlot = 'popgun' | 'shiv'` and expose `weaponSlot`, `checkpointWave`, and `isIntermission` on `DoveDebugSnapshot` / HUD state.
+     * Add `'thrown_shiv'` and `'shrapnel'` to `CorkMode` if helpful for visual/damage distinction.
+  2. **Perimeter Trickle & Anytime Melee Config (`GameConfig.ts`):**
+     * Add `bots.perimeterMinRadius: 44.0`, `bots.perimeterMinPlayerDist: 34.0`, `bots.trickleIntervalSec: 0.88`, `bots.waveStartGraceSec: 1.5`.
+     * Set `player.quickShivCooldown: 0.42` (down from `1.25s`), `player.shivStanceSpeedMul: 1.20` (+20% knife-out movement speed), and `player.maxOverhealFeathers: 4`.
+  3. **Outer Border Gate Tagging (`WorldTypes.ts`):**
+     * Add `BorderEdge = 'north' | 'south' | 'east' | 'west'` and `PerimeterGateSpawn { pos: THREE.Vector3; edge: BorderEdge; inwardYaw: number }` on `ColliderSet` (`perimeterGates?: PerimeterGateSpawn[]`).
 * **Verification:** `npx tsc --noEmit` passes with 0 errors.
 
 ---
 
-## Phase 1 — Simultaneous 4-Agent Core Implementation (`parallel()`)
+## Phase 1 — Simultaneous 4-Agent Implementation (`parallel()`)
 
-> **Strict File Boundary Rule:** Each Phase 1 agent may ONLY read/edit its listed **Owned Files**. Zero cross-lane edits.
+> **Strict File Boundary Rule:** Each Phase 1 agent edits ONLY its **Owned Files**. Zero cross-lane edits.
 
-### Agent 1A — 4-District City Architect & Street-Level Bumpers
-* **Owned Files:** `src/game/world/AlleyLevel.ts`, `src/game/world/AlleyTextures.ts`
+### Agent 1A — Outer Map Border Spawns & Sightline Funnels
+* **Owned Files:** `src/game/world/AlleyLevel.ts`
 * **Tasks:**
-  1. **Build the 4 Connected Real-World Districts:**
-     * **Central Fountain & Café Hub (`plaza`):** Sunlit travertine piazza with stepped central fountain, asymmetric outdoor bistro seating clusters, bounce-pad café umbrellas, Vespa-style parked scooters, and flower planters.
-     * **Campo Open-Air Market (`market`):** Bustling tight lanes with angled wooden market stalls, striped canvas canopies, stacked produce/bread crates, and Fizz Coolers positioned for multi-kill chain pops.
-     * **Venetian Canal & Arched Stone Bridge (`canal`):** Sunken water channel crossed by a stepped Roman stone bridge, waterside parapets, updraft air vents, clotheslines, and flanking balcony walkways.
-     * **Terracotta Rooftops & Pergola Terraces (`rooftops`):** Walkable low-rise roofs connected via awning bounce chains, wooden pergolas, and chimney cover.
-  2. **Eliminate Every "Backrooms" Artifact:**
-     * Add **raised stone sidewalks & curbs** (`0.12m` step-smooth walkable trim) bordering streets so corridors read as outdoor European streets, never warehouse hallways.
-     * **Ground every Tavern Sign:** Every hanging sign (`CORKED` vintage bottle crests / trattoria emblems in `AlleyTextures.ts`) must sit directly above a real storefront (recessed door, shutters, menu chalkboards, or awning). Zero signs floating on blank walls.
-     * **Add Street-Level Trick-Shot Bumpers (`y = 1.0–1.7m`):** Place angled **Brass Bistro Menu Boards** and **Polished Scooter Mirrors** (`isTavernSign: true`, `isStreetBumper: true`, `65°` bounce magnetism) on key street corners right at pigeon combat height.
-     * Frame every alley exit with a clear **visual landmark** (fountain spire, market clocktower, canal bridge arch).
-  3. **Export `DistrictZone` Anchors:** Tag all ground spawns, doorway spawns, and sniper perches with their `DistrictId`.
+  1. **Build 16–20 Unobstructed Outer Perimeter Gate Spawns (`perimeterGates`):**
+     * Distribute 4–5 outer street/arch entry spawns along **each of the 4 outer map borders** (`north`, `south`, `east`, `west` at `45m–58m` from `(0,0,0)`) with clear walking paths leading straight into the districts so birds visibly march in from the horizon instead of popping out of middle-of-map doorways behind the player.
+  2. **Outer Rooftop Sniper Perches:**
+     * Ensure Sniper perches prioritize outer perimeter rooflines (`36m+` from center) overlooking the approaches so Snipers never spawn right above the player's head.
 
-### Agent 1B — Pigeon-Plane Ballistics, Floor-Skim Magnetism & Snap-Graze
+### Agent 1B — Ballistic Toys: Shrapnel, Pinball Growth, Drill, Thrown Shiv & Jackpot
 * **Owned Files:** `src/game/entities/CorkProjectile.ts`
 * **Tasks:**
-  1. **Fix Railgun Floor-Skim Height & Restore Magnetism:**
-     * Skim at `GameConfig.combat.railgunFloorSkimHeight` (`0.58m`, dead-center on `1.22m` bots).
-     * Fix both `previewTrajectory` and `handleWallImpact` so floor-skimming **does NOT skip horizontal target magnetism**—steer horizontal `(x, z)` toward valid targets within `bounceMagnetismDeg` while keeping `velocity.y = 0`.
-  2. **Pigeon-Plane Pitch Leveling on Vertical Wall Rebounds:**
-     * When bouncing off vertical walls (`Math.abs(wallNormal.y) < 0.25`), damp vertical `velocity.y` by `wallBounceVerticalDamping` and gently nudge pitch toward `pigeonPlaneTargetY` (`0.60m`) whenever live grounded targets exist along the rebound cone—eliminating shots that climb above the flock after 1–2 bounces.
-  3. **Forgiving `Snap-Pop` Floor-Graze + Perk Bounce Support:**
-     * Give `mode === 'snap'` `GameConfig.combat.snapPopFloorGrazes` (`1`) shallow floor-graze skip (`wallNormal.y > 0.7 && velocity.y < 0`), flattening into a `0.58m` horizontal skim instead of vanishing on the bricks.
-     * Respect dynamic `maxBounces` passed via options so the *Bouncy Snap-Pop* perk (`snapPopBonusBounces`) allows wall bank shots on `LMB`.
-  4. **1:1 Trajectory Preview Parity:** Keep `previewTrajectory` completely synchronized with live projectile physics so gold lock-on lines are 100% accurate.
+  1. **`pinball_wizard` Scaling:** Support `pinballGrowth?: boolean` (`maxBounces = 8`; each wall bounce scales mesh & collision radius `+25%`, speed `+15%`, and bounce magnetism `+4°`).
+  2. **`corkscrew_drill` Armor Piercing:** Support `pierceArmor?: boolean` on Railgun corks (bypasses Enforcer/Boss armor clang for an instant drill kill and fires `onDrillShockwave(hitPoint, dir)`).
+  3. **`thrown_shiv` Mode:** Lightweight olive-toothpick javelin visual + fast straight/slight-arc flight (`58 m/s`, `18m` range) for the *Throwing Toothpicks* perk.
+  4. **`shrapnel_vintage` & `tavern_jackpot` Hooks:** Support spawning compact 2-bounce mini-corks (`mode: 'shrapnel'`) and split-homing gold corks off Tavern Sign / Street Bumper impacts.
 
-### Agent 1C — Bullet-Time Air Hang, Upgrade Hooks & High-Contrast Bot Silhouettes
-* **Owned Files:** `src/game/entities/Player.ts`, `src/game/entities/Bot.ts`, `src/game/ai/BotSteering.ts`, `src/game/combat/WeaponViewmodel.ts`
+### Agent 1C — Anytime Melee (`Q` Stance + Offhand Quick-Shiv), Aerial Slam & Bot Reactions
+* **Owned Files:** `src/game/entities/Player.ts`, `src/game/combat/WeaponViewmodel.ts`, `src/engine/input/InputManager.ts`, `src/game/entities/Bot.ts`
 * **Tasks:**
-  1. **True Bullet-Time + Airborne Aim Hang (`Player.ts`):**
-     * Use `focusSlowMoScale` (`0.24`) and `focusSlowMoDuration` (`3.0s`).
-     * While `isInfraredActive && focusSlowMoRemaining > 0 && !isGrounded`, scale downward gravity by `focusAirGravityScale` (`0.18`) and clamp fall velocity to `focusAirMaxFallSpeed` (`-1.8 m/s`) so players hang cinematically in mid-air after awning bounces while lining up Railgun bank shots.
-     * Support new `WeaponUpgradeStats` fields (`snapPopBonusBounces`, `coolerBlastMult`) in `applyWeaponUpgrade()` / `resetWeaponUpgrades()`, and expose `focusSlowMoRatio` in `getCombatState()`.
-  2. **High-Contrast Non-Thermal Role Silhouettes (`Bot.ts`):**
-     * Give each flock archetype unmistakable visual contrast at `25m+` without needing `RMB` Infrared:
-       * **Runner:** Bright yellow/coral street courier cap + high-contrast vest & sneakers.
-       * **Lobber:** Crisp white baker toque & apron + bright fizzy-green bottle glow during windup.
-       * **Enforcer:** Gleaming gold/brass Roman centurion plume + wider armored shoulder trim.
-       * **Sniper:** Crimson/cobalt rooftop beret + bright lens glint & clearer pre-shot sightline.
-  3. **`CORKED` Bottle Viewmodel Polish (`WeaponViewmodel.ts`) & Curb-Safe Steering (`BotSteering.ts`):**
-     * Update bottle label styling/accents to match **CORKED** vintage fizz branding, and ensure bot steering smoothly clears café clusters and curbs.
+  1. **Anytime Melee System (`Player.ts` + `WeaponViewmodel.ts` + `InputManager.ts`):**
+     * **Weapon Stance Toggle (`KeyQ` + Mouse Wheel Scroll in `InputManager.ts`):** Toggle `weaponSlot` between `'popgun'` and `'shiv'` at **any Fizz %**! While `'shiv'` is equipped, grant `shivStanceSpeedMul` (`1.20x` sprint speed), show the Toothpick viewmodel cleanly, and make `LMB` perform rapid `0.42s` Toothpick slashes/lunges without spending Fizz (`RMB` immediately charges Railgun and auto-swaps back to `'popgun'`).
+     * **Instant Offhand Quick-Shiv (`KeyF`, `KeyV`, `KeyE`, `Middle Mouse`, `Mouse4`):** Works at `0.42s` cooldown even while holding the Popgun, playing a snappy off-hand toothpick slash/parry across the screen in `WeaponViewmodel.ts`.
+  2. **Player Movement & Melee Perk Hooks (`Player.ts`):**
+     * *Olive Skewer Dash:* `2x` lunge impulse + `resetShivCooldown()` method called by `GameApp` on melee kill.
+     * *Whirlwind Corkscrew:* Trigger `isWhirlwind: true` on `onToothpickStab` when sliding or airborne.
+     * *Meteor Dive-Bomb:* Pressing Slide/Crouch while airborne (`footY > 1.6m`) triggers a fast downward slam (`velocity.y = -28`) and fires `events.onDiveBombSlam(pos)` on landing.
+     * *Jet-Fizz Afterburner:* `+2` `maxAirFlaps` + `events.onAfterburnerBlast(pos)` on air-flap/awning bounce.
+     * *Chrono Perch (`time_freeze_hang`):* Drop airborne Focus Slow-Mo scale to `0.12` while holding `RMB`.
+     * *Golden Reserve (`golden_flock_frenzy`):* `bottomlessFizzTimer` (`0` Snap-Pop Fizz cost while active).
+  3. **Bot Crowd-Control & Status Hooks (`Bot.ts`):**
+     * Add `launchAirborne(velY: number)` (pops grounded bots into the air for *Meteor Dive-Bomb* airshots!).
+     * Add `setDecoyTarget(pos: THREE.Vector3 | null)` (steers nearby bots toward *Explosive Baguette Decoy*).
+     * Add `isCarbonated: boolean` visual fizz-swell tint (*Contagious Carbonation*) and `bypassArmor` support in `onHit` (*Corkscrew Drill*).
 
-### Agent 1D — `CORKED` Rebrand, Single Feather HUD, Reticle Focus Arc & Perk Draft UI
-* **Owned Files:** `index.html`, `src/style.css`, `src/game/ui/HUD.ts`, `public/favicon.svg`, `package.json`
+### Agent 1D — Safe Checkpoint Perk UI, Checkpoint Retry Death Screen & Stance HUD
+* **Owned Files:** `index.html`, `src/style.css`, `src/game/ui/HUD.ts`
 * **Tasks:**
-  1. **Complete `CORKED` Brand Rollout:**
-     * Update `<title>` (`CORKED — Street Pigeon Fizz FPS`), `.title-wordmark` (`CORKED`), title kicker, pause/death screen copy, `public/favicon.svg` (popping champagne cork + feather icon), and `package.json` metadata (`name` / description).
-  2. **Remove Duplicate Healthbar:**
-     * Remove `#feather-health-bar` and `#feather-bar-segments` from `index.html`, delete `.feather-health-bar` styles in `src/style.css`, and clean up `HUD.ts` so `#feathers-display` (the 3 crisp feather SVGs + `3/3`) is the sole, unmistakable health display with punchy break/heal/critical animations.
-  3. **Center-Reticle Focus Slow-Mo Gauge:**
-     * Add a sleek bottom/inner arc in `.reticle-arcs` (`index.html` + `HUD.ts`) driven by `state.focusSlowMoRatio` so players can read remaining bullet-time without looking away from their target.
-  4. **Pointer-Lock-Safe 3-Card "Fizz Perk" Draft Banner:**
-     * Build `#perk-draft-banner` in `index.html`, `src/style.css`, and `HUD.ts` (`showPerkDraft(cards)`, `hidePerkDraft()`) displaying `[1]`, `[2]`, `[3]` keybind badges—allowing instant keyboard selection mid-run **without unlocking the mouse pointer**.
+  1. **Safe, Untimed Checkpoint Perk Draft (`index.html`, `style.css`, `HUD.ts`):**
+     * Upgrade `#perk-draft-banner` header to **`CHECKPOINT SAVED // PICK 1 SKILL ([1] [2] [3] or CLICK)`**—remove the 8-second panic auto-pick timer bar! Allow **both** `[1]/[2]/[3]` keys AND direct card clicks (if pointer is unlocked) while showing the perk's archetype badge (`BALLISTICS`, `SHIV`, `AERIAL`, `CHAOS`) and icons/pills of perks already owned in this run.
+  2. **Death Screen Checkpoint Continuation (`#death-screen`):**
+     * Add primary button **`RETRY CHECKPOINT — WAVE X [R]`** (hidden only if `checkpointWave === 0`, in which case `[R]` restarts Wave 1) alongside secondary button **`FRESH RUN (WAVE 1)`**.
+  3. **Anytime Melee & Stance Indicator:**
+     * Add a clean, minimal weapon stance pill (`[Q] POPGUN / SHIV (+20% SPD)` + `[F / V / MMB] QUICK-SHIV`) so players immediately see they can melee and knife-sprint with full ammo.
 
-* **Phase 1 Verification:** `npx tsc --noEmit` passes with zero errors across all 4 parallel tracks.
+* **Phase 1 Verification:** `npx tsc --noEmit` passes cleanly after all 4 parallel agents complete.
 
 ---
 
-## Phase 2 — Master Loop Integration: Heat-Zones, Bank Economy & Roguelite Perks
+## Phase 2 — Master Loop: Safe Checkpoints, All-Border Trickle & 18-Perk World Wiring
 
-* **Goal:** Wire all Phase 1 systems into the live wave survival loop with snappy audio/visual dopamine.
 * **Owned Files:** `src/game/GameApp.ts`, `src/engine/audio/AudioSynth.ts`
 * **Tasks:**
-  1. **District Heat-Zone Wave Spawning (`GameApp.ts`):**
-     * Detect the player's active `DistrictId` (`plaza`, `market`, `canal`, `rooftops`) and weight `75%+` of wave spawns to doorways, stalls, and perches inside the **active + immediately adjacent district** (`12m–32m` radius) so the larger map always feels bustling and zero time is wasted hunting stray bots.
-  2. **Rewarding Bank-Shot Fizz Economy (`GameApp.ts` + `AudioSynth.ts`):**
-     * On **any `1+` wall-bounce Railgun kill**, refund `50%` Fizz Pressure + Focus bonus + crisp ricochet chord.
-     * On **Tavern Sign / Street-Level Bumper ricochet kills** or **`2+` collaterals**, refund **`100%` Fizz Pressure** + drop a Golden Feather + play a punchy brass bell *DING!* (`AudioSynth.ts`).
-  3. **Mandatory Between-Wave "Fizz Perk" Draft (`GameApp.ts`):**
-     * At the end of every 2nd wave (`wave % 2 === 0`), deal 3 randomized `FizzPerkCard` choices via `HUD.showPerkDraft()` and listen for `Digit1` / `Digit2` / `Digit3` (with an optional 8s auto-pick fallback if ignored) to stack upgrades via `player.applyWeaponUpgrade()`, including `coolerBlastMult` scaling on Fizz Cooler explosions.
-  4. **Preserve E2E Snapshot Contract:** Keep `window.__DOVE_STATE__` intact (and optionally alias `window.__CORKED_STATE__ = window.__DOVE_STATE__`) so existing automated tests continue running cleanly.
-* **Verification:** `npm run build` succeeds cleanly and gzipped bundle stays lightweight.
+  1. **Fix Between-Wave Breather & Save Run Checkpoints (`GameApp.ts`):**
+     * When the final bot of a wave dies (`bots.length === 0 && waveSpawnedCount >= waveTotalToSpawn`):
+       * Clear any stray enemy orbs/waves immediately so the player cannot take post-wave cheap hits.
+       * Restore feathers (+1 on normal waves, full heal on Frenzy/Checkpoint waves) and refill Fizz/Focus.
+       * **On Even Waves (`wave % 2 === 0`):** Save `checkpointState = { wave, activePerks: [...], weaponUpgrades: {...}, score }`, set `isAwaitingPerkPick = true`, deal **3 non-owned perks** from the 18-perk pool, and **WAIT**—do NOT call `startWave(wave + 1)` until `selectPerk()` is chosen, then start a `1.5s` `waveStartGraceTimer` before the first border bird spawns!
+     * Wire `retryFromCheckpoint()` on `[R]` / Primary Death Button to restore `checkpointState` and start cleanly at `checkpointState.wave + 1`.
+  2. **All-Around Outer Perimeter Trickle Spawner (`GameApp.ts`):**
+     * Remove instant `spawnPack(6)` wave dumps, `12m–34m` close-range preferences, and `sideOrRearBonus`.
+     * Implement `updateWaveTrickleSpawner(worldDt)`: spawn **1 bird every `0.85s`** (scaling gently in high waves up to `getWaveMaxConcurrent()`), cycling evenly across **North, East, South, and West `perimeterGates`** (`>= 34m` from player) so birds enter exclusively from the outer borders of the city and march inward visibly.
+  3. **Wire All 18 Perk World Interactions (`GameApp.ts` + `AudioSynth.ts`):**
+     * Connect *Shrapnel Vintage* 3-cork radial bursts, *Tavern Jackpot* 2-cork homing splits + stun ring, *Sonic Uncork Parry* wide multi-orb explosive reflection, *Throwing Toothpicks* ranged javelin spawn when `onToothpickStab` hits 0 melee targets, *Vampiric Aperitivo* 3-kill feather heal/overheal, *Meteor Dive-Bomb* radial upward bot launch, *Breadcrumb Decoy* taunting baguette mesh + `2.2s` cooler explosion, *Contagious Carbonation* chain explosions, *Fizz-Orb Vortex* `2.0s` pull field, and *Keg Delivery* mini-cooler drops.
 
 ---
 
 ## Phase 3 — Build Audit & Automated Playwright E2E Verification
 
-* **Owned Files:** `e2e/tiers/tier1-build-entry.mjs`, `e2e/tiers/tier1-map-bots-hud.mjs`, `e2e/tiers/tier1-combat.mjs`
+* **Owned Files:** `e2e/tiers/tier1-combat.mjs`, `e2e/tiers/tier1-map-bots-hud.mjs`, `e2e/tiers/tier4-scenarios.mjs`
 * **Tasks:**
-  1. Add assertions verifying:
-     * `.title-wordmark` renders `CORKED` and `#feather-health-bar` no longer exists while `#feathers-display` accurately tracks health.
-     * Holding `RMB` in Survival drops `worldTimeScale` toward `0.24` and slows airborne fall velocity.
-     * Shallow downward `Snap-Pop` and `Railgun` shots skim cleanly at pigeon height (`~0.58m`) instead of terminating on the floor.
-     * All 4 districts register valid reachable spawn anchors.
-  2. Run full verification:
-     * `npm run build`
-     * `node e2e/run.mjs`
+  1. Verify via automated Playwright E2E tests:
+     * Clearing Wave 2 enters `isIntermission: true` with `bots.length === 0`—zero enemies spawn until `[1]`/`[2]`/`[3]` selects a skill, and Checkpoint Wave 2 is saved.
+     * Dying on Wave 3+ allows `retryFromCheckpoint()` to resume at Wave 3 with the Wave 2 perk still active.
+     * Wave spawns originate at outer perimeter gates (`distanceFromCenter >= 40m` or `distanceFromPlayer >= 30m`) via trickle rather than instant close rear packs.
+     * Pressing `KeyQ` swaps to `'shiv'` stance (+20% move speed) and `KeyF` / `KeyV` fires Quick-Shiv while `fizzPressure === 100`.
+  2. Run `npm run build` and `node e2e/run.mjs` — 100% green.

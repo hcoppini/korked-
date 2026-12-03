@@ -28,6 +28,7 @@ export class InputManager {
   private leftMouseDown: boolean = false;
   private rightMouseDown: boolean = false;
   private justPressedMouse: Set<number> = new Set();
+  private wheelDelta: number = 0;
 
   constructor(element: HTMLElement, options?: InputManagerOptions) {
     this.element = element;
@@ -51,6 +52,7 @@ export class InputManager {
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
+    window.addEventListener('wheel', this.handleWheel, { passive: false });
     window.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('blur', this.handleWindowBlur);
 
@@ -81,6 +83,7 @@ export class InputManager {
     this.justPressedMouse.clear();
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
+    this.wheelDelta = 0;
     this.leftMouseDown = false;
     this.rightMouseDown = false;
     if (wasRightDown) {
@@ -222,6 +225,14 @@ export class InputManager {
     );
   };
 
+  private handleWheel = (e: WheelEvent): void => {
+    if (this.disposed || !this.isActive()) return;
+    if (Number.isFinite(e.deltaY) && e.deltaY !== 0) {
+      this.wheelDelta += e.deltaY;
+    }
+    e.preventDefault();
+  };
+
   private handleContextMenu = (e: MouseEvent): void => {
     if (this.disposed || !this.isActive()) return;
     e.preventDefault();
@@ -229,7 +240,9 @@ export class InputManager {
 
   private handleMouseDown = (e: MouseEvent): void => {
     if (this.disposed) return;
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2 && e.button !== 3 && e.button !== 4) {
+      return;
+    }
 
     const target = e.target as Element | null;
     if (target && typeof target.closest === 'function') {
@@ -248,6 +261,12 @@ export class InputManager {
     }
 
     if (!this.isActive()) return;
+
+    if (e.button === 1 || e.button === 3 || e.button === 4) {
+      e.preventDefault();
+      this.justPressedMouse.add(e.button);
+      return;
+    }
 
     if (e.button === 2) {
       this.rightMouseDown = true;
@@ -387,6 +406,18 @@ export class InputManager {
     return true;
   }
 
+  public consumeMiddleMousePress(): boolean {
+    const mid = this.consumeMousePress(1);
+    const mouse4 = this.consumeMousePress(3);
+    return mid || mouse4;
+  }
+
+  public consumeWheelDelta(): number {
+    const delta = this.wheelDelta;
+    this.wheelDelta = 0;
+    return delta;
+  }
+
   public onLockChange(callback: (locked: boolean) => void): void {
     if (this.disposed) return;
     this.onLockChangeCallbacks.add(callback);
@@ -436,6 +467,7 @@ export class InputManager {
   public endFrame(): void {
     this.justPressed.clear();
     this.justPressedMouse.clear();
+    this.wheelDelta = 0;
   }
 
   public dispose(): void {
@@ -446,6 +478,7 @@ export class InputManager {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
+    window.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('blur', this.handleWindowBlur);
 

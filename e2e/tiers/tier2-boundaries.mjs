@@ -357,13 +357,13 @@ export function getTier2BoundaryCases(ctx) {
           const tanSign = rawTan.x * -s.player.x + rawTan.z * -s.player.z >= 0 ? 1 : -1;
           const tangent = { x: rawTan.x * tanSign, z: rawTan.z * tanSign };
           const aimTarget = {
-            x: s.player.x - wall.normal.x * 3.0 + tangent.x * 0.55,
-            y: s.player.y - 0.1,
-            z: s.player.z - wall.normal.z * 3.0 + tangent.z * 0.55,
+            x: s.player.x - wall.normal.x * 3.0 + tangent.x * 2.1,
+            y: s.player.y + 0.05,
+            z: s.player.z - wall.normal.z * 3.0 + tangent.z * 2.1,
           };
 
           await client.resetAudioSpy();
-          await fireRailgunAtPoint(client, cal, aimTarget, { chargeMs: 260, tol: 0.04 });
+          await fireRailgunAtPoint(client, cal, aimTarget, { chargeMs: 260, tol: 0.025 });
           const expireDeadline = Date.now() + 10000;
           let post = await client.requireState();
           while (Date.now() < expireDeadline) {

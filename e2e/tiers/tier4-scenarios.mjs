@@ -5,6 +5,7 @@ import {
   dist2D,
   findNearestAliveBot,
   fireWhiffToEnterRush,
+  steerTowardBot,
   steerTowardPosition,
 } from '../lib/aimController.mjs';
 import {
@@ -293,6 +294,205 @@ export function getTier4ScenarioCases(ctx) {
           },
           { deviceScaleFactor: 3 }
         );
+      },
+    },
+    {
+      id: 'T4-SCN-07',
+      tier: 'tier4',
+      area: 'scenarios',
+      timeoutMs: 180000,
+      features: ['F-BOT-07', 'F-HUD-05', 'F-MOV-09', 'F-MAP-05'],
+      name: 'Wave 2 clear enters safe intermission (bots===0), saves Checkpoint Wave 2, [1] starts Wave 3, and [R] retries checkpoint',
+      async run() {
+        await ctx.ensurePreviewServer();
+        return withDoveClient(ctx.browser, ctx.baseUrl, async (client) => {
+          await client.enterGame();
+          const cal = await calibrateControls(client);
+
+          let reachedWave2Intermission = false;
+          const clearDeadline = Date.now() + 135000;
+          let step = 0;
+          let deathsDuringClear = 0;
+          const blockedShots = new Map();
+          let lastDiag = null;
+          let lastTargetId = null;
+          let chaseStallCount = 0;
+          let lastTargetDist = Infinity;
+
+          while (Date.now() < clearDeadline) {
+            const cur = await client.requireState();
+            lastDiag = {
+              wave: cur.wave,
+              kills: cur.kills,
+              bots: cur.bots.length,
+              feathers: cur.player.feathers,
+              deaths: deathsDuringClear,
+            };
+            if (cur.wave >= 2 && cur.isIntermission && cur.perkDraftActive && cur.bots.length === 0) {
+              reachedWave2Intermission = true;
+              break;
+            }
+            if (cur.screen === 'dead') {
+              deathsDuringClear++;
+              blockedShots.clear();
+              chaseStallCount = 0;
+              await client.pressKey('KeyR');
+              await client.waitFrames(4);
+              continue;
+            }
+
+            const alive = (cur.bots || []).filter((b) => !b.isDead);
+            if (alive.length === 0) {
+              await client.waitMs(140);
+              continue;
+            }
+            alive.sort((a, b) => dist2D(cur.player, a) - dist2D(cur.player, b));
+            const targetBot = alive[0];
+            const dist = dist2D(cur.player, targetBot);
+
+            if (targetBot.id === lastTargetId && dist >= lastTargetDist - 0.5) {
+              chaseStallCount++;
+            } else {
+              lastTargetId = targetBot.id;
+              chaseStallCount = 0;
+            }
+            lastTargetDist = dist;
+
+            // Emergency evade if low health or swarmed in RUSH
+            if (cur.player.feathers <= 1 && dist < 5.0) {
+              await client.pressKey('Space');
+              await client.keyDown('KeyS');
+              await client.waitMs(240);
+              await client.keyUp('KeyS');
+            }
+
+            const prevFails = blockedShots.get(targetBot.id) || 0;
+            if (dist <= 2.9) {
+              // Instant Quick-Shiv (0 Fizz cost) + hop back to avoid trading hits
+              await aimAtBotTorso(client, cal, targetBot.id, { maxIter: 2, tol: 0.25, leadSpeed: 0 });
+              await client.pressKey('KeyF');
+              await client.keyDown('KeyS');
+              await client.waitMs(140);
+              await client.keyUp('KeyS');
+            } else if (cur.combatState === 'LOADED' && dist <= 26.0 && prevFails < 2) {
+              if (cur.weaponSlot === 'shiv') {
+                await client.pressKey('KeyQ');
+              }
+              const preKills = cur.kills;
+              const aimed = await aimAtBotTorso(client, cal, targetBot.id, {
+                maxIter: 4,
+                tol: 0.025,
+                leadSpeed: 54,
+              });
+              if (aimed && aimed.state.combatState === 'LOADED') {
+                await client.clickFire();
+                await client.waitMs(125);
+                const afterShot = await client.requireState();
+                const stillAlive = afterShot.bots.some((b) => b.id === targetBot.id && !b.isDead);
+                if (stillAlive && afterShot.kills === preKills) {
+                  blockedShots.set(targetBot.id, prevFails + 1);
+                }
+              }
+            } else if (cur.combatState === 'RUSH') {
+              // Kite safely during 2.5s Rush reload instead of diving into multi-bot packs
+              const evadeKey = step % 2 === 0 ? 'KeyA' : 'KeyD';
+              await client.keyDown('KeyS');
+              await client.keyDown(evadeKey);
+              if (step % 3 === 0) await client.pressKey('Space');
+              await client.waitMs(240);
+              await client.keyUp(evadeKey);
+              await client.keyUp('KeyS');
+            } else if (chaseStallCount >= 3) {
+              // Route via open central cross-streets (x=0 or z=0) + jump-flap to bypass buildings
+              chaseStallCount = 0;
+              blockedShots.set(targetBot.id, 0);
+              const viaPoint =
+                Math.abs(cur.player.x) > Math.abs(cur.player.z)
+                  ? { x: 0, y: 0, z: targetBot.z * 0.4 }
+                  : { x: targetBot.x * 0.4, y: 0, z: 0 };
+              await client.pressKey('Space');
+              await client.waitMs(120);
+              await client.pressKey('Space');
+              await steerTowardPosition(client, cal, viaPoint, 4.0, 1200);
+            } else {
+              // Close distance along open path (shiv stance +20% speed)
+              if (cur.weaponSlot !== 'shiv') {
+                await client.pressKey('KeyQ');
+              }
+              if (step % 3 === 0) await client.pressKey('ShiftLeft');
+              await steerTowardBot(client, cal, targetBot.id, prevFails >= 2 ? 2.5 : 14.0, 900);
+              if (prevFails >= 2) blockedShots.set(targetBot.id, 0);
+            }
+            step++;
+          }
+
+          assert(reachedWave2Intermission, `Failed to clear Wave 1 & Wave 2 into Wave 2 checkpoint intermission (${JSON.stringify(lastDiag)})`);
+
+          // Verify zero enemies spawn while awaiting [1] perk pick
+          const intermission0 = await client.requireState();
+          const hudDraft = await client.readHud();
+          assert(intermission0.isIntermission === true, `Expected isIntermission === true, got ${intermission0.isIntermission}`);
+          assert(intermission0.bots.length === 0, `Expected bots.length === 0 during intermission, got ${intermission0.bots.length}`);
+          assert(intermission0.checkpointWave === 2, `Expected checkpointWave === 2, got ${intermission0.checkpointWave}`);
+          assert(hudDraft.perkDraft?.visible && hudDraft.perkDraft.cardCount === 3, 'Expected #perk-draft-banner with 3 perk cards');
+
+          await client.waitMs(1200);
+          const intermissionHold = await client.requireState();
+          assert(
+            intermissionHold.isIntermission === true && intermissionHold.bots.length === 0,
+            'Enemies spawned before [1]/[2]/[3] perk selection!'
+          );
+
+          // Pick perk [1] -> transitions to Wave 3 with perk active
+          await client.pressKey('Digit1');
+          await client.waitFrames(4);
+          const wave3Start = await client.requireState();
+          assert(wave3Start.wave === 3, `Expected Wave 3 after Digit1 perk pick, got ${wave3Start.wave}`);
+          assert(wave3Start.activePerks.length >= 1, 'Expected selected Wave 2 perk in activePerks');
+          assert(wave3Start.perkDraftActive === false, 'Expected perkDraftActive === false after Digit1');
+
+          // Wait past 1.5s grace period so Wave 3 bots begin trickle-spawning
+          const w3Deadline = Date.now() + 4000;
+          let wave3Bots = await client.requireState();
+          while ((wave3Bots.bots.length === 0 || wave3Bots.isIntermission) && Date.now() < w3Deadline) {
+            await client.waitMs(150);
+            wave3Bots = await client.requireState();
+          }
+          assert(wave3Bots.bots.length >= 1 && !wave3Bots.isIntermission, 'Expected Wave 3 perimeter spawns after grace period');
+
+          // Die in Wave 3 and verify [R] checkpoint retry resumes at Wave 3 with Wave 2 perk intact
+          const deathDeadline = Date.now() + 26000;
+          let sawDead = false;
+          while (Date.now() < deathDeadline) {
+            const cur = await client.requireState();
+            if (cur.screen === 'dead' || cur.player.feathers <= 0) {
+              sawDead = true;
+              break;
+            }
+            const nearest = findNearestAliveBot(cur);
+            if (nearest && nearest.distance > 2.2) {
+              await steerTowardBot(client, cal, nearest.bot.id, 1.9, 1200);
+            } else {
+              await client.waitMs(120);
+            }
+          }
+          assert(sawDead, 'Player did not reach death screen in Wave 3 to test checkpoint retry');
+          const deathHud = await client.readHud();
+          assert(deathHud.deathScreen?.visible, 'Expected #death-screen visible');
+
+          await client.pressKey('KeyR');
+          await client.waitFrames(4);
+          const retried = await client.requireState();
+          assert(retried.screen === 'playing' && retried.wave === 3, `Expected checkpoint retry at Wave 3, got screen=${retried.screen}, wave=${retried.wave}`);
+          assert(retried.checkpointWave === 2, `Expected checkpointWave === 2 preserved, got ${retried.checkpointWave}`);
+          assert(retried.activePerks.length >= 1, 'Expected Wave 2 perk preserved after checkpoint retry');
+          client.assertNoErrors();
+          return {
+            checkpointWave: retried.checkpointWave,
+            activePerks: retried.activePerks,
+            waveAfterRetry: retried.wave,
+          };
+        });
       },
     },
   ];

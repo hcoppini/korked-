@@ -1159,6 +1159,226 @@ export class AudioSynth {
       // Headless-safe
     }
   }
+
+  // 27. Meteor Dive-Bomb / Corkscrew Drill Impact Slam
+  public playDiveBombSlam(): void {
+    this.recordCue('dive_bomb_slam');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const sub = this.ctx.createOscillator();
+      const subGain = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(165, t);
+      sub.frequency.exponentialRampToValueAtTime(42, t + 0.26);
+      subGain.gain.setValueAtTime(0.55, t);
+      subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      sub.connect(subGain);
+      subGain.connect(this.masterGain);
+      sub.start(t);
+      sub.stop(t + 0.29);
+
+      const noise = this.createNoiseSource(0.24);
+      if (noise) {
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1200, t);
+        bp.frequency.exponentialRampToValueAtTime(360, t + 0.24);
+        bp.Q.setValueAtTime(1.2, t);
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.36, t);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        noise.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(this.masterGain);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 28. Sonic Uncork Parry / Whirlwind Corkscrew Sweep
+  public playSonicParry(): void {
+    this.recordCue('sonic_parry');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const freqs = [1318.51, 1975.53, 2637.02];
+      for (let i = 0; i < freqs.length; i++) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freqs[i], t);
+        osc.frequency.exponentialRampToValueAtTime(freqs[i] * 1.18, t + 0.16);
+        gain.gain.setValueAtTime(0.22 / (i + 1), t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(t);
+        osc.stop(t + 0.29);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 29. Throwing Toothpick Javelin Whip
+  public playJavelinThrow(): void {
+    this.recordCue('javelin_throw');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1450, t);
+      osc.frequency.exponentialRampToValueAtTime(420, t + 0.11);
+      gain.gain.setValueAtTime(0.24, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 30. Fizz-Orb Black Hole Gravity Vortex Pull
+  public playVortexPull(): void {
+    this.recordCue('vortex_pull');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(240, t);
+      osc.frequency.exponentialRampToValueAtTime(95, t + 0.32);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.setValueAtTime(4.0, t);
+      lp.frequency.setValueAtTime(1200, t);
+      lp.frequency.exponentialRampToValueAtTime(260, t + 0.32);
+
+      gain.gain.setValueAtTime(0.26, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.35);
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 31. Explosive Baguette Decoy Drop
+  public playDecoyDrop(): void {
+    this.recordCue('decoy_drop');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const notes = [587.33, 880.0];
+      for (let i = 0; i < notes.length; i++) {
+        const start = t + i * 0.055;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(notes[i], start);
+        gain.gain.setValueAtTime(0.18, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.17);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 32. Contagious Carbonation / Shrapnel Chain Pop
+  public playChainPop(): void {
+    this.recordCue('chain_pop');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      this.synthCorkPop(1.65, 0.78);
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(920, t + 0.02);
+      osc.frequency.exponentialRampToValueAtTime(1680, t + 0.12);
+      gain.gain.setValueAtTime(0.2, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t + 0.02);
+      osc.stop(t + 0.15);
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 33. Jet-Fizz Afterburner Downward Vent Blast
+  public playAfterburnerJet(): void {
+    this.recordCue('afterburner_jet');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const noise = this.createNoiseSource(0.18);
+      if (noise) {
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1900, t);
+        bp.frequency.exponentialRampToValueAtTime(480, t + 0.18);
+        bp.Q.setValueAtTime(1.5, t);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.32, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        noise.connect(bp);
+        bp.connect(gain);
+        gain.connect(this.masterGain);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 34. Vampiric Aperitivo Heal Chime
+  public playVampiricHeal(): void {
+    this.recordCue('vampiric_heal');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const notes = [523.25, 659.25, 987.77];
+      for (let i = 0; i < notes.length; i++) {
+        const start = t + i * 0.045;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(notes[i], start);
+        gain.gain.setValueAtTime(0.2, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.25);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
 }
 
 export const audioSynth = new AudioSynth();

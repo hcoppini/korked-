@@ -1,11 +1,14 @@
 import { GameConfig } from '../config/GameConfig.js';
-import type {
-  CombatState,
-  FizzPerkCard,
-  GameScreen,
-  HitFeedbackKind,
-  KillSource,
-  WardrobeFinish,
+import {
+  FIZZ_PERK_CATALOG,
+  type CombatState,
+  type FizzPerkCard,
+  type FizzPerkId,
+  type GameScreen,
+  type HitFeedbackKind,
+  type KillSource,
+  type WardrobeFinish,
+  type WeaponSlot,
 } from '../types/CombatTypes.js';
 
 const ARC_LEN = 90;
@@ -23,6 +26,8 @@ export interface HUDMenuCallbacks {
   onSkipWarmup?: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onRetryCheckpoint?: () => void;
+  onSelectPerk?: (index: number) => void;
   onQuitToTitle: () => void;
   onFovChange: (fov: number) => void;
   onSensitivityChange: (sens: number) => void;
@@ -59,6 +64,14 @@ export class HUD {
   private deathKillsEl: HTMLElement | null;
   private deathBanksEl: HTMLElement | null;
   private deathStyleEl: HTMLElement | null;
+  private deathRetryPromptEl: HTMLElement | null;
+  private retryCheckpointBtn: HTMLButtonElement | null;
+  private freshRunBtn: HTMLButtonElement | null;
+
+  private weaponStanceHudEl: HTMLElement | null;
+  private stancePopgunEl: HTMLElement | null;
+  private stanceShivEl: HTMLElement | null;
+  private quickShivPillEl: HTMLElement | null;
 
   private crosshairDot: HTMLElement;
   private goldLockRing: HTMLElement | null;
@@ -70,7 +83,7 @@ export class HUD {
   private focusArcFill: SVGPathElement | null;
   private perkDraftBannerEl: HTMLElement | null;
   private perkDraftCardsEl: HTMLElement | null;
-  private perkDraftTimerEl: HTMLElement | null;
+  private perkOwnedStripEl: HTMLElement | null;
   private threatChevrons: HTMLElement[] = [];
   private killFeed: HTMLElement;
   private hitmarker: HTMLElement;
@@ -100,6 +113,7 @@ export class HUD {
   private currentScreen: GameScreen = 'title';
   private menusBound: boolean = false;
   private callbacks: HUDMenuCallbacks | null = null;
+  private perkClickHandler: ((index: number) => void) | null = null;
 
   constructor() {
     this.hudOverlay = document.getElementById('hud-overlay')!;
@@ -129,6 +143,14 @@ export class HUD {
     this.deathKillsEl = document.getElementById('death-kills');
     this.deathBanksEl = document.getElementById('death-banks');
     this.deathStyleEl = document.getElementById('death-style');
+    this.deathRetryPromptEl = this.deathScreenEl?.querySelector('.death-retry-prompt') ?? null;
+    this.retryCheckpointBtn = document.getElementById('btn-retry-checkpoint') as HTMLButtonElement | null;
+    this.freshRunBtn = document.getElementById('btn-fresh-run') as HTMLButtonElement | null;
+
+    this.weaponStanceHudEl = document.getElementById('weapon-stance-hud');
+    this.stancePopgunEl = document.getElementById('stance-popgun');
+    this.stanceShivEl = document.getElementById('stance-shiv');
+    this.quickShivPillEl = document.getElementById('quick-shiv-pill');
 
     this.crosshairDot = document.getElementById('crosshair-dot')!;
     this.goldLockRing = document.getElementById('gold-lock-ring');
@@ -140,7 +162,7 @@ export class HUD {
     this.focusArcFill = document.getElementById('focus-arc-fill') as SVGPathElement | null;
     this.perkDraftBannerEl = document.getElementById('perk-draft-banner');
     this.perkDraftCardsEl = document.getElementById('perk-draft-cards');
-    this.perkDraftTimerEl = document.getElementById('perk-draft-timer');
+    this.perkOwnedStripEl = document.getElementById('perk-owned-strip');
     this.threatChevrons = Array.from(
       document.querySelectorAll<HTMLElement>('#threat-ring .threat-chevron')
     );
@@ -161,6 +183,7 @@ export class HUD {
 
     this.initClickIsolation();
     this.updateFeathers(GameConfig.player.maxFeathers, GameConfig.player.maxFeathers);
+    this.updateWeaponStance('popgun', true);
   }
 
   private initClickIsolation(): void {
@@ -171,6 +194,7 @@ export class HUD {
       this.pauseMenuEl,
       this.titleScreenEl,
       this.skipWarmupBtn,
+      this.perkDraftBannerEl,
     ];
     for (const p of panels) {
       if (!p) continue;
@@ -310,7 +334,11 @@ export class HUD {
       this.callbacks?.onQuitToTitle();
     });
 
-    document.getElementById('restart-btn')?.addEventListener('click', (e) => {
+    this.retryCheckpointBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      (this.callbacks?.onRetryCheckpoint ?? this.callbacks?.onRestart)?.();
+    });
+    this.freshRunBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks?.onRestart();
     });
@@ -770,12 +798,28 @@ export class HUD {
     }, 2000);
   }
 
+  public bindPerkClick(handler: (index: number) => void): void {
+    this.perkClickHandler = handler;
+  }
+
+  public updateWeaponStance(slot: WeaponSlot, quickShivReady: boolean = true): void {
+    this.hudOverlay.dataset.weaponSlot = slot;
+    if (this.weaponStanceHudEl) {
+      this.weaponStanceHudEl.dataset.weaponSlot = slot;
+      this.weaponStanceHudEl.dataset.quickShivReady = String(quickShivReady);
+    }
+    this.stancePopgunEl?.classList.toggle('active', slot === 'popgun');
+    this.stanceShivEl?.classList.toggle('active', slot === 'shiv');
+    this.quickShivPillEl?.classList.toggle('ready', quickShivReady);
+  }
+
   public showDeathScreen(
     wave: number,
     score: number,
     kills: number,
     banks: number,
-    maxStyle: number = 1
+    maxStyle: number = 1,
+    checkpointWave?: number
   ): void {
     this.setScreen('dead', true);
     if (this.deathWaveEl) this.deathWaveEl.textContent = String(wave);
@@ -783,6 +827,27 @@ export class HUD {
     if (this.deathKillsEl) this.deathKillsEl.textContent = String(kills);
     if (this.deathBanksEl) this.deathBanksEl.textContent = String(banks);
     if (this.deathStyleEl) this.deathStyleEl.textContent = `x${maxStyle}`;
+
+    const cpWave =
+      typeof checkpointWave === 'number' && Number.isFinite(checkpointWave)
+        ? Math.max(0, Math.round(checkpointWave))
+        : 0;
+    const hasCheckpoint = cpWave > 0;
+
+    if (this.retryCheckpointBtn) {
+      this.retryCheckpointBtn.hidden = !hasCheckpoint;
+      if (hasCheckpoint) {
+        this.retryCheckpointBtn.textContent = `RETRY CHECKPOINT — WAVE ${cpWave} [R]`;
+      }
+    }
+    if (this.freshRunBtn) {
+      this.freshRunBtn.classList.toggle('primary', !hasCheckpoint);
+    }
+    if (this.deathRetryPromptEl) {
+      this.deathRetryPromptEl.textContent = hasCheckpoint
+        ? `PRESS [R] TO RETRY CHECKPOINT (WAVE ${cpWave})`
+        : 'PRESS [R] OR [LMB] TO INSTANT RETRY';
+    }
   }
 
   public hideDeathScreen(): void {
@@ -791,28 +856,53 @@ export class HUD {
     }
   }
 
-  public showPerkDraft(cards: readonly FizzPerkCard[], remainingSec?: number): void {
+  public showPerkDraft(
+    cards: readonly FizzPerkCard[],
+    ownedOrLegacyTimer?: readonly FizzPerkId[] | number,
+    ownedPerks?: readonly FizzPerkId[]
+  ): void {
     if (!this.perkDraftBannerEl || !this.perkDraftCardsEl) return;
+
+    const resolvedOwned: readonly FizzPerkId[] = Array.isArray(ownedOrLegacyTimer)
+      ? ownedOrLegacyTimer
+      : (ownedPerks ?? []);
 
     this.perkDraftCardsEl.replaceChildren();
     const displayCards = cards.slice(0, 3);
     displayCards.forEach((card, idx) => {
-      const cardEl = document.createElement('div');
+      const cardEl = document.createElement('button');
+      cardEl.type = 'button';
       cardEl.className = 'perk-card';
       cardEl.dataset.perkId = card.id;
+      cardEl.dataset.category = card.category;
+      cardEl.dataset.index = String(idx);
+      cardEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        (this.perkClickHandler ?? this.callbacks?.onSelectPerk)?.(idx);
+      });
 
       const topEl = document.createElement('div');
       topEl.className = 'perk-card-top';
+
+      const leftEl = document.createElement('div');
+      leftEl.className = 'perk-card-left';
 
       const keyBadge = document.createElement('span');
       keyBadge.className = 'perk-key-badge';
       keyBadge.textContent = `[${idx + 1}]`;
 
+      const categoryBadge = document.createElement('span');
+      categoryBadge.className = 'perk-category-badge';
+      categoryBadge.dataset.category = card.category;
+      categoryBadge.textContent = card.category;
+
+      leftEl.append(keyBadge, categoryBadge);
+
       const badge = document.createElement('span');
       badge.className = 'perk-badge';
       badge.textContent = card.badge;
 
-      topEl.append(keyBadge, badge);
+      topEl.append(leftEl, badge);
 
       const titleEl = document.createElement('div');
       titleEl.className = 'perk-title';
@@ -826,21 +916,43 @@ export class HUD {
       this.perkDraftCardsEl!.appendChild(cardEl);
     });
 
-    if (typeof remainingSec === 'number') {
-      this.updatePerkDraftTimer(remainingSec);
-    } else if (this.perkDraftTimerEl) {
-      this.perkDraftTimerEl.textContent = '';
-      this.perkDraftTimerEl.classList.remove('urgent');
-    }
-
+    this.renderOwnedPerksStrip(resolvedOwned);
     this.perkDraftBannerEl.hidden = false;
   }
 
-  public updatePerkDraftTimer(remainingSec: number): void {
-    if (!this.perkDraftTimerEl) return;
-    const clamped = Math.max(0, remainingSec);
-    this.perkDraftTimerEl.textContent = `${Math.ceil(clamped)}s`;
-    this.perkDraftTimerEl.classList.toggle('urgent', clamped <= 3.0);
+  private renderOwnedPerksStrip(ownedPerks: readonly FizzPerkId[]): void {
+    if (!this.perkOwnedStripEl) return;
+    this.perkOwnedStripEl.replaceChildren();
+    if (ownedPerks.length === 0) {
+      this.perkOwnedStripEl.hidden = true;
+      return;
+    }
+
+    const label = document.createElement('span');
+    label.className = 'perk-owned-label';
+    label.textContent = `OWNED (${ownedPerks.length}):`;
+    this.perkOwnedStripEl.appendChild(label);
+
+    for (const perkId of ownedPerks) {
+      const meta = FIZZ_PERK_CATALOG.find((p) => p.id === perkId);
+      const pill = document.createElement('span');
+      pill.className = 'perk-owned-pill';
+      pill.dataset.perkId = perkId;
+      if (meta) {
+        pill.dataset.category = meta.category;
+        pill.textContent = meta.title;
+        pill.title = meta.desc;
+      } else {
+        pill.textContent = perkId.replace(/_/g, ' ').toUpperCase();
+      }
+      this.perkOwnedStripEl.appendChild(pill);
+    }
+
+    this.perkOwnedStripEl.hidden = false;
+  }
+
+  public updatePerkDraftTimer(_remainingSec: number): void {
+    // Untimed checkpoint perk draft — kept as a no-op until Phase 2 removes caller.
   }
 
   public hidePerkDraft(): void {
@@ -850,9 +962,9 @@ export class HUD {
     if (this.perkDraftCardsEl) {
       this.perkDraftCardsEl.replaceChildren();
     }
-    if (this.perkDraftTimerEl) {
-      this.perkDraftTimerEl.textContent = '';
-      this.perkDraftTimerEl.classList.remove('urgent');
+    if (this.perkOwnedStripEl) {
+      this.perkOwnedStripEl.replaceChildren();
+      this.perkOwnedStripEl.hidden = true;
     }
   }
 
@@ -888,5 +1000,6 @@ export class HUD {
     this.updateStyle(1, 'STRADA', 0);
     this.updateWaveProgress(1, 1, 1, false);
     this.updateFeathers(GameConfig.player.maxFeathers, GameConfig.player.maxFeathers);
+    this.updateWeaponStance('popgun', true);
   }
 }

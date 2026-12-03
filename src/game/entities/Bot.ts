@@ -13,6 +13,7 @@ import type {
 } from '../types/CombatTypes.js';
 
 export type ThermalHighlightState = 'none' | 'infrared' | 'locked';
+export type BotHitMeta = HitMeta & { pierceArmor?: boolean };
 
 const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 
@@ -138,6 +139,7 @@ interface SharedBotAssets {
   lockedWingMat: THREE.MeshLambertMaterial;
   lockedAccentMat: THREE.MeshLambertMaterial;
   lockedRimMat: THREE.MeshBasicMaterial;
+  carbonatedRimMat: THREE.MeshBasicMaterial;
 }
 
 let sharedAssets: SharedBotAssets | null = null;
@@ -438,6 +440,13 @@ function getSharedAssets(): SharedBotAssets {
       opacity: 0.98,
       depthWrite: false,
     }),
+    carbonatedRimMat: new THREE.MeshBasicMaterial({
+      color: 0xbef264,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    }),
   };
 
   return sharedAssets;
@@ -490,6 +499,8 @@ export class Bot {
   public feathers: number;
   public position: THREE.Vector3;
   public isRushing: boolean = false;
+  private _isCarbonated: boolean = false;
+  private decoyTarget: THREE.Vector3 | null = null;
 
   private velocity: THREE.Vector3 = new THREE.Vector3();
   private verticalVel: number = 0;
@@ -669,7 +680,7 @@ export class Bot {
         isRicochet: boolean,
         _hitPoint: THREE.Vector3,
         _bounceCount: number,
-        meta?: HitMeta
+        meta?: BotHitMeta
       ): DamageResult => {
         const damage = isRicochet
           ? GameConfig.combat.ricochetDamage
@@ -1063,16 +1074,37 @@ export class Bot {
     this.thermalEntries.push({ mesh, baseMat, slot });
   }
 
+  public get isCarbonated(): boolean {
+    return this._isCarbonated;
+  }
+
+  public set isCarbonated(value: boolean) {
+    const next = Boolean(value);
+    if (this._isCarbonated === next) return;
+    this._isCarbonated = next;
+    this.syncHighlightVisuals();
+  }
+
   public setThermalHighlight(state: ThermalHighlightState): void {
     const nextState: ThermalHighlightState = this.isDead ? 'none' : state;
     if (this.thermalHighlight === nextState) {
       return;
     }
     this.thermalHighlight = nextState;
+    this.syncHighlightVisuals();
+  }
 
+  private syncHighlightVisuals(): void {
     const assets = getSharedAssets();
-    const showRim = nextState !== 'none';
-    const rimMat = nextState === 'locked' ? assets.lockedRimMat : assets.thermalRimMat;
+    const effectiveThermal: ThermalHighlightState = this.isDead ? 'none' : this.thermalHighlight;
+    const showCarbonated = !this.isDead && effectiveThermal === 'none' && this._isCarbonated;
+    const showRim = effectiveThermal !== 'none' || showCarbonated;
+    const rimMat =
+      effectiveThermal === 'locked'
+        ? assets.lockedRimMat
+        : effectiveThermal === 'infrared'
+          ? assets.thermalRimMat
+          : assets.carbonatedRimMat;
 
     for (let i = 0; i < this.thermalRimMeshes.length; i++) {
       const rim = this.thermalRimMeshes[i];
@@ -1084,9 +1116,9 @@ export class Bot {
 
     for (let i = 0; i < this.thermalEntries.length; i++) {
       const entry = this.thermalEntries[i];
-      if (nextState === 'none') {
+      if (effectiveThermal === 'none') {
         entry.mesh.material = entry.baseMat;
-      } else if (nextState === 'locked') {
+      } else if (effectiveThermal === 'locked') {
         entry.mesh.material =
           entry.slot === 'body'
             ? assets.lockedBodyMat
@@ -1183,6 +1215,29 @@ export class Bot {
     this.verticalVel = Math.max(this.verticalVel, velY);
   }
 
+  public launchAirborne(velY: number): void {
+    if (this.isDead) return;
+    this.verticalVel = Math.max(this.verticalVel, velY);
+    this.isPouncingWindup = false;
+    this.isSlamWindingUp = false;
+  }
+
+  public setDecoyTarget(pos: THREE.Vector3 | null): void {
+    if (this.isDead) {
+      this.decoyTarget = null;
+      return;
+    }
+    if (pos) {
+      if (!this.decoyTarget) {
+        this.decoyTarget = pos.clone();
+      } else {
+        this.decoyTarget.copy(pos);
+      }
+    } else {
+      this.decoyTarget = null;
+    }
+  }
+
   public onCorkMissed(): void {
     if (this.isDead) return;
     this.releaseCurrentToken();
@@ -1208,7 +1263,7 @@ export class Bot {
     this.updateWeaponVisuals();
   }
 
-  public applyDamage(damage: number, isRicochet: boolean, meta?: HitMeta): DamageResult {
+  public applyDamage(damage: number, isRicochet: boolean, meta?: BotHitMeta): DamageResult {
     if (this.isDead) {
       return { killed: false, armorBroken: false };
     }
@@ -1216,6 +1271,7 @@ export class Bot {
     const mode = meta?.mode;
     const isRailgun = mode === 'railgun';
     const isParry = Boolean(meta?.isParried);
+    const pierceArmor = Boolean(meta?.pierceArmor);
 
     // Armored Enforcer front tin-can helmet blocks direct Snap-Pop hipfire!
     if (
@@ -1224,6 +1280,7 @@ export class Bot {
       !isRicochet &&
       !isRailgun &&
       !isParry &&
+      !pierceArmor &&
       mode === 'snap' &&
       meta?.direction
     ) {
@@ -1288,6 +1345,8 @@ export class Bot {
 
   private die(isBankShot: boolean = false): void {
     if (this.isDead) return;
+    this._isCarbonated = false;
+    this.decoyTarget = null;
     this.setThermalHighlight('none');
     this.isDead = true;
     this.isRushing = false;
@@ -1591,9 +1650,12 @@ export class Bot {
         extras?.onEnforcerSlam?.(this.position.clone(), this.isBoss);
       }
     } else {
+      const hasDecoy = this.decoyTarget !== null;
+      const steerTarget = this.decoyTarget ?? playerPos;
       const playerFeetY = Math.max(0, playerPos.y - 1.15);
       const elevDiff = playerFeetY - this.position.y;
       if (
+        !hasDecoy &&
         this.role === 'runner' &&
         !this.isMeleeWindingUp &&
         this.pounceCooldownTimer <= 0 &&
@@ -1623,18 +1685,18 @@ export class Bot {
             ? GameConfig.bots.enforcerSpeed
             : GameConfig.bots.lobberSpeed;
         const sepRadius = isRunner ? GameConfig.bots.runnerSeparationRadius : 3.4;
-        const prefMin = this.role === 'lobber' ? 10.0 : 1.5;
-        const prefMax = this.role === 'lobber' ? 17.0 : 4.0;
+        const prefMin = hasDecoy ? 0.6 : this.role === 'lobber' ? 10.0 : 1.5;
+        const prefMax = hasDecoy ? 1.6 : this.role === 'lobber' ? 17.0 : 4.0;
 
         this.steering.update({
           pos: this.position,
           velocity: this.velocity,
-          playerPos,
-          playerVelocity: extras?.playerVelocity,
+          playerPos: steerTarget,
+          playerVelocity: hasDecoy ? undefined : extras?.playerVelocity,
           colliders: colliderSet,
           dt: safeDt,
-          isRushing: this.role !== 'lobber' || this.isRushing,
-          hasLineOfSight: this.hasLineOfSight,
+          isRushing: hasDecoy || this.role !== 'lobber' || this.isRushing,
+          hasLineOfSight: hasDecoy ? true : this.hasLineOfSight,
           otherBotPositions,
           flankRole: this.flankRole,
           runnerTactic: isRunner ? this.runnerTactic : undefined,
@@ -1654,14 +1716,20 @@ export class Bot {
     const postDx = playerPos.x - this.position.x;
     const postDz = playerPos.z - this.position.z;
     const postHorizDist = Math.hypot(postDx, postDz);
+    const lookTarget = this.decoyTarget ?? playerPos;
+    const lookHorizDist = Math.hypot(
+      lookTarget.x - this.position.x,
+      lookTarget.z - this.position.z
+    );
 
     this.mesh.position.copy(this.position);
     const lockRot =
-      (this.role === 'lobber' && this.isWindingUp) ||
-      (this.role === 'sniper' && this.isWindingUp && this.sniperAimLocked);
-    if (!lockRot && postHorizDist > 1e-4) {
+      !this.decoyTarget &&
+      ((this.role === 'lobber' && this.isWindingUp) ||
+        (this.role === 'sniper' && this.isWindingUp && this.sniperAimLocked));
+    if (!lockRot && lookHorizDist > 1e-4) {
       // Lock rotation during Lobber telegraph and Sniper final 0.25s lock so player sidesteps cleanly!
-      this.mesh.lookAt(playerPos.x, this.position.y, playerPos.z);
+      this.mesh.lookAt(lookTarget.x, this.position.y, lookTarget.z);
     }
 
     if (this.meleeCooldownTimer > 0) {
@@ -1669,7 +1737,17 @@ export class Bot {
     }
 
     // 3. Melee roles (Street Runners & Armored Enforcers) + Enforcer Ground Fizz-Wave Slam
-    if (this.role === 'runner' || this.role === 'enforcer' || this.isRushing) {
+    if (this.decoyTarget) {
+      this.isWindingUp = false;
+      this.isMeleeWindingUp = false;
+      this.isSlamWindingUp = false;
+      this.sniperAimLocked = false;
+      this.muzzleRingMat.emissiveIntensity = 0;
+      if (this.sniperLaserMesh) {
+        this.sniperLaserMesh.visible = false;
+      }
+      this.releaseCurrentToken();
+    } else if (this.role === 'runner' || this.role === 'enforcer' || this.isRushing) {
       if (this.isMeleeWindingUp) {
         this.meleeWindupTimer -= safeDt;
         if (this.meleeWindupTimer <= 0) {
@@ -1935,9 +2013,13 @@ export class Bot {
       flinchPitch = -Math.sin(t * Math.PI) * 0.22;
     }
 
+    const fizzSwell = this._isCarbonated
+      ? 1.06 + Math.sin(performance.now() * 0.016) * 0.035
+      : 1.0;
+
     if (this.isPouncingWindup) {
       // Crouch telegraph (~0.3s) before Wing-Pounce
-      this.visualRoot.scale.y = 0.68;
+      this.visualRoot.scale.set(fizzSwell, 0.68 * fizzSwell, fizzSwell);
       this.visualRoot.position.y = -0.14;
       this.visualRoot.rotation.z = 0;
       this.visualRoot.rotation.x = 0.42;
@@ -1946,14 +2028,14 @@ export class Bot {
     } else if (this.isSlamWindingUp) {
       const slamT =
         1.0 - Math.max(0, this.slamWindupTimer / GameConfig.bots.enforcerSlamTelegraphSec);
-      this.visualRoot.scale.y = 1.0;
+      this.visualRoot.scale.set(fizzSwell, fizzSwell, fizzSwell);
       this.visualRoot.position.y = Math.sin(slamT * Math.PI) * 0.48 + flinchOffset;
       this.visualRoot.rotation.z = 0;
       this.visualRoot.rotation.x = -0.22 * Math.sin(slamT * Math.PI);
       this.wingLeftPivot.rotation.z = -(0.88 + slamT * 0.35);
       this.wingRightPivot.rotation.z = 0.88 + slamT * 0.35;
     } else {
-      this.visualRoot.scale.y = 1.0;
+      this.visualRoot.scale.set(fizzSwell, fizzSwell, fizzSwell);
       const sprintLean =
         this.role === 'runner' ? 0.26 : this.isMeleeWindingUp ? -0.18 : 0;
 

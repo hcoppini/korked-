@@ -189,7 +189,7 @@ async function main() {
       for (const tc of cases) {
         const cStart = Date.now();
         try {
-          const details = await runWithTimeout(() => tc.run(), tierDef.timeoutMs, tc.id);
+          const details = await runWithTimeout(() => tc.run(), tc.timeoutMs ?? tierDef.timeoutMs, tc.id);
           const durationMs = Date.now() - cStart;
           passed++;
           caseResults.push({

@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 
 export type DistrictId = 'plaza' | 'market' | 'canal' | 'rooftops';
+export type BorderEdge = 'north' | 'south' | 'east' | 'west';
+
+export interface PerimeterGateSpawn {
+  pos: THREE.Vector3;
+  edge: BorderEdge;
+  inwardYaw: number;
+}
 
 export interface DistrictAnchor {
   pos: THREE.Vector3;
@@ -43,11 +50,14 @@ export interface ColliderSet {
   arenaBoxes: ArenaBox[];
   /** Named neighborhood districts and spatial anchors */
   districts?: DistrictZone[];
+  /** Outer perimeter gate spawns along N/S/E/W map borders */
+  perimeterGates?: PerimeterGateSpawn[];
 }
 
 export interface LevelBlueprint {
   colliders: ColliderSet;
   spawnPoints: THREE.Vector3[];
+  perimeterGates?: PerimeterGateSpawn[];
   getSafeSpawnPoint(avoidPositions: THREE.Vector3[], minDistance?: number): THREE.Vector3;
 }
 
