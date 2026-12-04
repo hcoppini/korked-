@@ -1,4 +1,5 @@
 import { GameConfig } from '../config/GameConfig.js';
+import type { InputManager } from '../../engine/input/InputManager.js';
 import {
   FIZZ_PERK_CATALOG,
   type CombatState,
@@ -13,6 +14,9 @@ import {
 
 const ARC_LEN = 90;
 const FOCUS_ARC_LEN = 56;
+const JOYSTICK_MAX_RADIUS = 46;
+const JOYSTICK_DEADZONE = 0.18;
+const TOUCH_AIM_LOOK_SCALE = 2.0;
 
 const FEATHER_SVG =
   '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">' +
@@ -99,6 +103,18 @@ export class HUD {
   private volumeSlider: HTMLInputElement | null;
   private volumeValueEl: HTMLElement | null;
 
+  private touchControlsEl: HTMLElement | null;
+  private touchJoystickZoneEl: HTMLElement | null;
+  private touchJoystickBaseEl: HTMLElement | null;
+  private touchJoystickKnobEl: HTMLElement | null;
+  private touchAimZoneEl: HTMLElement | null;
+  private touchFireBtn: HTMLButtonElement | null;
+  private touchRailgunBtn: HTMLButtonElement | null;
+  private touchJumpBtn: HTMLButtonElement | null;
+  private touchSlideBtn: HTMLButtonElement | null;
+  private touchShivBtn: HTMLButtonElement | null;
+  private touchSwapBtn: HTMLButtonElement | null;
+
   private killTimeoutId: number | null = null;
   private hitmarkerTimeoutId: number | null = null;
   private damageTimeoutId: number | null = null;
@@ -112,6 +128,16 @@ export class HUD {
   private bankCount: number = 0;
   private currentScreen: GameScreen = 'title';
   private menusBound: boolean = false;
+  private touchControlsBound: boolean = false;
+  private isTouchDevice: boolean = false;
+  private touchInput: InputManager | null = null;
+  private joystickTouchId: number | null = null;
+  private joystickOriginX: number = 0;
+  private joystickOriginY: number = 0;
+  private aimTouchId: number | null = null;
+  private aimLastX: number = 0;
+  private aimLastY: number = 0;
+  private touchResetters: Array<() => void> = [];
   private callbacks: HUDMenuCallbacks | null = null;
   private perkClickHandler: ((index: number) => void) | null = null;
 
@@ -181,9 +207,68 @@ export class HUD {
     this.volumeSlider = document.getElementById('volume-slider') as HTMLInputElement | null;
     this.volumeValueEl = document.getElementById('volume-value');
 
+    this.touchControlsEl = document.getElementById('touch-controls');
+    this.touchJoystickZoneEl = document.getElementById('touch-joystick-zone');
+    this.touchJoystickBaseEl = document.getElementById('touch-joystick-base');
+    this.touchJoystickKnobEl = document.getElementById('touch-joystick-knob');
+    this.touchAimZoneEl = document.getElementById('touch-aim-zone');
+    this.touchFireBtn = document.getElementById('touch-btn-fire') as HTMLButtonElement | null;
+    this.touchRailgunBtn = document.getElementById('touch-btn-railgun') as HTMLButtonElement | null;
+    this.touchJumpBtn = document.getElementById('touch-btn-jump') as HTMLButtonElement | null;
+    this.touchSlideBtn = document.getElementById('touch-btn-slide') as HTMLButtonElement | null;
+    this.touchShivBtn = document.getElementById('touch-btn-shiv') as HTMLButtonElement | null;
+    this.touchSwapBtn = document.getElementById('touch-btn-swap') as HTMLButtonElement | null;
+
+    this.isTouchDevice = this.detectTouchDevice();
+    this.initTouchDeviceWatchers();
     this.initClickIsolation();
-    this.updateFeathers(GameConfig.player.maxFeathers, GameConfig.player.maxFeathers);
+    this.updateTouchControlsVisibility(false);
+    const defaultMaxFeathers = this.isTouchDevice
+      ? GameConfig.mobile.maxFeathers
+      : GameConfig.player.maxFeathers;
+    this.updateFeathers(defaultMaxFeathers, defaultMaxFeathers);
     this.updateWeaponStance('popgun', true);
+  }
+
+  private detectTouchDevice(): boolean {
+    if (typeof window === 'undefined') return false;
+    const hasCoarse =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const hasTouchEvent = 'ontouchstart' in window;
+    const hasTouchPoints =
+      typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
+    return hasCoarse || hasTouchEvent || hasTouchPoints;
+  }
+
+  private initTouchDeviceWatchers(): void {
+    if (typeof window === 'undefined') return;
+    if (typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(pointer: coarse)');
+      const onChange = () => {
+        this.isTouchDevice = this.detectTouchDevice();
+        this.updateTouchControlsVisibility(this.currentScreen === 'playing');
+      };
+      mql.addEventListener?.('change', onChange);
+    }
+    if (!this.isTouchDevice) {
+      const onFirstTouch = () => {
+        this.isTouchDevice = true;
+        this.updateTouchControlsVisibility(this.currentScreen === 'playing');
+      };
+      window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    }
+  }
+
+  private updateTouchControlsVisibility(isPlaying: boolean): void {
+    const show = isPlaying && this.isTouchDevice;
+    if (this.touchControlsEl) {
+      this.touchControlsEl.hidden = !show;
+      this.touchControlsEl.dataset.active = String(show);
+    }
+    if (!show) {
+      this.resetTouchState();
+    }
   }
 
   private initClickIsolation(): void {
@@ -195,6 +280,7 @@ export class HUD {
       this.titleScreenEl,
       this.skipWarmupBtn,
       this.perkDraftBannerEl,
+      this.touchControlsEl,
     ];
     for (const p of panels) {
       if (!p) continue;
@@ -224,6 +310,7 @@ export class HUD {
 
     this.hudOverlay.dataset.active = String(isPlaying);
     this.hudOverlay.dataset.pointerLocked = String(pointerLocked);
+    this.updateTouchControlsVisibility(isPlaying);
     if (!isPlaying) {
       this.rushVignette.classList.remove('active');
       this.updateInfraredVisor(false);
@@ -798,6 +885,317 @@ export class HUD {
     }, 2000);
   }
 
+  public bindTouchControls(input: InputManager): void {
+    this.touchInput = input;
+    this.updateTouchControlsVisibility(this.currentScreen === 'playing');
+    if (this.touchControlsBound) return;
+    this.touchControlsBound = true;
+
+    this.bindJoystickZone();
+    this.bindAimZone();
+
+    this.touchResetters.push(
+      this.bindTouchActionButton(
+        this.touchFireBtn,
+        (inp) => inp.setVirtualFire(true),
+        (inp) => inp.setVirtualFire(false)
+      ),
+      this.bindTouchActionButton(
+        this.touchRailgunBtn,
+        (inp) => inp.setVirtualRailgun(true),
+        (inp) => inp.setVirtualRailgun(false)
+      ),
+      this.bindTouchActionButton(
+        this.touchJumpBtn,
+        (inp) => {
+          inp.triggerVirtualJump();
+          inp.keys.add('Space');
+        },
+        (inp) => {
+          inp.keys.delete('Space');
+        }
+      ),
+      this.bindTouchActionButton(
+        this.touchSlideBtn,
+        (inp) => {
+          inp.triggerVirtualSlide();
+          inp.keys.add('ShiftLeft');
+        },
+        (inp) => {
+          inp.keys.delete('ShiftLeft');
+        }
+      ),
+      this.bindTouchActionButton(
+        this.touchShivBtn,
+        (inp) => inp.triggerVirtualQuickShiv(),
+        () => {}
+      ),
+      this.bindTouchActionButton(
+        this.touchSwapBtn,
+        (inp) => inp.triggerVirtualSwap(),
+        () => {}
+      )
+    );
+
+    window.addEventListener('blur', () => this.resetTouchState());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.resetTouchState();
+      }
+    });
+  }
+
+  private findTouchById(list: TouchList, id: number): Touch | null {
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if (t && t.identifier === id) return t;
+    }
+    return null;
+  }
+
+  private ensureTouchInputActive(input: InputManager): void {
+    if (this.currentScreen === 'playing' && !input.isActive()) {
+      input.setTouchGameplayActive(true);
+      if (!input.isActive()) {
+        input.setFallbackActive(true);
+      }
+    }
+  }
+
+  private applyJoystickAxes(nx: number, ny: number): void {
+    const input = this.touchInput;
+    if (!input) return;
+
+    const mag = Math.hypot(nx, ny);
+    if (mag <= JOYSTICK_DEADZONE) {
+      input.setVirtualMoveAxes(0, 0);
+      return;
+    }
+
+    // Re-scale past the deadzone so analog ramp starts smoothly from 0 to 1
+    const scaledMag = Math.min(1, (mag - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE));
+    const scale = scaledMag / mag;
+    // Screen Y is downward (+), while forward move axis is upward (+)
+    input.setVirtualMoveAxes(nx * scale, -ny * scale);
+  }
+
+  private updateJoystickVisual(clientX: number, clientY: number): void {
+    const rawDx = clientX - this.joystickOriginX;
+    const rawDy = clientY - this.joystickOriginY;
+    const dist = Math.hypot(rawDx, rawDy);
+    const scale = dist > JOYSTICK_MAX_RADIUS && dist > 0 ? JOYSTICK_MAX_RADIUS / dist : 1;
+    const clampedX = rawDx * scale;
+    const clampedY = rawDy * scale;
+
+    if (this.touchJoystickKnobEl) {
+      this.touchJoystickKnobEl.style.transform = `translate(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px)`;
+    }
+    this.applyJoystickAxes(clampedX / JOYSTICK_MAX_RADIUS, clampedY / JOYSTICK_MAX_RADIUS);
+  }
+
+  private resetJoystickState(): void {
+    this.joystickTouchId = null;
+    if (this.touchJoystickBaseEl) {
+      this.touchJoystickBaseEl.classList.remove('is-active');
+      this.touchJoystickBaseEl.style.left = '';
+      this.touchJoystickBaseEl.style.top = '';
+      this.touchJoystickBaseEl.style.bottom = '';
+    }
+    if (this.touchJoystickKnobEl) {
+      this.touchJoystickKnobEl.style.transform = 'translate(0px, 0px)';
+    }
+    this.applyJoystickAxes(0, 0);
+  }
+
+  private resetTouchState(): void {
+    this.resetJoystickState();
+    this.aimTouchId = null;
+    for (const resetFn of this.touchResetters) {
+      resetFn();
+    }
+  }
+
+  private bindJoystickZone(): void {
+    const zone = this.touchJoystickZoneEl;
+    if (!zone) return;
+
+    zone.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        if (this.joystickTouchId !== null || e.changedTouches.length === 0) return;
+        if (this.touchInput) this.ensureTouchInputActive(this.touchInput);
+
+        const touch = e.changedTouches[0];
+        this.joystickTouchId = touch.identifier;
+
+        const zoneRect = zone.getBoundingClientRect();
+        const baseRadius = (this.touchJoystickBaseEl?.offsetWidth || 124) * 0.5;
+        if (zoneRect.width > baseRadius * 2 && zoneRect.height > baseRadius * 2) {
+          const cx = Math.max(
+            zoneRect.left + baseRadius,
+            Math.min(zoneRect.right - baseRadius, touch.clientX)
+          );
+          const cy = Math.max(
+            zoneRect.top + baseRadius,
+            Math.min(zoneRect.bottom - baseRadius, touch.clientY)
+          );
+          this.joystickOriginX = cx;
+          this.joystickOriginY = cy;
+          if (this.touchJoystickBaseEl) {
+            this.touchJoystickBaseEl.style.left = `${cx - zoneRect.left - baseRadius}px`;
+            this.touchJoystickBaseEl.style.top = `${cy - zoneRect.top - baseRadius}px`;
+            this.touchJoystickBaseEl.style.bottom = 'auto';
+          }
+        } else {
+          this.joystickOriginX = touch.clientX;
+          this.joystickOriginY = touch.clientY;
+        }
+
+        this.touchJoystickBaseEl?.classList.add('is-active');
+        this.updateJoystickVisual(touch.clientX, touch.clientY);
+      },
+      { passive: false }
+    );
+
+    zone.addEventListener(
+      'touchmove',
+      (e: TouchEvent) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        if (this.joystickTouchId === null) return;
+        const touch = this.findTouchById(e.changedTouches, this.joystickTouchId);
+        if (!touch) return;
+        this.updateJoystickVisual(touch.clientX, touch.clientY);
+      },
+      { passive: false }
+    );
+
+    const onEnd = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (this.joystickTouchId === null) return;
+      if (!this.findTouchById(e.changedTouches, this.joystickTouchId)) return;
+      this.resetJoystickState();
+    };
+
+    zone.addEventListener('touchend', onEnd, { passive: false });
+    zone.addEventListener('touchcancel', onEnd, { passive: false });
+  }
+
+  private bindAimZone(): void {
+    const zone = this.touchAimZoneEl;
+    if (!zone) return;
+
+    zone.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        const target = e.target as Element | null;
+        if (target && typeof target.closest === 'function' && target.closest('.touch-btn')) {
+          return;
+        }
+        if (this.aimTouchId !== null || e.changedTouches.length === 0) return;
+        if (this.touchInput) this.ensureTouchInputActive(this.touchInput);
+
+        const touch = e.changedTouches[0];
+        this.aimTouchId = touch.identifier;
+        this.aimLastX = touch.clientX;
+        this.aimLastY = touch.clientY;
+      },
+      { passive: false }
+    );
+
+    zone.addEventListener(
+      'touchmove',
+      (e: TouchEvent) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        if (this.aimTouchId === null || !this.touchInput) return;
+        const touch = this.findTouchById(e.changedTouches, this.aimTouchId);
+        if (!touch) return;
+
+        const rawDx = (touch.clientX - this.aimLastX) * TOUCH_AIM_LOOK_SCALE;
+        const rawDy = (touch.clientY - this.aimLastY) * TOUCH_AIM_LOOK_SCALE;
+        this.aimLastX = touch.clientX;
+        this.aimLastY = touch.clientY;
+        if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy)) return;
+
+        this.touchInput.addTouchLookDelta(rawDx, rawDy);
+      },
+      { passive: false }
+    );
+
+    const onEnd = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (this.aimTouchId === null) return;
+      if (!this.findTouchById(e.changedTouches, this.aimTouchId)) return;
+      this.aimTouchId = null;
+    };
+
+    zone.addEventListener('touchend', onEnd, { passive: false });
+    zone.addEventListener('touchcancel', onEnd, { passive: false });
+  }
+
+  private bindTouchActionButton(
+    btn: HTMLButtonElement | null,
+    onPress: (input: InputManager) => void,
+    onRelease: (input: InputManager) => void
+  ): () => void {
+    if (!btn) return () => {};
+    let activeTouchId: number | null = null;
+
+    const release = () => {
+      if (activeTouchId === null) return;
+      activeTouchId = null;
+      btn.classList.remove('is-pressed');
+      if (this.touchInput) {
+        onRelease(this.touchInput);
+      }
+    };
+
+    btn.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        if (activeTouchId !== null || e.changedTouches.length === 0) return;
+        activeTouchId = e.changedTouches[0].identifier;
+        btn.classList.add('is-pressed');
+        if (this.touchInput) {
+          this.ensureTouchInputActive(this.touchInput);
+          onPress(this.touchInput);
+        }
+      },
+      { passive: false }
+    );
+
+    btn.addEventListener(
+      'touchmove',
+      (e: TouchEvent) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      },
+      { passive: false }
+    );
+
+    const onEnd = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (activeTouchId === null) return;
+      if (!this.findTouchById(e.changedTouches, activeTouchId)) return;
+      release();
+    };
+
+    btn.addEventListener('touchend', onEnd, { passive: false });
+    btn.addEventListener('touchcancel', onEnd, { passive: false });
+
+    return release;
+  }
+
   public bindPerkClick(handler: (index: number) => void): void {
     this.perkClickHandler = handler;
   }
@@ -999,7 +1397,10 @@ export class HUD {
     this.updateScore(0);
     this.updateStyle(1, 'STRADA', 0);
     this.updateWaveProgress(1, 1, 1, false);
-    this.updateFeathers(GameConfig.player.maxFeathers, GameConfig.player.maxFeathers);
+    const defaultMaxFeathers = this.isTouchDevice
+      ? GameConfig.mobile.maxFeathers
+      : GameConfig.player.maxFeathers;
+    this.updateFeathers(defaultMaxFeathers, defaultMaxFeathers);
     this.updateWeaponStance('popgun', true);
   }
 }

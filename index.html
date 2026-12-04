@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>CORKED — Street Pigeon Fizz FPS</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -224,6 +227,39 @@
         <div id="perk-draft-cards" class="perk-draft-cards"></div>
         <div id="perk-owned-strip" class="perk-owned-strip" hidden></div>
       </div>
+
+      <!-- COD-Mobile Multi-Touch Controls (Shown on touch devices during active play) -->
+      <div id="touch-controls" class="touch-controls" data-active="false" hidden aria-label="Touch Controls">
+        <div id="touch-joystick-zone" class="touch-joystick-zone" aria-label="Move Joystick">
+          <div id="touch-joystick-base" class="touch-joystick-base">
+            <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
+          </div>
+        </div>
+
+        <div id="touch-aim-zone" class="touch-aim-zone" aria-label="Aim Area"></div>
+
+        <div class="touch-actions-cluster">
+          <button id="touch-btn-fire" class="touch-btn touch-btn-fire" type="button" aria-label="Fire">
+            <span class="touch-btn-label">FIRE</span>
+          </button>
+          <button id="touch-btn-railgun" class="touch-btn touch-btn-railgun" type="button" aria-label="Railgun Hold">
+            <span class="touch-btn-label">RAILGUN</span>
+            <small class="touch-btn-sub">HOLD</small>
+          </button>
+          <button id="touch-btn-jump" class="touch-btn touch-btn-jump" type="button" aria-label="Jump">
+            <span class="touch-btn-label">JUMP</span>
+          </button>
+          <button id="touch-btn-slide" class="touch-btn touch-btn-slide" type="button" aria-label="Slide">
+            <span class="touch-btn-label">SLIDE</span>
+          </button>
+          <button id="touch-btn-shiv" class="touch-btn touch-btn-shiv" type="button" aria-label="Shiv">
+            <span class="touch-btn-label">SHIV</span>
+          </button>
+          <button id="touch-btn-swap" class="touch-btn touch-btn-swap" type="button" aria-label="Swap Weapon">
+            <span class="touch-btn-label">SWAP</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Live 3D Diorama Title Screen (Asymmetric Futurist Left Stack) -->
@@ -422,6 +458,48 @@
           <button id="death-quit-btn" class="poster-btn" type="button">TITLE</button>
         </div>
         <div class="death-esc-hint">[ESC] UNLOCK CURSOR FOR MENU</div>
+      </div>
+    </div>
+
+    <!-- Portrait Orientation Guard for Coarse-Pointer Mobile Devices -->
+    <div id="rotate-device-overlay" class="rotate-device-overlay" role="alert" aria-live="assertive">
+      <div class="rotate-device-card">
+        <svg
+          class="rotate-device-icon"
+          viewBox="0 0 64 64"
+          width="64"
+          height="64"
+          aria-hidden="true"
+        >
+          <rect
+            x="18"
+            y="8"
+            width="28"
+            height="48"
+            rx="4"
+            fill="none"
+            stroke="#fdf6e9"
+            stroke-width="3"
+          />
+          <circle cx="32" cy="49" r="2.2" fill="#ffd32a" />
+          <path
+            d="M 52 24 A 22 22 0 0 1 40 54"
+            fill="none"
+            stroke="#d95d39"
+            stroke-width="3"
+            stroke-linecap="round"
+          />
+          <polyline
+            points="44,50 39,55 46,57"
+            fill="none"
+            stroke="#d95d39"
+            stroke-width="3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <div class="rotate-device-kicker">CORKED // MOBILE HUD</div>
+        <p class="rotate-device-message">ROTATE PHONE TO LANDSCAPE</p>
       </div>
     </div>
 

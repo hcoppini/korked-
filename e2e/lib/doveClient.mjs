@@ -80,6 +80,8 @@ export class DoveClient {
     this.baseUrl = baseUrl;
     this.viewport = options.viewport || { width: 1280, height: 720 };
     this.deviceScaleFactor = options.deviceScaleFactor ?? 1;
+    this.hasTouch = Boolean(options.hasTouch);
+    this.isMobile = Boolean(options.isMobile);
     this.context = null;
     this.page = null;
     this.mouseX = Math.floor(this.viewport.width / 2);
@@ -98,6 +100,8 @@ export class DoveClient {
     this.context = await this.browser.newContext({
       viewport: this.viewport,
       deviceScaleFactor: this.deviceScaleFactor,
+      hasTouch: this.hasTouch,
+      isMobile: this.isMobile,
     });
     this.page = await this.context.newPage();
     await this.page.addInitScript(audioSpyInitScript());
@@ -261,6 +265,8 @@ export class DoveClient {
       const sensEl = document.getElementById('sensitivity-slider');
       const fovEl = document.getElementById('fov-slider');
       const btnSettings = document.getElementById('btn-settings');
+      const touchControlsEl = document.getElementById('touch-controls');
+      const rotateOverlayEl = document.getElementById('rotate-device-overlay');
       const canvas = document.querySelector('#canvas-container canvas');
 
       return {
@@ -419,6 +425,20 @@ export class DoveClient {
               min: fovEl.min,
               max: fovEl.max,
               step: fovEl.step,
+            }
+          : null,
+        touchControls: touchControlsEl
+          ? {
+              exists: true,
+              visible: isVisible(touchControlsEl),
+              hidden: touchControlsEl.hidden,
+              dataActive: touchControlsEl.getAttribute('data-active') || null,
+            }
+          : null,
+        rotateOverlay: rotateOverlayEl
+          ? {
+              exists: true,
+              visible: isVisible(rotateOverlayEl),
             }
           : null,
         canvas: canvas

@@ -879,5 +879,61 @@ export function getTier1MapBotsHudCases(ctx) {
         });
       },
     },
+    {
+      id: 'T1-MOB-01',
+      tier: 'tier1',
+      area: 'hud-audio',
+      features: ['F-MOB-01'],
+      name: 'Mobile landscape (844x390, hasTouch) shows #touch-controls, active=true without Pointer Lock, maxFeathers=4',
+      async run() {
+        await ctx.ensurePreviewServer();
+        return withDoveClient(
+          ctx.browser,
+          ctx.baseUrl,
+          async (client) => {
+            const hudTitle = await client.readHud();
+            assert(hudTitle.touchControls?.exists, '#touch-controls missing from DOM');
+            assert(!hudTitle.touchControls?.visible, '#touch-controls must stay hidden on title screen');
+            assert(!hudTitle.rotateOverlay?.visible, '#rotate-device-overlay must stay hidden in 844x390 landscape');
+
+            await client.enterGame();
+            const state = await client.requireState();
+            const hudPlay = await client.readHud();
+
+            assert(state.active === true, `Expected state.active === true on mobile play, got ${state.active}`);
+            assert(
+              state.pointerLocked === false,
+              `Expected state.pointerLocked === false on mobile play, got ${state.pointerLocked}`
+            );
+            assert(
+              state.player.maxFeathers === 4,
+              `Expected state.player.maxFeathers === 4 on mobile, got ${state.player.maxFeathers}`
+            );
+            assert(
+              state.player.feathers === 4,
+              `Expected state.player.feathers === 4 on mobile, got ${state.player.feathers}`
+            );
+            assert(hudPlay.touchControls?.visible === true, 'Expected #touch-controls visible on mobile play');
+            assert(
+              hudPlay.touchControls?.dataActive === 'true',
+              `Expected #touch-controls[data-active="true"], got ${hudPlay.touchControls?.dataActive}`
+            );
+            assert(
+              hudPlay.feathers?.dataFeathers === '4' && hudPlay.feathers?.svgCount === 4,
+              `Expected 4 feathers on mobile HUD, got ${JSON.stringify(hudPlay.feathers)}`
+            );
+            client.assertNoErrors();
+            return {
+              active: state.active,
+              pointerLocked: state.pointerLocked,
+              maxFeathers: state.player.maxFeathers,
+              feathers: state.player.feathers,
+              touchControlsVisible: hudPlay.touchControls.visible,
+            };
+          },
+          { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }
+        );
+      },
+    },
   ];
 }

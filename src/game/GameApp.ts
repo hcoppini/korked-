@@ -713,16 +713,20 @@ export class GameApp {
         finish: this.wardrobeFinish,
       }
     );
+    this.hud.bindTouchControls(this.input);
   }
 
   private setScreen(next: GameScreen): void {
     this.screen = next;
     this.viewmodel.setVisible(next !== 'title');
-    this.hud.setScreen(next, this.input.isPointerLocked());
     if (next !== 'playing') {
+      if (this.input.isTouchDevice()) {
+        this.input.setTouchGameplayActive(false);
+      }
       this.hud.updateInfraredVisor(false);
       this.clearThermalHighlights();
     }
+    this.hud.setScreen(next, this.input.isPointerLocked());
   }
 
   private setupTitleDiorama(): void {
@@ -755,7 +759,11 @@ export class GameApp {
   }
 
   private quitToTitle(): void {
+    this.clearFallbackTimer();
     this.input.setFallbackActive(false);
+    if (this.input.isTouchDevice()) {
+      this.input.setTouchGameplayActive(false);
+    }
     if (this.input.isPointerLocked() && typeof document.exitPointerLock === 'function') {
       try {
         document.exitPointerLock();
@@ -769,6 +777,13 @@ export class GameApp {
   private enterGame(): void {
     audioSynth.unlock();
     this.setScreen('playing');
+    if (this.input.isTouchDevice()) {
+      this.clearFallbackTimer();
+      this.input.setFallbackActive(false);
+      this.input.setTouchGameplayActive(true);
+      this.syncActiveState();
+      return;
+    }
     this.input.requestLock();
     this.clearFallbackTimer();
     this.fallbackTimerId = window.setTimeout(() => {
@@ -1605,8 +1620,23 @@ export class GameApp {
     return null;
   }
 
+  private getPlayerMaxFeathers(): number {
+    return this.input.isTouchDevice()
+      ? GameConfig.mobile.maxFeathers
+      : GameConfig.player.maxFeathers;
+  }
+
+  private collectLiveBotPositions(): THREE.Vector3[] {
+    _botPositions.length = 0;
+    for (let i = 0; i < this.bots.length; i++) {
+      const bot = this.bots[i];
+      if (!bot.isDead) _botPositions.push(bot.position);
+    }
+    return _botPositions;
+  }
+
   private syncHudFeathers(): void {
-    const maxDisplay = Math.max(GameConfig.player.maxFeathers, this.player.feathers);
+    const maxDisplay = Math.max(this.getPlayerMaxFeathers(), this.player.feathers);
     this.hud.updateFeathers(this.player.feathers, maxDisplay);
     this.lastFeathersShown = this.player.feathers;
   }
@@ -1727,12 +1757,16 @@ export class GameApp {
     isPrimary: boolean = true
   ): void {
     const mode: CorkMode = modeOverride ?? 'enemy_orb';
+    const orbSpeedMul = this.input.isTouchDevice()
+      ? GameConfig.mobile.enemyOrbSpeedMul
+      : 1.0;
     const orbSpeed =
-      mode === 'sniper_bolt'
+      (mode === 'sniper_bolt'
         ? GameConfig.combat.sniperBoltSpeed
         : GameConfig.combat.enemyOrbSpeedMin +
           Math.random() *
-            (GameConfig.combat.enemyOrbSpeedMax - GameConfig.combat.enemyOrbSpeedMin);
+            (GameConfig.combat.enemyOrbSpeedMax - GameConfig.combat.enemyOrbSpeedMin)) *
+      orbSpeedMul;
 
     const cork = new CorkProjectile(
       this.renderer.scene,
@@ -1882,7 +1916,7 @@ export class GameApp {
     if (this.gameMode === 'classic') return;
     const feather = new GoldenFeather(this.renderer.scene, at, () => {
       audioSynth.playGoldenFeather();
-      if (this.player.feathers < GameConfig.player.maxFeathers) {
+      if (this.player.feathers < this.getPlayerMaxFeathers()) {
         this.player.feathers += 1;
         this.syncHudFeathers();
       } else {
@@ -3132,6 +3166,10 @@ export class GameApp {
     this.hud.hidePerkDraft();
     this.clearThermalHighlights();
     this.hud.updateInfraredVisor(false);
+    if (this.input.isTouchDevice()) {
+      _botPositions.length = 0;
+      this.player.setMobileAssistTargets(_botPositions);
+    }
   }
 
   public restartGame(): void {
@@ -3167,6 +3205,7 @@ export class GameApp {
     this.player.pitch = 0;
     this.hud.hideDeathScreen();
     this.hud.resetStats();
+    this.syncHudFeathers();
     this.startWave(initialWave, true);
     this.enterGame();
   }
@@ -3279,7 +3318,9 @@ export class GameApp {
         this.player.applyWeaponUpgrade({
           focusRechargeMult: upgrades.focusRechargeMult * 1.5,
         });
-        this.player.focusSlowMoRemaining = GameConfig.player.focusSlowMoDuration;
+        this.player.focusSlowMoRemaining = this.input.isTouchDevice()
+          ? GameConfig.player.focusSlowMoDuration * GameConfig.mobile.focusSlowMoDurationMul
+          : GameConfig.player.focusSlowMoDuration;
         break;
       case 'volatile_coolers':
         this.player.applyWeaponUpgrade({
@@ -3371,6 +3412,11 @@ export class GameApp {
 
   private step(dt: number): void {
     const colliders = this.level.colliderSet;
+    const isTouch = this.input.isTouchDevice();
+
+    if (isTouch) {
+      this.player.setMobileAssistTargets(this.collectLiveBotPositions());
+    }
 
     // 1. Player Movement, Wing-Glide & Focus Slow-Mo (unscaled dt keeps look & input snappy)
     this.player.update(dt, colliders);
@@ -3393,10 +3439,8 @@ export class GameApp {
     }
 
     // 3. Bots (Role-coded AI + Attack Tokens + Anti-Camp Mortar + Stun & Decoys)
-    _botPositions.length = 0;
-    for (const bot of this.bots) {
-      if (!bot.isDead) _botPositions.push(bot.position);
-    }
+    const botDt = isTouch ? worldDt * GameConfig.mobile.enemySpeedMul : worldDt;
+    this.collectLiveBotPositions();
     for (const bot of this.bots) {
       let stunTimer = this.stunnedBots.get(bot.id) ?? 0;
       if (stunTimer > 0) {
@@ -3409,13 +3453,13 @@ export class GameApp {
         } else {
           this.stunnedBots.set(bot.id, stunTimer);
           bot.setDecoyTarget(bot.position);
-          bot.update(worldDt * 0.15, this.player.position, colliders, undefined, undefined, _botPositions);
+          bot.update(botDt * 0.15, this.player.position, colliders, undefined, undefined, _botPositions);
           continue;
         }
       }
 
       bot.update(
-        worldDt,
+        botDt,
         this.player.position,
         colliders,
         (origin, dir, isMortar, modeOverride, isPrimary) =>
@@ -3512,16 +3556,11 @@ export class GameApp {
         }
 
         // Heal feathers (full heal after 5th Frenzy wave, +1 otherwise, preserving 4/3 overheal)
+        const maxFeathers = this.getPlayerMaxFeathers();
         if (this.wave > 0 && this.wave % 5 === 0) {
-          this.player.feathers = Math.max(
-            this.player.feathers,
-            GameConfig.player.maxFeathers
-          );
-        } else if (this.player.feathers < GameConfig.player.maxFeathers) {
-          this.player.feathers = Math.min(
-            GameConfig.player.maxFeathers,
-            this.player.feathers + 1
-          );
+          this.player.feathers = Math.max(this.player.feathers, maxFeathers);
+        } else if (this.player.feathers < maxFeathers) {
+          this.player.feathers = Math.min(maxFeathers, this.player.feathers + 1);
         }
         this.syncHudFeathers();
         this.player.reloadInstant();
@@ -3974,6 +4013,7 @@ export class GameApp {
         baseFov: p.getBaseFov(),
         isGrounded: p.isGrounded,
         feathers: p.feathers,
+        maxFeathers: this.getPlayerMaxFeathers(),
         hasCork: p.hasCork,
         isRushActive: p.isRushActive,
         rushRemaining: p.isRushActive ? Math.max(0, p.rushTimer) : 0,

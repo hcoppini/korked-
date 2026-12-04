@@ -10,6 +10,8 @@ export class InputManager {
   public isLocked: boolean = false;
 
   private element: HTMLElement;
+  private readonly touchMode: boolean;
+  private touchActive: boolean = false;
   private pointerLocked: boolean = false;
   private fallbackActive: boolean = false;
   private sensitivity: number = 1.0;
@@ -27,11 +29,16 @@ export class InputManager {
   private keyActionCallbacks: Map<string, Set<() => void>> = new Map();
   private leftMouseDown: boolean = false;
   private rightMouseDown: boolean = false;
+  private virtualFireDown: boolean = false;
+  private virtualRailgunDown: boolean = false;
+  private virtualMoveX: number = 0;
+  private virtualMoveY: number = 0;
   private justPressedMouse: Set<number> = new Set();
   private wheelDelta: number = 0;
 
   constructor(element: HTMLElement, options?: InputManagerOptions) {
     this.element = element;
+    this.touchMode = InputManager.detectTouchDevice();
 
     if (options?.sensitivity !== undefined) {
       this.setSensitivity(options.sensitivity);
@@ -45,6 +52,16 @@ export class InputManager {
     }
 
     this.setupListeners();
+  }
+
+  private static detectTouchDevice(): boolean {
+    const hasWindow = typeof window !== 'undefined';
+    const hasNavigator = typeof navigator !== 'undefined';
+    return (
+      (hasWindow && 'ontouchstart' in window) ||
+      (hasNavigator && navigator.maxTouchPoints > 0) ||
+      (hasWindow && Boolean(window.matchMedia?.('(pointer: coarse)').matches))
+    );
   }
 
   private setupListeners(): void {
@@ -76,8 +93,8 @@ export class InputManager {
   }
 
   private clearInputState(): void {
-    const wasLeftDown = this.leftMouseDown;
-    const wasRightDown = this.rightMouseDown;
+    const wasLeftDown = this.leftMouseDown || this.virtualFireDown;
+    const wasRightDown = this.rightMouseDown || this.virtualRailgunDown;
     this.keys.clear();
     this.justPressed.clear();
     this.justPressedMouse.clear();
@@ -86,6 +103,10 @@ export class InputManager {
     this.wheelDelta = 0;
     this.leftMouseDown = false;
     this.rightMouseDown = false;
+    this.virtualFireDown = false;
+    this.virtualRailgunDown = false;
+    this.virtualMoveX = 0;
+    this.virtualMoveY = 0;
     if (wasRightDown) {
       for (const cb of this.onAltFireReleaseCallbacks) {
         cb();
@@ -198,6 +219,20 @@ export class InputManager {
     }
   };
 
+  private accumulateLookDelta(rawX: number, rawY: number): void {
+    const clampedX = Math.max(-this.spikeClamp, Math.min(this.spikeClamp, rawX));
+    const clampedY = Math.max(-this.spikeClamp, Math.min(this.spikeClamp, rawY));
+
+    this.mouseDeltaX = Math.max(
+      -this.spikeClamp,
+      Math.min(this.spikeClamp, this.mouseDeltaX + clampedX)
+    );
+    this.mouseDeltaY = Math.max(
+      -this.spikeClamp,
+      Math.min(this.spikeClamp, this.mouseDeltaY + clampedY)
+    );
+  }
+
   private handleMouseMove = (e: MouseEvent): void => {
     if (this.disposed || !this.isActive()) return;
 
@@ -212,17 +247,7 @@ export class InputManager {
       }
     }
 
-    const clampedX = Math.max(-this.spikeClamp, Math.min(this.spikeClamp, rawX));
-    const clampedY = Math.max(-this.spikeClamp, Math.min(this.spikeClamp, rawY));
-
-    this.mouseDeltaX = Math.max(
-      -this.spikeClamp,
-      Math.min(this.spikeClamp, this.mouseDeltaX + clampedX)
-    );
-    this.mouseDeltaY = Math.max(
-      -this.spikeClamp,
-      Math.min(this.spikeClamp, this.mouseDeltaY + clampedY)
-    );
+    this.accumulateLookDelta(rawX, rawY);
   };
 
   private handleWheel = (e: WheelEvent): void => {
@@ -289,7 +314,7 @@ export class InputManager {
     if (e.button === 2) {
       const wasDown = this.rightMouseDown;
       this.rightMouseDown = false;
-      if (wasDown) {
+      if (wasDown && !this.virtualRailgunDown) {
         for (const cb of this.onAltFireReleaseCallbacks) {
           cb();
         }
@@ -299,7 +324,7 @@ export class InputManager {
     if (e.button === 0) {
       const wasDown = this.leftMouseDown;
       this.leftMouseDown = false;
-      if (wasDown) {
+      if (wasDown && !this.virtualFireDown) {
         for (const cb of this.onShootReleaseCallbacks) {
           cb();
         }
@@ -319,8 +344,12 @@ export class InputManager {
     }
   };
 
+  public isTouchDevice(): boolean {
+    return this.touchMode;
+  }
+
   public requestLock(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.touchMode) return;
     try {
       const maybePromise = this.element.requestPointerLock?.() as unknown;
       if (
@@ -338,12 +367,8 @@ export class InputManager {
     return this.pointerLocked;
   }
 
-  public setFallbackActive(active: boolean): void {
-    if (this.disposed) return;
-    const next = Boolean(active);
-    if (next) {
-      const wasActive = this.isActive();
-      this.fallbackActive = true;
+  private syncModeTransition(wasActive: boolean, nextEnabled: boolean): void {
+    if (nextEnabled) {
       if (!wasActive) {
         this.clearInputState();
       } else {
@@ -351,16 +376,113 @@ export class InputManager {
         this.mouseDeltaY = 0;
       }
       this.ignoreNextMove = false;
-    } else {
-      this.fallbackActive = false;
-      if (!this.pointerLocked) {
-        this.clearInputState();
+    } else if (!this.isActive()) {
+      this.clearInputState();
+    }
+  }
+
+  public setFallbackActive(active: boolean): void {
+    if (this.disposed) return;
+    const wasActive = this.isActive();
+    this.fallbackActive = Boolean(active);
+    this.syncModeTransition(wasActive, this.fallbackActive);
+  }
+
+  public setTouchGameplayActive(active: boolean): void {
+    if (this.disposed) return;
+    const wasActive = this.isActive();
+    this.touchActive = Boolean(active);
+    this.syncModeTransition(wasActive, this.touchActive);
+  }
+
+  public isActive(): boolean {
+    return this.pointerLocked || this.fallbackActive || (this.touchMode && this.touchActive);
+  }
+
+  public setVirtualMoveAxes(x: number, y: number): void {
+    if (this.disposed) return;
+    this.virtualMoveX = Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
+    this.virtualMoveY = Number.isFinite(y) ? Math.max(-1, Math.min(1, y)) : 0;
+  }
+
+  public getMoveAxes(): { x: number; y: number } {
+    let x = this.virtualMoveX;
+    let y = this.virtualMoveY;
+    if (this.keys.has('KeyD')) x += 1;
+    if (this.keys.has('KeyA')) x -= 1;
+    if (this.keys.has('KeyW')) y += 1;
+    if (this.keys.has('KeyS')) y -= 1;
+    return {
+      x: Math.max(-1, Math.min(1, x)),
+      y: Math.max(-1, Math.min(1, y)),
+    };
+  }
+
+  public setVirtualFire(down: boolean): void {
+    if (this.disposed) return;
+    const next = Boolean(down);
+    if (next === this.virtualFireDown) return;
+    this.virtualFireDown = next;
+    if (next) {
+      this.justPressedMouse.add(0);
+      for (const cb of this.onShootCallbacks) {
+        cb();
+      }
+    } else if (!this.leftMouseDown) {
+      for (const cb of this.onShootReleaseCallbacks) {
+        cb();
       }
     }
   }
 
-  public isActive(): boolean {
-    return this.pointerLocked || this.fallbackActive;
+  public setVirtualRailgun(down: boolean): void {
+    if (this.disposed) return;
+    const next = Boolean(down);
+    if (next === this.virtualRailgunDown) return;
+    this.virtualRailgunDown = next;
+    if (next) {
+      this.justPressedMouse.add(2);
+      for (const cb of this.onAltFireCallbacks) {
+        cb();
+      }
+    } else if (!this.rightMouseDown) {
+      for (const cb of this.onAltFireReleaseCallbacks) {
+        cb();
+      }
+    }
+  }
+
+  private triggerVirtualKeyPress(code: string): void {
+    if (this.disposed) return;
+    this.justPressed.add(code);
+    const callbacks = this.keyActionCallbacks.get(code);
+    if (callbacks) {
+      for (const cb of callbacks) {
+        cb();
+      }
+    }
+  }
+
+  public triggerVirtualJump(): void {
+    this.triggerVirtualKeyPress('Space');
+  }
+
+  public triggerVirtualSlide(): void {
+    this.triggerVirtualKeyPress('ShiftLeft');
+  }
+
+  public triggerVirtualQuickShiv(): void {
+    this.triggerVirtualKeyPress('KeyF');
+  }
+
+  public triggerVirtualSwap(): void {
+    this.triggerVirtualKeyPress('KeyQ');
+  }
+
+  public addTouchLookDelta(dx: number, dy: number): void {
+    if (this.disposed) return;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    this.accumulateLookDelta(dx, dy);
   }
 
   public onShoot(callback: () => void): void {
@@ -389,11 +511,11 @@ export class InputManager {
   }
 
   public isLeftMouseDown(): boolean {
-    return this.leftMouseDown;
+    return this.leftMouseDown || this.virtualFireDown;
   }
 
   public isRightMouseDown(): boolean {
-    return this.rightMouseDown;
+    return this.rightMouseDown || this.virtualRailgunDown;
   }
 
   public wasMousePressed(button: number): boolean {
@@ -404,6 +526,10 @@ export class InputManager {
     if (!this.justPressedMouse.has(button)) return false;
     this.justPressedMouse.delete(button);
     return true;
+  }
+
+  public consumeLeftMousePress(): boolean {
+    return this.consumeMousePress(0);
   }
 
   public consumeMiddleMousePress(): boolean {

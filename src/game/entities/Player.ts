@@ -142,8 +142,22 @@ export class Player {
   private readonly tmpFloorBox: THREE.Box3 = new THREE.Box3();
 
   // Pre-allocated Scratch Objects (zero hot-loop allocations)
+  private static readonly MOBILE_AIM_ASSIST_CONE_RAD = THREE.MathUtils.degToRad(
+    GameConfig.mobile.aimAssistConeDeg
+  );
+  private static readonly MOBILE_AIM_ASSIST_COS = Math.cos(
+    THREE.MathUtils.degToRad(GameConfig.mobile.aimAssistConeDeg)
+  );
+  private static readonly MOBILE_AUTO_FIRE_COS = Math.cos(
+    THREE.MathUtils.degToRad(3.2)
+  );
+
   private readonly tmpDir: THREE.Vector3 = new THREE.Vector3();
   private readonly tmpOrigin: THREE.Vector3 = new THREE.Vector3();
+  private mobileAssistTargets: THREE.Vector3[] = [];
+  private mobileAssistTargetCount: number = 0;
+  private mobileAimDragTimer: number = 0;
+  private wasTouchMode: boolean = false;
   private readonly viewmodelState: WeaponViewmodelState & { weaponSlot?: WeaponSlot } = {
     hasCork: true,
     isRush: false,
@@ -189,6 +203,10 @@ export class Player {
     this.camera = camera;
     this.scene = scene;
     this.input = input;
+
+    this.wasTouchMode = this.isTouchMode();
+    this.feathers = this.getMaxFeathers();
+    this.focusSlowMoRemaining = this.getMaxFocusSlowMoDuration();
 
     let resolvedOptions: PlayerOptions | undefined;
     if (typeof callbacksOrOnFire === 'function') {
@@ -279,13 +297,47 @@ export class Player {
     return this.worldTimeScale;
   }
 
+  public isTouchMode(): boolean {
+    return this.input.isTouchDevice();
+  }
+
+  private getMaxFeathers(): number {
+    return this.isTouchMode()
+      ? GameConfig.mobile.maxFeathers
+      : GameConfig.player.maxFeathers;
+  }
+
+  private getMaxFocusSlowMoDuration(): number {
+    return this.isTouchMode()
+      ? GameConfig.player.focusSlowMoDuration * GameConfig.mobile.focusSlowMoDurationMul
+      : GameConfig.player.focusSlowMoDuration;
+  }
+
+  public setMobileAssistTargets(targets: readonly THREE.Vector3[]): void {
+    if (this.disposed) return;
+    let count = 0;
+    for (let i = 0; i < targets.length; i++) {
+      const src = targets[i];
+      if (!src || !Number.isFinite(src.x) || !Number.isFinite(src.y) || !Number.isFinite(src.z)) {
+        continue;
+      }
+      if (count >= this.mobileAssistTargets.length) {
+        this.mobileAssistTargets.push(src.clone());
+      } else {
+        this.mobileAssistTargets[count].copy(src);
+      }
+      count++;
+    }
+    this.mobileAssistTargetCount = count;
+  }
+
   public onKillFocusGain(
     amount: number = GameConfig.player.focusKillRechargeBonus
   ): void {
     if (this.disposed) return;
     const bonus = Math.max(0, amount) * this.weaponUpgrades.focusRechargeMult;
     this.focusSlowMoRemaining = Math.min(
-      GameConfig.player.focusSlowMoDuration,
+      this.getMaxFocusSlowMoDuration(),
       this.focusSlowMoRemaining + bonus
     );
   }
@@ -422,7 +474,7 @@ export class Player {
       0,
       Math.min(
         1,
-        this.focusSlowMoRemaining / Math.max(0.01, GameConfig.player.focusSlowMoDuration)
+        this.focusSlowMoRemaining / Math.max(0.01, this.getMaxFocusSlowMoDuration())
       )
     );
   }
@@ -702,6 +754,20 @@ export class Player {
       return false;
     }
 
+    return this.tryFireSnapPop();
+  }
+
+  public tryFireSnapPop(): boolean {
+    if (
+      this.disposed ||
+      this.isRushActive ||
+      this.weaponSlot !== 'popgun' ||
+      this.isChargingRailgun ||
+      this.gameMode === 'classic'
+    ) {
+      return false;
+    }
+
     if (this.fizzPressure > 0 && this.snapPopCooldownTimer <= 0) {
       const snapCost =
         this.bottomlessFizzTimer > 0 ? 0 : GameConfig.combat.snapPopCost;
@@ -925,7 +991,8 @@ export class Player {
     this.jumpBufferTimer = 0;
     this.airFlapsRemaining = GameConfig.player.maxAirFlaps;
     this.prevSpaceDown = false;
-    this.feathers = GameConfig.player.maxFeathers;
+    this.wasTouchMode = this.isTouchMode();
+    this.feathers = this.getMaxFeathers();
     this.invulnTimer = 0;
     this.toothpickCooldownTimer = 0;
     this.recoilPitch = 0;
@@ -954,7 +1021,8 @@ export class Player {
     this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
     this.isGliding = false;
     this.wasGliding = false;
-    this.focusSlowMoRemaining = GameConfig.player.focusSlowMoDuration;
+    this.focusSlowMoRemaining = this.getMaxFocusSlowMoDuration();
+    this.mobileAimDragTimer = 0;
     this.isInfraredActive = false;
     this.worldTimeScale = 1.0;
     this.resetWeaponUpgrades();
@@ -981,7 +1049,18 @@ export class Player {
 
     const clampedDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
 
-    // 1. Mouse Look (zoom-matched sensitivity when FOV narrows during Railgun aim)
+    const touchMode = this.isTouchMode();
+    if (touchMode && !this.wasTouchMode) {
+      this.wasTouchMode = true;
+      if (this.feathers === GameConfig.player.maxFeathers) {
+        this.feathers = this.getMaxFeathers();
+      }
+      if (this.focusSlowMoRemaining >= GameConfig.player.focusSlowMoDuration - 1e-4) {
+        this.focusSlowMoRemaining = this.getMaxFocusSlowMoDuration();
+      }
+    }
+
+    // 1. Mouse / Touch Look (zoom-matched sensitivity when FOV narrows during Railgun aim)
     const { dx, dy } = this.input.consumeDeltas();
     let zoomSensScale = 1.0;
     if (this.camera.fov < this.userBaseFov && this.userBaseFov > 1) {
@@ -994,6 +1073,16 @@ export class Player {
     this.pitch -= dy * effectiveSensitivity;
     const maxPitch = Math.PI / 2.2;
     this.pitch = Math.max(-maxPitch, Math.min(maxPitch, this.pitch));
+
+    if (Math.abs(dx) > 1e-4 || Math.abs(dy) > 1e-4) {
+      this.mobileAimDragTimer = 0.06;
+    } else if (this.mobileAimDragTimer > 0) {
+      this.mobileAimDragTimer = Math.max(0, this.mobileAimDragTimer - clampedDt);
+    }
+
+    if (touchMode && this.mobileAimDragTimer > 0) {
+      this.applyMobileAimAssist(clampedDt);
+    }
 
     // 2. Combat & Cooldown Timers
     if (this.isRushActive) {
@@ -1080,20 +1169,21 @@ export class Player {
     }
 
     // 3. Expressive Ground & Air Kinematics (Zero Vector3 allocations)
-    let forwardInput = 0;
-    if (this.input.isKeyDown('KeyW')) forwardInput += 1;
-    if (this.input.isKeyDown('KeyS')) forwardInput -= 1;
+    const moveAxes = this.input.getMoveAxes();
+    const forwardInput = Number.isFinite(moveAxes.y)
+      ? Math.max(-1, Math.min(1, moveAxes.y))
+      : 0;
+    const strafeInput = Number.isFinite(moveAxes.x)
+      ? Math.max(-1, Math.min(1, moveAxes.x))
+      : 0;
 
-    let strafeInput = 0;
-    if (this.input.isKeyDown('KeyD')) strafeInput += 1;
-    if (this.input.isKeyDown('KeyA')) strafeInput -= 1;
-
-    const hasMoveInput = forwardInput !== 0 || strafeInput !== 0;
+    const inputLen = Math.hypot(forwardInput, strafeInput);
+    const hasMoveInput = inputLen > 1e-4;
+    const moveAnalog = hasMoveInput ? Math.min(1, inputLen) : 0;
     let wishX = 0;
     let wishZ = 0;
 
     if (hasMoveInput) {
-      const inputLen = Math.hypot(forwardInput, strafeInput);
       const normFwd = forwardInput / inputLen;
       const normStrafe = strafeInput / inputLen;
 
@@ -1277,8 +1367,8 @@ export class Player {
         this.velocity.z *= ratio;
       }
     } else if (hasMoveInput) {
-      const targetVx = wishX * maxSpeed;
-      const targetVz = wishZ * maxSpeed;
+      const targetVx = wishX * maxSpeed * moveAnalog;
+      const targetVz = wishZ * maxSpeed * moveAnalog;
       const dvx = targetVx - this.velocity.x;
       const dvz = targetVz - this.velocity.z;
       const dvLen = Math.hypot(dvx, dvz);
@@ -1396,7 +1486,8 @@ export class Player {
     this.syncBodyMesh();
 
     // 5b. Aggression-Tied Focus Slow-Mo Recharge & World Time-Scale Smoothing
-    if (!this.isInfraredActive && this.focusSlowMoRemaining < GameConfig.player.focusSlowMoDuration) {
+    const maxFocusDuration = this.getMaxFocusSlowMoDuration();
+    if (!this.isInfraredActive && this.focusSlowMoRemaining < maxFocusDuration) {
       const speedForFocus = Math.hypot(this.velocity.x, this.velocity.z);
       const isHighSpeed =
         this.isSliding ||
@@ -1410,7 +1501,7 @@ export class Player {
         this.weaponUpgrades.focusRechargeMult *
         clampedDt;
       this.focusSlowMoRemaining = Math.min(
-        GameConfig.player.focusSlowMoDuration,
+        maxFocusDuration,
         this.focusSlowMoRemaining + recharge
       );
     }
@@ -1534,6 +1625,11 @@ export class Player {
       this.slideTiltAngle +
       this.airDodgeTilt;
 
+    // 6b. COD-Mobile Simple-Mode Auto-Fire (touch device, popgun ready, target within 3.2 deg & 30m)
+    if (touchMode) {
+      this.tryMobileAutoFire();
+    }
+
     // 7. Dirty-Gated Rush + Slide + Air Dodge + Wing-Glide Focus FOV Kick
     const targetFov =
       this.userBaseFov +
@@ -1588,6 +1684,103 @@ export class Player {
       this.viewmodelState.focusSlowMoRatio = this.getFocusSlowMoRatio();
       this.viewmodelState.weaponSlot = this.weaponSlot;
       this.viewmodel.update(clampedDt, this.viewmodelState);
+    }
+  }
+
+  private applyMobileAimAssist(dt: number): void {
+    if (this.mobileAssistTargetCount <= 0 || dt <= 0) return;
+
+    const cosPitch = Math.cos(this.pitch);
+    const fwdX = -cosPitch * Math.sin(this.yaw);
+    const fwdY = Math.sin(this.pitch);
+    const fwdZ = -cosPitch * Math.cos(this.yaw);
+
+    let bestDot = Player.MOBILE_AIM_ASSIST_COS;
+    let bestDirX = 0;
+    let bestDirY = 0;
+    let bestDirZ = 0;
+    let found = false;
+
+    for (let i = 0; i < this.mobileAssistTargetCount; i++) {
+      const target = this.mobileAssistTargets[i];
+      const vx = target.x - this.position.x;
+      const vy = target.y - this.position.y;
+      const vz = target.z - this.position.z;
+      const distSq = vx * vx + vy * vy + vz * vz;
+      if (distSq < 1e-6) continue;
+
+      const invDist = 1 / Math.sqrt(distSq);
+      const dirX = vx * invDist;
+      const dirY = vy * invDist;
+      const dirZ = vz * invDist;
+      const dot = fwdX * dirX + fwdY * dirY + fwdZ * dirZ;
+      if (dot >= bestDot) {
+        bestDot = dot;
+        bestDirX = dirX;
+        bestDirY = dirY;
+        bestDirZ = dirZ;
+        found = true;
+      }
+    }
+
+    if (!found) return;
+
+    const targetYaw = Math.atan2(-bestDirX, -bestDirZ);
+    const targetPitch = Math.asin(THREE.MathUtils.clamp(bestDirY, -1, 1));
+
+    let deltaYaw = targetYaw - this.yaw;
+    while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
+    while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+    const deltaPitch = targetPitch - this.pitch;
+
+    const angleRad = Math.acos(THREE.MathUtils.clamp(bestDot, -1, 1));
+    const coneFrac = Math.min(1, angleRad / Math.max(1e-4, Player.MOBILE_AIM_ASSIST_CONE_RAD));
+    const strength = 1 - coneFrac * 0.5;
+    const pullAlpha = Math.min(0.35, dt * 6.0 * strength);
+
+    this.yaw += deltaYaw * pullAlpha;
+    const maxPitch = Math.PI / 2.2;
+    this.pitch = Math.max(-maxPitch, Math.min(maxPitch, this.pitch + deltaPitch * pullAlpha));
+  }
+
+  private tryMobileAutoFire(): void {
+    if (
+      !this.isTouchMode() ||
+      this.feathers <= 0 ||
+      this.gameMode === 'classic' ||
+      this.isRushActive ||
+      this.weaponSlot !== 'popgun' ||
+      this.fizzPressure <= 0 ||
+      this.isChargingRailgun ||
+      this.input.isRightMouseDown() ||
+      this.snapPopCooldownTimer > 0 ||
+      this.mobileAssistTargetCount <= 0
+    ) {
+      return;
+    }
+
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(this.tmpDir);
+
+    const maxRangeSq =
+      GameConfig.mobile.autoFireMaxRange * GameConfig.mobile.autoFireMaxRange;
+    const camPos = this.camera.position;
+
+    for (let i = 0; i < this.mobileAssistTargetCount; i++) {
+      const target = this.mobileAssistTargets[i];
+      const vx = target.x - camPos.x;
+      const vy = target.y - camPos.y;
+      const vz = target.z - camPos.z;
+      const distSq = vx * vx + vy * vy + vz * vz;
+      if (distSq <= 1e-6 || distSq > maxRangeSq) continue;
+
+      const dot =
+        (vx * this.tmpDir.x + vy * this.tmpDir.y + vz * this.tmpDir.z) /
+        Math.sqrt(distSq);
+      if (dot >= Player.MOBILE_AUTO_FIRE_COS) {
+        this.tryFireSnapPop();
+        return;
+      }
     }
   }
 
@@ -1860,6 +2053,8 @@ export class Player {
     this.lastRawCollidersRef = null;
     this.cachedColliderSet = null;
     this.lastFloorCheckColliderSet = null;
+    this.mobileAssistTargets.length = 0;
+    this.mobileAssistTargetCount = 0;
   }
 
   private disposeGroupResources(group: THREE.Group): void {

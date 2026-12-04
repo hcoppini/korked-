@@ -29,6 +29,8 @@ body {
   background-color: var(--ink);
   color: var(--cream);
   font-family: var(--font-ui);
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #canvas-container {
@@ -579,6 +581,8 @@ body {
   position: fixed;
   top: 22px;
   right: 28px;
+  z-index: 13;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -1459,4 +1463,432 @@ body {
   letter-spacing: 0.12em;
   color: var(--stone);
   opacity: 0.78;
+}
+
+/* ============================================================================
+   COD-MOBILE MULTI-TOUCH HUD & PORTRAIT ROTATE OVERLAY
+   ============================================================================ */
+
+.touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.touch-controls[hidden],
+.touch-controls[data-active='false'] {
+  display: none !important;
+}
+
+.touch-joystick-zone {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 48%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-joystick-base {
+  position: absolute;
+  left: clamp(28px, 6vw, 68px);
+  bottom: clamp(24px, 7vh, 56px);
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  background: rgba(15, 13, 12, 0.42);
+  border: 2px solid rgba(253, 246, 233, 0.34);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.touch-joystick-base.is-active {
+  background: rgba(15, 13, 12, 0.62);
+  border-color: var(--gold);
+  box-shadow:
+    0 0 16px rgba(255, 211, 42, 0.25),
+    0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.touch-joystick-knob {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(253, 246, 233, 0.86);
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.touch-joystick-base.is-active .touch-joystick-knob {
+  background: var(--gold);
+}
+
+.touch-aim-zone {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 52%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-actions-cluster {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.touch-btn {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 50%;
+  border: 2px solid rgba(253, 246, 233, 0.52);
+  background: rgba(15, 13, 12, 0.58);
+  color: var(--cream);
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+  text-shadow: 1px 1px 0 rgba(15, 13, 12, 0.95);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+  cursor: pointer;
+  transition: transform 0.06s ease, background-color 0.06s ease, border-color 0.06s ease;
+}
+
+.touch-btn-label {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.touch-btn-sub {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--gold);
+  line-height: 1;
+}
+
+.touch-btn.is-pressed {
+  transform: scale(0.91);
+  border-color: var(--gold);
+  background: rgba(217, 93, 57, 0.85);
+}
+
+.touch-btn-fire {
+  right: max(24px, env(safe-area-inset-right, 24px));
+  bottom: max(24px, env(safe-area-inset-bottom, 24px));
+  width: 78px;
+  height: 78px;
+  background: rgba(217, 93, 57, 0.72);
+  border-color: var(--gold);
+  border-width: 2.5px;
+}
+
+.touch-btn-fire .touch-btn-label {
+  font-size: 16px;
+}
+
+.touch-btn-fire.is-pressed {
+  background: var(--gold);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.touch-btn-railgun {
+  right: calc(max(24px, env(safe-area-inset-right, 24px)) + 88px);
+  bottom: calc(max(24px, env(safe-area-inset-bottom, 24px)) + 72px);
+  width: 64px;
+  height: 64px;
+  border-color: rgba(255, 211, 42, 0.72);
+}
+
+.touch-btn-railgun .touch-btn-label {
+  font-size: 11px;
+}
+
+.touch-btn-railgun.is-pressed {
+  background: rgba(255, 211, 42, 0.88);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.touch-btn-railgun.is-pressed .touch-btn-sub {
+  color: var(--ink);
+}
+
+.touch-btn-jump {
+  right: calc(max(24px, env(safe-area-inset-right, 24px)) + 4px);
+  bottom: calc(max(24px, env(safe-area-inset-bottom, 24px)) + 92px);
+  width: 60px;
+  height: 60px;
+  border-color: rgba(52, 211, 153, 0.72);
+}
+
+.touch-btn-slide {
+  right: calc(max(24px, env(safe-area-inset-right, 24px)) + 92px);
+  bottom: calc(max(24px, env(safe-area-inset-bottom, 24px)) - 2px);
+  width: 58px;
+  height: 58px;
+}
+
+.touch-btn-shiv {
+  right: calc(max(24px, env(safe-area-inset-right, 24px)) + 162px);
+  bottom: calc(max(24px, env(safe-area-inset-bottom, 24px)) + 24px);
+  width: 56px;
+  height: 56px;
+  border-color: rgba(217, 93, 57, 0.82);
+}
+
+.touch-btn-swap {
+  right: calc(max(24px, env(safe-area-inset-right, 24px)) + 84px);
+  bottom: calc(max(24px, env(safe-area-inset-bottom, 24px)) + 150px);
+  width: 54px;
+  height: 54px;
+}
+
+.touch-btn-swap .touch-btn-label {
+  font-size: 11px;
+}
+
+/* Portrait Orientation Overlay (Shown ONLY on portrait coarse-pointer devices) */
+.rotate-device-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: var(--ink);
+  color: var(--cream);
+  text-align: center;
+}
+
+.rotate-device-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 340px;
+  padding: 28px 24px;
+  background: var(--ink-panel);
+  border-left: 6px solid var(--gold);
+  border-bottom: 4px solid var(--terracotta);
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.65);
+  transform: skewX(-4deg);
+}
+
+.rotate-device-icon {
+  animation: rotate-phone-hint 1.9s ease-in-out infinite;
+}
+
+@keyframes rotate-phone-hint {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  55%,
+  75% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.rotate-device-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--gold);
+}
+
+.rotate-device-message {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.08;
+  letter-spacing: 0.08em;
+  color: var(--cream);
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  .rotate-device-overlay {
+    display: flex;
+  }
+}
+
+/* ============================================================================
+   TOUCH TAP TARGETS & MOBILE LANDSCAPE HUD ERGONOMICS
+   ============================================================================ */
+
+.perk-card,
+#btn-retry-checkpoint,
+.pause-menu .poster-btn,
+.death-subactions .poster-btn,
+.title-actions .poster-btn,
+.warmup-skip-pill {
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  /* Move bottom-corner status pills to top-left so thumbs never obscure them */
+  .bottom-left-hud {
+    top: max(14px, env(safe-area-inset-top, 14px));
+    left: max(18px, env(safe-area-inset-left, 18px));
+    bottom: auto;
+    padding: 6px 12px;
+  }
+
+  .weapon-stance-hud {
+    top: calc(max(14px, env(safe-area-inset-top, 14px)) + 52px);
+    left: max(18px, env(safe-area-inset-left, 18px));
+    right: auto;
+    bottom: auto;
+    align-items: flex-start;
+    border-right: none;
+    border-left: 4px solid var(--emerald);
+    padding: 5px 10px;
+  }
+
+  .weapon-stance-hud[data-weapon-slot='shiv'] {
+    border-left-color: var(--gold);
+  }
+
+  .weapon-stance-hud .stance-key {
+    display: none;
+  }
+
+  .top-right-hud {
+    top: max(12px, env(safe-area-inset-top, 12px));
+    right: max(16px, env(safe-area-inset-right, 16px));
+  }
+
+  .warmup-skip-pill {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 12px;
+  }
+
+  /* Comfortable touch tap targets for Perk Cards, Checkpoint Retry, and Pause Menu */
+  .perk-draft-banner {
+    top: max(14px, env(safe-area-inset-top, 14px));
+    width: min(860px, 94vw);
+    z-index: 22;
+  }
+
+  .perk-draft-cards {
+    gap: 12px;
+  }
+
+  .perk-card {
+    min-height: 82px;
+    padding: 14px 16px;
+  }
+
+  .perk-card:active {
+    transform: scale(0.97);
+    border-color: var(--gold);
+    background: rgba(28, 24, 22, 0.96);
+  }
+
+  .pause-stack {
+    width: min(400px, 90vw);
+    max-height: 92vh;
+    overflow-y: auto;
+    padding: 20px 22px;
+  }
+
+  .pause-actions {
+    gap: 12px;
+  }
+
+  .pause-menu .poster-btn,
+  .title-actions .poster-btn,
+  .death-subactions .poster-btn,
+  #btn-retry-checkpoint {
+    min-height: 52px;
+    padding: 14px 18px;
+    font-size: 18px;
+  }
+
+  .death-slash {
+    max-height: 92vh;
+    overflow-y: auto;
+    padding: 20px 26px;
+    min-width: min(520px, 94vw);
+  }
+
+  .drawer-close {
+    min-height: 44px;
+    min-width: 76px;
+    padding: 10px 14px;
+  }
+}
+
+@media (max-height: 460px) and (pointer: coarse) {
+  .title-screen {
+    padding-left: clamp(20px, 4vw, 48px);
+  }
+
+  .title-wordmark {
+    font-size: 56px;
+  }
+
+  .title-stripe {
+    margin: 8px 0 14px;
+  }
+
+  .title-actions {
+    width: 300px;
+    gap: 8px;
+  }
+
+  .pause-title {
+    font-size: 30px;
+    margin: 2px 0 12px;
+  }
+
+  .death-title {
+    font-size: 46px;
+  }
+
+  .death-retry-prompt {
+    font-size: 15px;
+    margin-bottom: 12px;
+  }
+
+  .death-stats {
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+
+  .perk-draft-title {
+    font-size: 13px;
+  }
+
+  .perk-card {
+    min-height: 70px;
+    padding: 11px 12px;
+  }
 }

@@ -7,6 +7,7 @@ export class Renderer {
   public camera: THREE.PerspectiveCamera;
 
   private container: HTMLElement;
+  private readonly isTouchDevice: boolean;
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private fillLight!: THREE.DirectionalLight;
@@ -24,12 +25,13 @@ export class Renderer {
     const { width, height } = this.getViewportSize();
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(width, height);
   };
 
   constructor(container: HTMLElement) {
     this.container = container;
+    this.isTouchDevice = Renderer.detectTouchDevice();
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(GameConfig.colors.romeSky);
@@ -48,10 +50,10 @@ export class Renderer {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.isTouchDevice;
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
 
     this.container.appendChild(this.renderer.domElement);
@@ -59,6 +61,20 @@ export class Renderer {
     this.setupLighting();
     this.setupSkybox();
     this.setupResize();
+  }
+
+  private static detectTouchDevice(): boolean {
+    const hasWindow = typeof window !== 'undefined';
+    const hasNavigator = typeof navigator !== 'undefined';
+    return (
+      (hasWindow && 'ontouchstart' in window) ||
+      (hasNavigator && navigator.maxTouchPoints > 0)
+    );
+  }
+
+  private getTargetPixelRatio(): number {
+    const dpr = (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    return Math.min(dpr, this.isTouchDevice ? 1.5 : 2);
   }
 
   private getViewportSize(): { width: number; height: number } {

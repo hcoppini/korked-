@@ -224,4 +224,13 @@ export const GameConfig = {
     sniperBoltColor: 0xff5e3a,
     enforcerWaveColor: 0x34d399,
   },
+  mobile: {
+    maxFeathers: 4,
+    enemySpeedMul: 0.75,
+    enemyOrbSpeedMul: 0.75,
+    focusSlowMoDurationMul: 1.5,
+    bounceMagnetismBonusDeg: 6,
+    aimAssistConeDeg: 7.5,
+    autoFireMaxRange: 30,
+  },
 };

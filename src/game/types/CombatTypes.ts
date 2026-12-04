@@ -315,6 +315,7 @@ export interface DoveDebugSnapshot {
     baseFov: number;
     isGrounded: boolean;
     feathers: number;
+    maxFeathers: number;
     hasCork: boolean;
     isRushActive: boolean;
     rushRemaining: number;
