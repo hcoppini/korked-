@@ -24,7 +24,6 @@ import { createAlleyTextures, type AlleyTextureSet } from './AlleyTextures.js';
 import { VENICE_MAP_BLUEPRINT, validateVeniceBlueprint } from './VeniceMapBlueprint.js';
 import {
   buildArchedBridge,
-  buildCanalQuay,
   buildMarketAwning,
   buildPalazzoWall,
   buildRicochetPillar,
