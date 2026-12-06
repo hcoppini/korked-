@@ -40,6 +40,8 @@ export class Player {
   // Combat State
   public gameMode: GameMode = 'survival';
   public weaponSlot: WeaponSlot = 'popgun';
+  public unlockedBottles: Set<WeaponSlot> = new Set(['popgun']);
+  private lastBottleSlot: WeaponSlot = 'popgun';
   public hasCork: boolean = true;
   public isRushActive: boolean = false;
   public rushTimer: number = 0;
@@ -158,7 +160,7 @@ export class Player {
   private mobileAssistTargetCount: number = 0;
   private mobileAimDragTimer: number = 0;
   private wasTouchMode: boolean = false;
-  private readonly viewmodelState: WeaponViewmodelState & { weaponSlot?: WeaponSlot } = {
+  private readonly viewmodelState: WeaponViewmodelState = {
     hasCork: true,
     isRush: false,
     isStabbing: false,
@@ -174,6 +176,7 @@ export class Player {
     isInfraredActive: false,
     focusSlowMoRatio: 1,
     weaponSlot: 'popgun',
+    isWingBraking: false,
   };
 
   constructor(
@@ -294,7 +297,8 @@ export class Player {
   }
 
   public getWorldTimeScale(): number {
-    return this.worldTimeScale;
+    this.worldTimeScale = 1.0;
+    return 1.0;
   }
 
   public isTouchMode(): boolean {
@@ -340,6 +344,12 @@ export class Player {
       this.getMaxFocusSlowMoDuration(),
       this.focusSlowMoRemaining + bonus
     );
+  }
+
+  public refundFocusOnKill(
+    amount: number = GameConfig.player.focusKillRechargeBonus
+  ): void {
+    this.onKillFocusGain(amount);
   }
 
   public resetWeaponUpgrades(): void {
@@ -433,15 +443,33 @@ export class Player {
     this.canChainStab = true;
   }
 
-  public toggleWeaponSlot(): void {
-    if (this.disposed) return;
-    this.weaponSlot = this.weaponSlot === 'popgun' ? 'shiv' : 'popgun';
-    if (this.weaponSlot === 'shiv') {
+  public selectWeaponSlot(slot: WeaponSlot): boolean {
+    if (this.disposed) return false;
+    if (slot !== 'shiv' && !this.unlockedBottles.has(slot)) {
+      return false;
+    }
+    this.weaponSlot = slot;
+    if (slot === 'shiv') {
       this.isChargingRailgun = false;
       this.isInfraredActive = false;
       this.railgunCharge = 0;
+    } else {
+      this.lastBottleSlot = slot;
     }
     this.updateWeaponVisibility();
+    return true;
+  }
+
+  public toggleWeaponSlot(): void {
+    if (this.disposed) return;
+    if (this.weaponSlot === 'shiv') {
+      const fallback = this.unlockedBottles.has(this.lastBottleSlot)
+        ? this.lastBottleSlot
+        : 'popgun';
+      this.selectWeaponSlot(fallback);
+    } else {
+      this.selectWeaponSlot('shiv');
+    }
   }
 
   private getMaxAirFlaps(): number {
@@ -619,8 +647,10 @@ export class Player {
       return;
     }
     if (this.weaponSlot === 'shiv') {
-      this.weaponSlot = 'popgun';
-      this.updateWeaponVisibility();
+      const fallback = this.unlockedBottles.has(this.lastBottleSlot)
+        ? this.lastBottleSlot
+        : 'popgun';
+      this.selectWeaponSlot(fallback);
     }
     if (this.fizzPressure > 0) {
       this.isChargingRailgun = true;
@@ -761,7 +791,7 @@ export class Player {
     if (
       this.disposed ||
       this.isRushActive ||
-      this.weaponSlot !== 'popgun' ||
+      this.weaponSlot === 'shiv' ||
       this.isChargingRailgun ||
       this.gameMode === 'classic'
     ) {
@@ -1028,6 +1058,7 @@ export class Player {
     this.resetWeaponUpgrades();
     this.resetPerks();
     this.weaponSlot = 'popgun';
+    this.lastBottleSlot = 'popgun';
     this.canChainStab = false;
     this.isDiveBombing = false;
     this.airFlapsRemaining = this.getMaxAirFlaps();
@@ -1108,18 +1139,28 @@ export class Player {
       this.bottomlessFizzTimer = Math.max(0, this.bottomlessFizzTimer - clampedDt);
     }
 
-    // Weapon slot toggle (Q or mouse wheel scroll) at ANY Fizz %
+    // Weapon slot switching (Digit1/2/3 for unlocked bottles, Q or mouse wheel for shiv toggle) at ANY Fizz %
+    if (this.input.consumeKeyPress('Digit1')) {
+      this.selectWeaponSlot('popgun');
+    } else if (this.input.consumeKeyPress('Digit2')) {
+      this.selectWeaponSlot('glacier');
+    } else if (this.input.consumeKeyPress('Digit3')) {
+      this.selectWeaponSlot('prism');
+    }
+
     const wheelDelta = this.input.consumeWheelDelta();
     if (this.input.consumeKeyPress('KeyQ') || wheelDelta !== 0) {
       this.toggleWeaponSlot();
     }
 
-    // Railgun charge progression + Prada Infrared + Focus Slow-Mo drain + instant melee shortcut (F / V / E / Middle Mouse)
+    // Railgun charge progression + Prada Infrared + instant melee shortcut (F / V / E / Middle Mouse)
     if (this.gameMode === 'survival' && !this.isRushActive && this.fizzPressure > 0) {
       if (this.input.isRightMouseDown()) {
         if (this.weaponSlot === 'shiv') {
-          this.weaponSlot = 'popgun';
-          this.updateWeaponVisibility();
+          const fallback = this.unlockedBottles.has(this.lastBottleSlot)
+            ? this.lastBottleSlot
+            : 'popgun';
+          this.selectWeaponSlot(fallback);
         }
         this.isChargingRailgun = true;
         this.isInfraredActive = true;
@@ -1127,9 +1168,6 @@ export class Player {
           1.0,
           this.railgunCharge + clampedDt / GameConfig.combat.railgunChargeTime
         );
-        if (this.focusSlowMoRemaining > 0) {
-          this.focusSlowMoRemaining = Math.max(0, this.focusSlowMoRemaining - clampedDt);
-        }
       } else if (this.isChargingRailgun || this.isInfraredActive) {
         this.handleAltFireRelease();
       }
@@ -1441,8 +1479,33 @@ export class Player {
       }
     }
 
-    // Apex-Only Mid-Air Wing-Glide (Hold Space while airborne & falling: velocity.y <= 0)
-    if (
+    // Apex-Only Mid-Air Wing-Glide & Personal Wing-Brake Hover (Multiplayer-safe: zero global slow-mo)
+    const isAiming = this.isChargingRailgun;
+    const isWingBraking =
+      !this.isGrounded && isAiming && this.focusSlowMoRemaining > 0;
+    if (isWingBraking) {
+      this.isDiveBombing = false;
+      this.isGliding = false;
+      const drainRate = this.hasChronoPerch ? 0.5 : 1.0;
+      this.focusSlowMoRemaining = Math.max(
+        0,
+        this.focusSlowMoRemaining - clampedDt * drainRate
+      );
+      if (this.velocity.y < 0) {
+        this.velocity.y *= Math.pow(
+          GameConfig.player.wingBrakeFallMultiplier,
+          clampedDt * 18
+        );
+      }
+      this.velocity.y -=
+        GameConfig.player.gravity *
+        GameConfig.player.wingBrakeGravityScale *
+        clampedDt;
+      const maxWingBrakeFall = this.hasChronoPerch ? -0.45 : -1.35;
+      if (this.velocity.y < maxWingBrakeFall) {
+        this.velocity.y = maxWingBrakeFall;
+      }
+    } else if (
       !this.isGrounded &&
       !this.isDiveBombing &&
       this.velocity.y <= 0 &&
@@ -1461,21 +1524,7 @@ export class Player {
     } else {
       this.isGliding = false;
       if (!this.isGrounded) {
-        if (
-          this.isInfraredActive &&
-          this.focusSlowMoRemaining > 0 &&
-          this.velocity.y <= 4.0
-        ) {
-          this.velocity.y -=
-            GameConfig.player.gravity *
-            GameConfig.player.focusAirGravityScale *
-            clampedDt;
-          if (this.velocity.y < GameConfig.player.focusAirMaxFallSpeed) {
-            this.velocity.y = GameConfig.player.focusAirMaxFallSpeed;
-          }
-        } else {
-          this.velocity.y -= GameConfig.player.gravity * clampedDt;
-        }
+        this.velocity.y -= GameConfig.player.gravity * clampedDt;
       }
     }
     this.wasGliding = this.isGliding;
@@ -1485,9 +1534,9 @@ export class Player {
     this.integrateAndCollide(clampedDt, colliderSet);
     this.syncBodyMesh();
 
-    // 5b. Aggression-Tied Focus Slow-Mo Recharge & World Time-Scale Smoothing
+    // 5b. Aggression-Tied Wing-Brake Stamina Recharge (Multiplayer-safe: worldTimeScale always 1.0)
     const maxFocusDuration = this.getMaxFocusSlowMoDuration();
-    if (!this.isInfraredActive && this.focusSlowMoRemaining < maxFocusDuration) {
+    if (!isWingBraking && this.focusSlowMoRemaining < maxFocusDuration) {
       const speedForFocus = Math.hypot(this.velocity.x, this.velocity.z);
       const isHighSpeed =
         this.isSliding ||
@@ -1506,23 +1555,7 @@ export class Player {
       );
     }
 
-    const activeSlowMoScale =
-      this.hasChronoPerch && !this.isGrounded
-        ? GameConfig.player.chronoPerchSlowMoScale
-        : GameConfig.player.focusSlowMoScale;
-    const targetTimeScale =
-      this.isInfraredActive && this.focusSlowMoRemaining > 0
-        ? activeSlowMoScale
-        : 1.0;
-    const timeScaleAlpha = Math.min(1, clampedDt * GameConfig.player.focusTimeScaleLerpSpeed);
-    this.worldTimeScale = THREE.MathUtils.lerp(
-      this.worldTimeScale,
-      targetTimeScale,
-      timeScaleAlpha
-    );
-    if (Math.abs(this.worldTimeScale - targetTimeScale) < 1e-3) {
-      this.worldTimeScale = targetTimeScale;
-    }
+    this.worldTimeScale = 1.0;
 
     // Anti-camp elevated perch tracker
     const postFootY = this.position.y - GameConfig.player.cameraHeight;
@@ -1683,6 +1716,8 @@ export class Player {
       this.viewmodelState.isInfraredActive = this.isInfraredActive;
       this.viewmodelState.focusSlowMoRatio = this.getFocusSlowMoRatio();
       this.viewmodelState.weaponSlot = this.weaponSlot;
+      this.viewmodelState.isWingBraking =
+        !this.isGrounded && isAiming && this.focusSlowMoRemaining > 0;
       this.viewmodel.update(clampedDt, this.viewmodelState);
     }
   }
@@ -1749,7 +1784,7 @@ export class Player {
       this.feathers <= 0 ||
       this.gameMode === 'classic' ||
       this.isRushActive ||
-      this.weaponSlot !== 'popgun' ||
+      this.weaponSlot === 'shiv' ||
       this.fizzPressure <= 0 ||
       this.isChargingRailgun ||
       this.input.isRightMouseDown() ||
@@ -2033,7 +2068,26 @@ export class Player {
       }
     }
 
-    this.position.set(curX, nextFootY + cameraHeight, curZ);
+    // Grand Canal / Pit Safety Recovery: emergency wing-splash updraft if dipping into water/pit
+    const nextPosY = nextFootY + cameraHeight;
+    if (nextPosY < -0.55) {
+      this.velocity.y = Math.max(this.velocity.y, 13.5);
+      if (Math.abs(curX) < 6.2) {
+        this.velocity.x = curX < 0 ? -6 : 6;
+      }
+      this.isGrounded = false;
+      this.isSliding = false;
+      this.isDiveBombing = false;
+      this.airFlapsRemaining = this.getMaxAirFlaps();
+      this.airDodgesRemaining = 1;
+      this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
+      if (this.canalUpdraftCooldown <= 0) {
+        this.canalUpdraftCooldown = 0.35;
+        this.events?.onFlap?.();
+      }
+    }
+
+    this.position.set(curX, nextPosY, curZ);
   }
 
   public dispose(): void {

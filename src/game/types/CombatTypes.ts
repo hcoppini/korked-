@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { DistrictId } from './WorldTypes.js';
+import type { DistrictId, WorldId } from './WorldTypes.js';
 
 export type CombatState = 'LOADED' | 'IN_FLIGHT' | 'RUSH';
 export type GameMode = 'survival' | 'classic';
@@ -13,8 +13,11 @@ export type CorkMode =
   | 'enemy_orb'
   | 'sniper_bolt'
   | 'thrown_shiv'
-  | 'shrapnel';
-export type WeaponSlot = 'popgun' | 'shiv';
+  | 'shrapnel'
+  | 'prism_beam'
+  | 'boss_spear'
+  | 'boss_chakram';
+export type WeaponSlot = 'popgun' | 'glacier' | 'prism' | 'shiv';
 export type WardrobeFinish = 'rosso' | 'oro' | 'verde';
 
 export interface WeaponUpgradeStats {
@@ -205,6 +208,15 @@ export type KillSource =
   | 'parry'
   | 'cooler';
 
+export type EnvironmentalKillKind = 'canal' | 'chandelier' | 'bell' | 'prism';
+
+export type PerkRank = 1 | 2;
+
+export interface EquippedPerk {
+  id: FizzPerkId;
+  rank: PerkRank;
+}
+
 export type HitFeedbackKind =
   | 'normal'
   | 'armor_break'
@@ -282,6 +294,9 @@ export interface WeaponViewmodelState {
   wardrobeFinish?: WardrobeFinish;
   isInfraredActive?: boolean;
   focusSlowMoRatio?: number;
+  weaponSlot?: WeaponSlot;
+  isWingBraking?: boolean;
+  parryFlash?: number;
 }
 
 export interface IWeaponViewmodel {
@@ -289,6 +304,7 @@ export interface IWeaponViewmodel {
   triggerFireKick(): void;
   triggerStab(): void;
   triggerReloadPop(): void;
+  triggerParrySlap?(): void;
   dispose(): void;
 }
 
@@ -350,6 +366,10 @@ export interface DoveDebugSnapshot {
   weaponSlot?: WeaponSlot;
   checkpointWave?: number;
   isIntermission?: boolean;
+  worldId?: WorldId;
+  perkRanks?: Record<string, number>;
+  reviveAvailable?: boolean;
+  breadcrumbs?: number;
   audio: {
     unlocked: boolean;
     muted: boolean;

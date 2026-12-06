@@ -88,10 +88,28 @@ const THROWN_SHIV_RADIUS = 0.07;
 const SHRAPNEL_SPEED = 46.0;
 const SHRAPNEL_MAX_BOUNCES = 2;
 const SHRAPNEL_SCALE = 0.65;
+const PRISM_BEAM_SPEED = 62.0;
+const PRISM_BEAM_MAX_BOUNCES = 3;
+const PRISM_BEAM_DIRECT_DAMAGE = 135;
+const PRISM_BEAM_RICOCHET_DAMAGE = 175;
+const BOSS_SPEAR_SPEED = 34.0;
+const BOSS_SPEAR_RADIUS = 0.22;
+const BOSS_CHAKRAM_SPEED = 26.0;
+const BOSS_CHAKRAM_MAX_BOUNCES = 2;
+const BOSS_CHAKRAM_RADIUS = 0.28;
 const PINBALL_MAX_BOUNCES = 8;
 const PINBALL_RADIUS_GROWTH = 1.25;
 const PINBALL_SPEED_GROWTH = 1.15;
 const PINBALL_MAGNETISM_STEP_DEG = 4;
+
+function isEnemyProjectileMode(mode: CorkMode): boolean {
+  return (
+    mode === 'enemy_orb' ||
+    mode === 'sniper_bolt' ||
+    mode === 'boss_spear' ||
+    mode === 'boss_chakram'
+  );
+}
 
 // Shared geometries, materials, and pools (zero per-shot leak)
 let _corkGeo: THREE.CylinderGeometry | null = null;
@@ -102,6 +120,12 @@ let _sniperBoltGeo: THREE.CylinderGeometry | null = null;
 let _shivShaftGeo: THREE.ConeGeometry | null = null;
 let _shivOliveGeo: THREE.SphereGeometry | null = null;
 let _shivBandGeo: THREE.CylinderGeometry | null = null;
+let _prismCoreGeo: THREE.CylinderGeometry | null = null;
+let _prismHaloGeo: THREE.TorusGeometry | null = null;
+let _bossSpearGeo: THREE.ConeGeometry | null = null;
+let _bossSpearShaftGeo: THREE.CylinderGeometry | null = null;
+let _bossChakramGeo: THREE.TorusGeometry | null = null;
+let _bossChakramInnerGeo: THREE.TorusGeometry | null = null;
 let _corkMat: THREE.MeshLambertMaterial | null = null;
 let _railCorkMat: THREE.MeshBasicMaterial | null = null;
 let _bandMat: THREE.MeshBasicMaterial | null = null;
@@ -116,6 +140,12 @@ let _parriedOrbMat: THREE.MeshBasicMaterial | null = null;
 let _shivShaftMat: THREE.MeshLambertMaterial | null = null;
 let _shivOliveMat: THREE.MeshLambertMaterial | null = null;
 let _shivBandMat: THREE.MeshBasicMaterial | null = null;
+let _prismCoreMat: THREE.MeshBasicMaterial | null = null;
+let _prismHaloMat: THREE.MeshBasicMaterial | null = null;
+let _prismGoldMat: THREE.MeshBasicMaterial | null = null;
+let _bossSpearMat: THREE.MeshBasicMaterial | null = null;
+let _bossSpearGlowMat: THREE.MeshBasicMaterial | null = null;
+let _bossChakramMat: THREE.MeshBasicMaterial | null = null;
 let _trailMat: THREE.MeshBasicMaterial | null = null;
 let _sharedTrailIndexAttr: THREE.Uint16BufferAttribute | null = null;
 const _trailPool: THREE.BufferGeometry[] = [];
@@ -766,6 +796,12 @@ function ensureSharedVisualResources(): {
   shivShaftGeo: THREE.ConeGeometry;
   shivOliveGeo: THREE.SphereGeometry;
   shivBandGeo: THREE.CylinderGeometry;
+  prismCoreGeo: THREE.CylinderGeometry;
+  prismHaloGeo: THREE.TorusGeometry;
+  bossSpearGeo: THREE.ConeGeometry;
+  bossSpearShaftGeo: THREE.CylinderGeometry;
+  bossChakramGeo: THREE.TorusGeometry;
+  bossChakramInnerGeo: THREE.TorusGeometry;
   corkMat: THREE.MeshLambertMaterial;
   railCorkMat: THREE.MeshBasicMaterial;
   bandMat: THREE.MeshBasicMaterial;
@@ -780,6 +816,12 @@ function ensureSharedVisualResources(): {
   shivShaftMat: THREE.MeshLambertMaterial;
   shivOliveMat: THREE.MeshLambertMaterial;
   shivBandMat: THREE.MeshBasicMaterial;
+  prismCoreMat: THREE.MeshBasicMaterial;
+  prismHaloMat: THREE.MeshBasicMaterial;
+  prismGoldMat: THREE.MeshBasicMaterial;
+  bossSpearMat: THREE.MeshBasicMaterial;
+  bossSpearGlowMat: THREE.MeshBasicMaterial;
+  bossChakramMat: THREE.MeshBasicMaterial;
   trailMat: THREE.MeshBasicMaterial;
 } {
   if (!_corkGeo) {
@@ -811,6 +853,29 @@ function ensureSharedVisualResources(): {
   if (!_shivBandGeo) {
     _shivBandGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.055, 6);
     _shivBandGeo.rotateX(Math.PI / 2);
+  }
+  if (!_prismCoreGeo) {
+    _prismCoreGeo = new THREE.CylinderGeometry(0.092, 0.062, 0.3, 6);
+    _prismCoreGeo.rotateX(Math.PI / 2);
+  }
+  if (!_prismHaloGeo) {
+    _prismHaloGeo = new THREE.TorusGeometry(0.16, 0.025, 6, 12);
+  }
+  if (!_bossSpearGeo) {
+    _bossSpearGeo = new THREE.ConeGeometry(0.095, 0.78, 8);
+    _bossSpearGeo.rotateX(Math.PI / 2);
+  }
+  if (!_bossSpearShaftGeo) {
+    _bossSpearShaftGeo = new THREE.CylinderGeometry(0.038, 0.052, 0.56, 8);
+    _bossSpearShaftGeo.rotateX(Math.PI / 2);
+  }
+  if (!_bossChakramGeo) {
+    _bossChakramGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 18);
+    _bossChakramGeo.rotateX(Math.PI / 2);
+  }
+  if (!_bossChakramInnerGeo) {
+    _bossChakramInnerGeo = new THREE.TorusGeometry(0.19, 0.026, 6, 14);
+    _bossChakramInnerGeo.rotateX(Math.PI / 2);
   }
   if (!_corkMat) {
     _corkMat = new THREE.MeshLambertMaterial({
@@ -894,6 +959,40 @@ function ensureSharedVisualResources(): {
       color: 0xe74c3c,
     });
   }
+  if (!_prismCoreMat) {
+    _prismCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xc084fc,
+    });
+  }
+  if (!_prismHaloMat) {
+    _prismHaloMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9,
+    });
+  }
+  if (!_prismGoldMat) {
+    _prismGoldMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+    });
+  }
+  if (!_bossSpearMat) {
+    _bossSpearMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+    });
+  }
+  if (!_bossSpearGlowMat) {
+    _bossSpearGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.88,
+    });
+  }
+  if (!_bossChakramMat) {
+    _bossChakramMat = new THREE.MeshBasicMaterial({
+      color: 0xffd32a,
+    });
+  }
   if (!_trailMat) {
     _trailMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -913,6 +1012,12 @@ function ensureSharedVisualResources(): {
     shivShaftGeo: _shivShaftGeo,
     shivOliveGeo: _shivOliveGeo,
     shivBandGeo: _shivBandGeo,
+    prismCoreGeo: _prismCoreGeo,
+    prismHaloGeo: _prismHaloGeo,
+    bossSpearGeo: _bossSpearGeo,
+    bossSpearShaftGeo: _bossSpearShaftGeo,
+    bossChakramGeo: _bossChakramGeo,
+    bossChakramInnerGeo: _bossChakramInnerGeo,
     corkMat: _corkMat,
     railCorkMat: _railCorkMat,
     bandMat: _bandMat,
@@ -927,6 +1032,12 @@ function ensureSharedVisualResources(): {
     shivShaftMat: _shivShaftMat,
     shivOliveMat: _shivOliveMat,
     shivBandMat: _shivBandMat,
+    prismCoreMat: _prismCoreMat,
+    prismHaloMat: _prismHaloMat,
+    prismGoldMat: _prismGoldMat,
+    bossSpearMat: _bossSpearMat,
+    bossSpearGlowMat: _bossSpearGlowMat,
+    bossChakramMat: _bossChakramMat,
     trailMat: _trailMat,
   };
 }
@@ -1854,6 +1965,27 @@ export class CorkProjectile {
       this.maxSkyLife = 2.2;
       this.projectileRadius = GameConfig.combat.sniperBoltRadius;
       this.piercing = false;
+    } else if (this.mode === 'prism_beam') {
+      speed = customSpeed ?? PRISM_BEAM_SPEED;
+      this.maxBounces = PRISM_BEAM_MAX_BOUNCES;
+      this.maxLife = 2.6;
+      this.maxSkyLife = 2.0;
+      this.projectileRadius = GameConfig.combat.corkRadius * 1.1;
+      this.piercing = false;
+    } else if (this.mode === 'boss_spear') {
+      speed = customSpeed ?? BOSS_SPEAR_SPEED;
+      this.maxBounces = 0;
+      this.maxLife = 2.8;
+      this.maxSkyLife = 2.8;
+      this.projectileRadius = BOSS_SPEAR_RADIUS;
+      this.piercing = false;
+    } else if (this.mode === 'boss_chakram') {
+      speed = customSpeed ?? BOSS_CHAKRAM_SPEED;
+      this.maxBounces = BOSS_CHAKRAM_MAX_BOUNCES;
+      this.maxLife = 4.2;
+      this.maxSkyLife = 4.2;
+      this.projectileRadius = BOSS_CHAKRAM_RADIUS;
+      this.piercing = false;
     } else {
       speed = customSpeed ?? GameConfig.combat.corkSpeed;
       this.maxBounces = GameConfig.combat.maxBounces;
@@ -1928,6 +2060,72 @@ export class CorkProjectile {
 
       this.visualGroup.add(bolt);
       this.visualGroup.add(halo);
+    } else if (this.mode === 'boss_spear') {
+      const spearTip = new THREE.Mesh(res.bossSpearGeo, res.bossSpearMat);
+      spearTip.position.z = 0.2;
+      spearTip.castShadow = false;
+      spearTip.receiveShadow = false;
+      spearTip.raycast = NOOP_RAYCAST;
+      this.orbMesh = spearTip;
+
+      const spearShaft = new THREE.Mesh(res.bossSpearShaftGeo, res.bossSpearGlowMat);
+      spearShaft.position.z = -0.18;
+      spearShaft.castShadow = false;
+      spearShaft.receiveShadow = false;
+      spearShaft.raycast = NOOP_RAYCAST;
+
+      const halo = new THREE.Mesh(res.orbHaloGeo, res.enemyHaloMat);
+      halo.scale.setScalar(0.8);
+      halo.castShadow = false;
+      halo.receiveShadow = false;
+      halo.raycast = NOOP_RAYCAST;
+      this.orbHaloMesh = halo;
+
+      this.visualGroup.add(spearTip);
+      this.visualGroup.add(spearShaft);
+      this.visualGroup.add(halo);
+    } else if (this.mode === 'boss_chakram') {
+      const chakram = new THREE.Mesh(res.bossChakramGeo, res.bossChakramMat);
+      chakram.castShadow = false;
+      chakram.receiveShadow = false;
+      chakram.raycast = NOOP_RAYCAST;
+      this.orbMesh = chakram;
+
+      const innerRing = new THREE.Mesh(res.bossChakramInnerGeo, res.bossSpearGlowMat);
+      innerRing.castShadow = false;
+      innerRing.receiveShadow = false;
+      innerRing.raycast = NOOP_RAYCAST;
+
+      const halo = new THREE.Mesh(res.orbHaloGeo, res.enemyHaloMat);
+      halo.scale.setScalar(1.25);
+      halo.castShadow = false;
+      halo.receiveShadow = false;
+      halo.raycast = NOOP_RAYCAST;
+      this.orbHaloMesh = halo;
+
+      this.visualGroup.add(chakram);
+      this.visualGroup.add(innerRing);
+      this.visualGroup.add(halo);
+    } else if (this.mode === 'prism_beam') {
+      const prismCore = new THREE.Mesh(res.prismCoreGeo, res.prismCoreMat);
+      prismCore.castShadow = false;
+      prismCore.receiveShadow = false;
+      prismCore.raycast = NOOP_RAYCAST;
+
+      const prismHalo = new THREE.Mesh(res.prismHaloGeo, res.prismHaloMat);
+      prismHalo.castShadow = false;
+      prismHalo.receiveShadow = false;
+      prismHalo.raycast = NOOP_RAYCAST;
+
+      const prismGoldBand = new THREE.Mesh(res.bandGeo, res.prismGoldMat);
+      prismGoldBand.position.z = -0.04;
+      prismGoldBand.castShadow = false;
+      prismGoldBand.receiveShadow = false;
+      prismGoldBand.raycast = NOOP_RAYCAST;
+
+      this.visualGroup.add(prismCore);
+      this.visualGroup.add(prismHalo);
+      this.visualGroup.add(prismGoldBand);
     } else if (this.mode === 'thrown_shiv') {
       const shaft = new THREE.Mesh(res.shivShaftGeo, res.shivShaftMat);
       shaft.castShadow = false;
@@ -2043,29 +2241,47 @@ export class CorkProjectile {
     return Math.max(0, effectiveMaxBounces - this.bounceCount);
   }
 
+  public getDamage(): number {
+    if (this.mode === 'prism_beam') {
+      return this.bounceCount >= 1
+        ? PRISM_BEAM_RICOCHET_DAMAGE
+        : PRISM_BEAM_DIRECT_DAMAGE;
+    }
+    if (this.mode === 'railgun') {
+      return this.bounceCount >= 1 ? 250 : 180;
+    }
+    if (this.isParried) {
+      return 180;
+    }
+    return this.bounceCount >= 1
+      ? GameConfig.combat.ricochetDamage
+      : GameConfig.combat.directDamage;
+  }
+
   public setThermalHighlight(state: 'none' | 'infrared' | 'locked'): void {
-    if (
-      this.isDead ||
-      this.isParried ||
-      (this.mode !== 'enemy_orb' && this.mode !== 'sniper_bolt')
-    ) {
+    if (this.isDead || this.isParried || !isEnemyProjectileMode(this.mode)) {
       return;
     }
     if (this.thermalHighlight === state) return;
     this.thermalHighlight = state;
 
     const res = ensureSharedVisualResources();
-    const isBolt = this.mode === 'sniper_bolt';
 
     if (this.orbMesh) {
+      let baseMat: THREE.MeshBasicMaterial = res.enemyOrbMat;
+      if (this.mode === 'sniper_bolt') {
+        baseMat = res.sniperBoltMat;
+      } else if (this.mode === 'boss_spear') {
+        baseMat = res.bossSpearMat;
+      } else if (this.mode === 'boss_chakram') {
+        baseMat = res.bossChakramMat;
+      }
       this.orbMesh.material =
         state === 'locked'
           ? res.lockedOrbMat
           : state === 'infrared'
             ? res.thermalOrbMat
-            : isBolt
-              ? res.sniperBoltMat
-              : res.enemyOrbMat;
+            : baseMat;
     }
     if (this.orbHaloMesh) {
       this.orbHaloMesh.material =
@@ -2074,18 +2290,20 @@ export class CorkProjectile {
           : state === 'infrared'
             ? res.thermalHaloMat
             : res.enemyHaloMat;
+      let baseScale = 1.0;
+      if (this.mode === 'sniper_bolt') {
+        baseScale = 0.65;
+      } else if (this.mode === 'boss_spear') {
+        baseScale = 0.8;
+      } else if (this.mode === 'boss_chakram') {
+        baseScale = 1.25;
+      }
       const haloScale =
         state === 'locked'
-          ? isBolt
-            ? 1.15
-            : 1.55
+          ? baseScale + 0.5
           : state === 'infrared'
-            ? isBolt
-              ? 0.95
-              : 1.38
-            : isBolt
-              ? 0.65
-              : 1.0;
+            ? baseScale + 0.35
+            : baseScale;
       this.orbHaloMesh.scale.setScalar(haloScale);
     }
   }
@@ -2098,7 +2316,7 @@ export class CorkProjectile {
   public static simulatePreview(
     startPos: THREE.Vector3,
     startDir: THREE.Vector3,
-    mode: 'railgun' | 'classic' | 'snap',
+    mode: 'railgun' | 'classic' | 'snap' | 'prism_beam',
     maxWallBounces: number,
     bankWalls: THREE.Object3D[],
     targets: readonly (ProjectileTarget | THREE.Object3D)[],
@@ -2115,7 +2333,9 @@ export class CorkProjectile {
         : 0);
     const radius = isRailgun
       ? GameConfig.combat.corkRadius * 1.15
-      : GameConfig.combat.corkRadius;
+      : mode === 'prism_beam'
+        ? GameConfig.combat.corkRadius * 1.1
+        : GameConfig.combat.corkRadius;
     const minClearance = radius + 0.005;
 
     populateAliveTargets(targets);
@@ -2267,7 +2487,7 @@ export class CorkProjectile {
   public static previewTrajectory(
     startPos: THREE.Vector3,
     startDir: THREE.Vector3,
-    mode: 'railgun' | 'classic' | 'snap',
+    mode: 'railgun' | 'classic' | 'snap' | 'prism_beam',
     maxWallBounces: number,
     bankWalls: THREE.Object3D[],
     targets: readonly (ProjectileTarget | THREE.Object3D)[],
@@ -2297,6 +2517,12 @@ export class CorkProjectile {
     _shivShaftGeo?.dispose();
     _shivOliveGeo?.dispose();
     _shivBandGeo?.dispose();
+    _prismCoreGeo?.dispose();
+    _prismHaloGeo?.dispose();
+    _bossSpearGeo?.dispose();
+    _bossSpearShaftGeo?.dispose();
+    _bossChakramGeo?.dispose();
+    _bossChakramInnerGeo?.dispose();
     _corkMat?.dispose();
     _railCorkMat?.dispose();
     _bandMat?.dispose();
@@ -2311,6 +2537,12 @@ export class CorkProjectile {
     _shivShaftMat?.dispose();
     _shivOliveMat?.dispose();
     _shivBandMat?.dispose();
+    _prismCoreMat?.dispose();
+    _prismHaloMat?.dispose();
+    _prismGoldMat?.dispose();
+    _bossSpearMat?.dispose();
+    _bossSpearGlowMat?.dispose();
+    _bossChakramMat?.dispose();
     _trailMat?.dispose();
     _corkGeo = null;
     _bandGeo = null;
@@ -2320,6 +2552,12 @@ export class CorkProjectile {
     _shivShaftGeo = null;
     _shivOliveGeo = null;
     _shivBandGeo = null;
+    _prismCoreGeo = null;
+    _prismHaloGeo = null;
+    _bossSpearGeo = null;
+    _bossSpearShaftGeo = null;
+    _bossChakramGeo = null;
+    _bossChakramInnerGeo = null;
     _corkMat = null;
     _railCorkMat = null;
     _bandMat = null;
@@ -2334,6 +2572,12 @@ export class CorkProjectile {
     _shivShaftMat = null;
     _shivOliveMat = null;
     _shivBandMat = null;
+    _prismCoreMat = null;
+    _prismHaloMat = null;
+    _prismGoldMat = null;
+    _bossSpearMat = null;
+    _bossSpearGlowMat = null;
+    _bossChakramMat = null;
     _trailMat = null;
     _sharedTrailIndexAttr = null;
 
@@ -2433,6 +2677,9 @@ export class CorkProjectile {
     if (this.mode === 'railgun') {
       headHex = isRicochet ? 0xfff59d : GameConfig.colors.railgunTrail;
       widthBoost = isRicochet ? 1.75 : 1.5;
+    } else if (this.mode === 'prism_beam') {
+      headHex = isRicochet ? 0xfde047 : 0x38bdf8;
+      widthBoost = isRicochet ? 1.55 : 1.35;
     } else if (this.mode === 'thrown_shiv') {
       headHex = 0xfff3b0;
       widthBoost = 0.75;
@@ -2444,6 +2691,12 @@ export class CorkProjectile {
     } else if (this.mode === 'sniper_bolt' && !this.isParried) {
       headHex = GameConfig.colors.sniperBoltColor;
       widthBoost = 1.15;
+    } else if (this.mode === 'boss_spear' && !this.isParried) {
+      headHex = 0xfde047;
+      widthBoost = 1.3;
+    } else if (this.mode === 'boss_chakram' && !this.isParried) {
+      headHex = 0xffd32a;
+      widthBoost = 1.45;
     } else if (this.isParried) {
       headHex = 0xffd32a;
       widthBoost = 1.5;
@@ -2825,13 +3078,20 @@ export class CorkProjectile {
     this.particles?.emitBreadcrumbBurst(hitPoint, isRicochet ? 8 : 4);
     this.hit = true;
 
+    const shouldPierceArmor =
+      this.pierceArmor || (this.mode === 'prism_beam' && this.bounceCount >= 1);
     const meta: HitMeta = {
       mode: this.mode,
       direction: dir,
       isParried: this.isParried,
     };
-    if (this.pierceArmor) {
-      (meta as HitMeta & { pierceArmor?: boolean }).pierceArmor = true;
+    const extendedMeta = meta as HitMeta & {
+      pierceArmor?: boolean;
+      damage?: number;
+    };
+    extendedMeta.damage = this.getDamage();
+    if (shouldPierceArmor) {
+      extendedMeta.pierceArmor = true;
     }
 
     if (matched && isProjectileTarget(matched)) {
@@ -2844,7 +3104,7 @@ export class CorkProjectile {
         this.bounceCount,
         meta
       );
-      if (this.pierceArmor && !result.killed && matched.isAlive()) {
+      if (shouldPierceArmor && !result.killed && matched.isAlive()) {
         // Drill through Enforcer front helmet clang and/or Boss multi-feather armor
         let drillGuard = 0;
         while (
@@ -3278,7 +3538,11 @@ export class CorkProjectile {
       _tmpDir.copy(this.velocity).divideScalar(Math.sqrt(curSpeedSq));
       this.orientMeshToDirection(_tmpDir);
     }
-    this.visualGroup.rotation.z += stepDt * 18;
+    if (this.mode === 'boss_chakram') {
+      this.visualGroup.rotation.y += stepDt * 24;
+    } else {
+      this.visualGroup.rotation.z += stepDt * 18;
+    }
 
     // Update crossed dual-plane ribbon trail
     this.pushTrailPoint(this.mesh.position, false);

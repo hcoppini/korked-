@@ -52,6 +52,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   private readonly swayGroup: THREE.Group;
   private readonly popgunGroup: THREE.Group;
   private readonly toothpickGroup: THREE.Group;
+  private readonly rightWingGroup: THREE.Group;
+  private readonly leftWingGroup: THREE.Group;
+  private readonly rightWingFanGroup: THREE.Group;
+  private readonly leftWingFanGroup: THREE.Group;
   private readonly corkPlugMesh: THREE.Mesh;
   private readonly muzzleFlashMesh: THREE.Mesh;
 
@@ -71,7 +75,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   private baseGlassEmissive: number = 0x0a2614;
   private readonly glowColorScratch = new THREE.Color();
   private readonly goldGlowColor = new THREE.Color(0xfbbf24);
+  private readonly prismVioletColor = new THREE.Color(0x9333ea);
   private lastFinish: WardrobeFinish | null = null;
+  private lastBottleSlot: WeaponSlot | null = null;
+  private activeBottleSlot: WeaponSlot = 'popgun';
 
   private readonly geometries = new Set<THREE.BufferGeometry>();
   private readonly materials = new Set<THREE.Material>();
@@ -83,12 +90,21 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   private rushBlend: number = 0.0;
   private chargeBlend: number = 0.0;
   private glideBlend: number = 0.0;
+  private wingBrakeBlend: number = 0.0;
   private fireKick: number = 0.0;
   private reloadPop: number = 0.0;
+  private parryFlash: number = 0.0;
   private flashTimer: number = 0.0;
   private bubbleClock: number = 0.0;
+  private wingFlutterClock: number = 0.0;
+  private shivTwirlClock: number = 0.0;
+  private shivTwirlAngle: number = 0.0;
   private localStabProgress: number = 0.0;
   private localStabActive: boolean = false;
+
+  private wingCovertMat!: THREE.MeshLambertMaterial;
+  private wingTipMat!: THREE.MeshLambertMaterial;
+  private wingBarMat!: THREE.MeshLambertMaterial;
 
   constructor(camera: THREE.Camera) {
     this.camera = camera;
@@ -97,10 +113,16 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.swayGroup = new THREE.Group();
     this.popgunGroup = new THREE.Group();
     this.toothpickGroup = new THREE.Group();
+    this.rightWingGroup = new THREE.Group();
+    this.leftWingGroup = new THREE.Group();
+    this.rightWingFanGroup = new THREE.Group();
+    this.leftWingFanGroup = new THREE.Group();
 
     this.root.add(this.swayGroup);
     this.swayGroup.add(this.popgunGroup);
     this.swayGroup.add(this.toothpickGroup);
+    this.swayGroup.add(this.rightWingGroup);
+    this.swayGroup.add(this.leftWingGroup);
 
     const { corkPlug, muzzleFlash, fizzGauge, fizzGaugeMat, chargeRing, chargeRingMat } =
       this.buildPopgun();
@@ -111,6 +133,9 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.chargeRingMesh = chargeRing;
     this.chargeRingMat = chargeRingMat;
     this.buildToothpick();
+    this.initWingMaterials();
+    this.buildWing(this.rightWingGroup, this.rightWingFanGroup, 'right');
+    this.buildWing(this.leftWingGroup, this.leftWingFanGroup, 'left');
 
     this.popgunGroup.position.set(POPGUN_REST_X, POPGUN_REST_Y, POPGUN_REST_Z);
     this.toothpickGroup.position.set(
@@ -449,9 +474,152 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     trimBack.position.set(0, 0, 0.105);
   }
 
-  private applyWardrobeFinish(finish: WardrobeFinish): void {
-    if (finish === this.lastFinish) return;
+  private initWingMaterials(): void {
+    this.wingCovertMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+    this.wingTipMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    this.wingBarMat = new THREE.MeshLambertMaterial({
+      color: 0xf1f5f9,
+      emissive: 0x334155,
+      emissiveIntensity: 0.12,
+    });
+  }
+
+  private buildWing(
+    wingGroup: THREE.Group,
+    fanGroup: THREE.Group,
+    side: 'left' | 'right'
+  ): void {
+    const sign = side === 'right' ? 1 : -1;
+
+    // Wrist & forearm covert base wrapping grip point
+    const wristGeo = new THREE.BoxGeometry(0.068, 0.034, 0.088);
+    const wrist = this.addPart(wingGroup, wristGeo, this.wingCovertMat);
+    wrist.position.set(0.018 * sign, -0.004, 0.025);
+    wrist.rotation.z = -0.14 * sign;
+
+    // Upper slate-blue covert feather mantle
+    const covertGeo = new THREE.BoxGeometry(0.115, 0.022, 0.095);
+    const covert = this.addPart(wingGroup, covertGeo, this.wingCovertMat);
+    covert.position.set(0.056 * sign, 0.009, 0.032);
+    covert.rotation.set(0.04, -0.16 * sign, -0.1 * sign);
+
+    // Classic Rock Dove double wing-bar: crisp white stripe + charcoal accent
+    const barWhiteGeo = new THREE.BoxGeometry(0.118, 0.012, 0.02);
+    const barWhite = this.addPart(wingGroup, barWhiteGeo, this.wingBarMat);
+    barWhite.position.set(0.068 * sign, 0.017, 0.016);
+    barWhite.rotation.set(0.04, -0.22 * sign, -0.1 * sign);
+
+    const barDarkGeo = new THREE.BoxGeometry(0.118, 0.011, 0.015);
+    const barDark = this.addPart(wingGroup, barDarkGeo, this.wingTipMat);
+    barDark.position.set(0.072 * sign, 0.016, -0.004);
+    barDark.rotation.set(0.04, -0.22 * sign, -0.1 * sign);
+
+    // Articulated fan subgroup for layered primary flight feathers
+    fanGroup.position.set(0.058 * sign, 0.004, 0.01);
+    wingGroup.add(fanGroup);
+
+    const featherSpecs: Array<{
+      len: number;
+      width: number;
+      x: number;
+      y: number;
+      z: number;
+      ry: number;
+      rz: number;
+      mat: THREE.Material;
+    }> = [
+      {
+        len: 0.11,
+        width: 0.028,
+        x: 0.042,
+        y: -0.002,
+        z: 0.016,
+        ry: -0.18,
+        rz: -0.08,
+        mat: this.wingCovertMat,
+      },
+      {
+        len: 0.132,
+        width: 0.028,
+        x: 0.056,
+        y: -0.004,
+        z: -0.004,
+        ry: -0.32,
+        rz: -0.05,
+        mat: this.wingCovertMat,
+      },
+      {
+        len: 0.155,
+        width: 0.026,
+        x: 0.07,
+        y: -0.006,
+        z: -0.024,
+        ry: -0.46,
+        rz: -0.02,
+        mat: this.wingTipMat,
+      },
+      {
+        len: 0.175,
+        width: 0.024,
+        x: 0.082,
+        y: -0.008,
+        z: -0.044,
+        ry: -0.6,
+        rz: 0.02,
+        mat: this.wingTipMat,
+      },
+      {
+        len: 0.186,
+        width: 0.022,
+        x: 0.09,
+        y: -0.01,
+        z: -0.064,
+        ry: -0.74,
+        rz: 0.05,
+        mat: this.wingTipMat,
+      },
+    ];
+
+    for (let i = 0; i < featherSpecs.length; i++) {
+      const spec = featherSpecs[i];
+      const featherGeo = new THREE.BoxGeometry(spec.len, 0.011, spec.width);
+      const feather = this.addPart(fanGroup, featherGeo, spec.mat);
+      feather.position.set(spec.x * sign, spec.y, spec.z);
+      feather.rotation.set(0, spec.ry * sign, spec.rz * sign);
+    }
+  }
+
+  private applyBottleStyle(finish: WardrobeFinish, slot?: WeaponSlot): void {
+    const effectiveSlot: WeaponSlot =
+      slot === 'glacier' || slot === 'prism' || slot === 'popgun'
+        ? slot
+        : this.activeBottleSlot;
+    this.activeBottleSlot = effectiveSlot;
+
+    if (finish === this.lastFinish && effectiveSlot === this.lastBottleSlot) {
+      return;
+    }
     this.lastFinish = finish;
+    this.lastBottleSlot = effectiveSlot;
+
+    if (effectiveSlot === 'glacier') {
+      this.baseGlassEmissive = 0x06b6d4;
+      this.glassMat.color.setHex(0x0e7490);
+      this.glassMat.emissive.setHex(0x06b6d4);
+      this.stripeMat.color.setHex(0x38bdf8);
+      this.foilMat.color.setHex(0xe0f2fe);
+      return;
+    }
+
+    if (effectiveSlot === 'prism') {
+      this.baseGlassEmissive = 0x9333ea;
+      this.glassMat.color.setHex(0x6d28d9);
+      this.glassMat.emissive.setHex(0x9333ea);
+      this.stripeMat.color.setHex(0xc084fc);
+      this.foilMat.color.setHex(0xfde047);
+      return;
+    }
+
     const pal = FINISH_PALETTE[finish] ?? FINISH_PALETTE.rosso;
     this.baseGlassEmissive = pal.glassEmissive;
     this.glassMat.color.setHex(pal.glass);
@@ -477,6 +645,11 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.reloadPop = 1.0;
   }
 
+  public triggerParrySlap(): void {
+    if (this.disposed) return;
+    this.parryFlash = 1.0;
+  }
+
   public setVisible(visible: boolean): void {
     if (this.disposed) return;
     this.root.visible = visible;
@@ -493,11 +666,14 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     const step = Math.min(dt, 0.05);
     const isBulletTime =
       Boolean(state.isInfraredActive) && (state.focusSlowMoRatio ?? 0) > 0.01;
-    this.bubbleClock += step * (1.4 + state.railgunCharge * 5.0 + (isBulletTime ? 1.8 : 0));
+    const isWingBraking = Boolean(state.isWingBraking);
+    const isWingSpread = Boolean(state.isGliding || isWingBraking);
 
-    if (state.wardrobeFinish) {
-      this.applyWardrobeFinish(state.wardrobeFinish);
-    }
+    this.bubbleClock += step * (1.4 + state.railgunCharge * 5.0 + (isBulletTime ? 1.8 : 0));
+    this.wingFlutterClock += step * (isWingSpread ? 18.0 : 4.0);
+
+    const activeFinish = state.wardrobeFinish ?? this.lastFinish ?? 'rosso';
+    this.applyBottleStyle(activeFinish, state.weaponSlot);
 
     // 1. Modal weapon & seated cork visibility
     const showToothpick =
@@ -509,9 +685,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     // 2. Smooth locomotion weights
     const targetGrounded = state.isGrounded ? 1.0 : 0.22;
     const targetSpeed = Math.min(Math.max(state.moveSpeedRatio, 0), 1.5);
-    const targetRush = state.isRush || state.weaponSlot === 'shiv' ? 1.0 : 0.0;
+    const targetRush = showToothpick ? 1.0 : 0.0;
     const targetCharge = state.isChargingRailgun ? state.railgunCharge : 0.0;
     const targetGlide = state.isGliding ? 1.0 : 0.0;
+    const targetWingBrake = isWingBraking ? 1.0 : 0.0;
 
     this.groundedWeight +=
       (targetGrounded - this.groundedWeight) * (1 - Math.exp(-10 * step));
@@ -520,6 +697,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.rushBlend += (targetRush - this.rushBlend) * (1 - Math.exp(-14 * step));
     this.chargeBlend += (targetCharge - this.chargeBlend) * (1 - Math.exp(-18 * step));
     this.glideBlend += (targetGlide - this.glideBlend) * (1 - Math.exp(-10 * step));
+    this.wingBrakeBlend +=
+      (targetWingBrake - this.wingBrakeBlend) * (1 - Math.exp(-14 * step));
+
+    const wingSpreadBlend = Math.min(1, Math.max(this.glideBlend, this.wingBrakeBlend));
 
     // Figure-8 movement sway + air float + rush/glide tilt
     const swayAmt = this.speedWeight * this.groundedWeight * (1 - this.chargeBlend * 0.65);
@@ -534,12 +715,18 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       0.04 * this.rushBlend +
       0.06 * this.glideBlend;
 
-    // 3. Popgun fire kick, muzzle flash, diegetic fizz gauge & charge vibration
+    // 3. Popgun fire kick, muzzle flash, parry slap decay, diegetic fizz gauge & charge vibration
     this.fireKick *= Math.exp(-16 * step);
     if (this.fireKick < 0.001) this.fireKick = 0;
 
     this.reloadPop *= Math.exp(-14 * step);
     if (this.reloadPop < 0.001) this.reloadPop = 0;
+
+    if (state.parryFlash !== undefined && state.parryFlash > this.parryFlash) {
+      this.parryFlash = Math.min(1, state.parryFlash);
+    }
+    this.parryFlash *= Math.exp(-11 * step);
+    if (this.parryFlash < 0.001) this.parryFlash = 0;
 
     if (this.flashTimer > 0) {
       this.flashTimer = Math.max(0, this.flashTimer - step);
@@ -552,7 +739,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       this.muzzleFlashMesh.rotation.z += step * 28;
     }
 
-    // Diegetic Fizz-Pressure Gauge scale & color + reactive fizz glow (Railgun charge / Bullet-Time)
+    // Diegetic Fizz-Pressure Gauge scale & color + reactive fizz glow (Railgun charge / Bullet-Time / Glacier & Prism tints)
     const pressureFrac = THREE.MathUtils.clamp(state.fizzPressure, 0, 1);
     const bulletTimePulse = isBulletTime
       ? 0.55 + 0.25 * Math.sin(this.bubbleClock * 3.2)
@@ -563,13 +750,23 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     );
 
     this.glowColorScratch.setHex(this.baseGlassEmissive);
+    if (this.activeBottleSlot === 'prism') {
+      const prismCycle = 0.5 + 0.5 * Math.sin(this.bubbleClock * 2.4);
+      this.glowColorScratch.copy(this.prismVioletColor).lerp(this.goldGlowColor, prismCycle * 0.65);
+    }
     if (fizzGlowLevel > 0.01) {
       this.glowColorScratch.lerp(this.goldGlowColor, Math.min(0.72, fizzGlowLevel * 0.72));
     }
+    const baseEmissiveBoost =
+      this.activeBottleSlot === 'prism'
+        ? 0.65
+        : this.activeBottleSlot === 'glacier'
+          ? 0.55
+          : 0.35;
     this.glassMat.emissive.copy(this.glowColorScratch);
-    this.glassMat.emissiveIntensity = 0.35 + fizzGlowLevel * 0.95;
+    this.glassMat.emissiveIntensity = baseEmissiveBoost + fizzGlowLevel * 0.95;
     this.foilMat.emissiveIntensity = 0.18 + fizzGlowLevel * 0.75;
-    this.crestGlowMat.emissiveIntensity = 0.20 + fizzGlowLevel * 1.1;
+    this.crestGlowMat.emissiveIntensity = 0.2 + fizzGlowLevel * 1.1;
 
     this.fizzGaugeMesh.visible = pressureFrac > 0.01;
     this.fizzGaugeMesh.scale.z = Math.max(0.02, pressureFrac);
@@ -580,6 +777,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       this.fizzGaugeMat.color.setHex(0x7dd3fc);
     } else if (pressureFrac <= 0.26) {
       this.fizzGaugeMat.color.setHex(0xf97316);
+    } else if (this.activeBottleSlot === 'glacier') {
+      this.fizzGaugeMat.color.setHex(0x67e8f9);
+    } else if (this.activeBottleSlot === 'prism') {
+      this.fizzGaugeMat.color.setHex(0xd8b4fe);
     } else {
       this.fizzGaugeMat.color.setHex(0x34d399);
     }
@@ -641,7 +842,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     const creep = state.isChargingRailgun ? state.railgunCharge * 0.045 : 0;
     this.corkPlugMesh.position.z = CORK_REST_Z - this.reloadPop * 0.05 - creep;
 
-    // 4. Toothpick shiv rush posture & stab thrust
+    // 4. Toothpick shiv rush posture, twirl flourish & stab thrust
     let stabP = 0;
     if (state.isStabbing) {
       this.localStabActive = false;
@@ -659,10 +860,24 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     }
 
     const thrust = stabP > 0 ? Math.pow(Math.sin(stabP * Math.PI), 0.7) : 0;
+    const isShivSlot = state.weaponSlot === 'shiv';
+    if (isShivSlot && stabP === 0) {
+      this.shivTwirlClock += step * (1.0 + this.speedWeight * 1.8);
+      if (this.speedWeight > 0.7) {
+        // Sprint flourish continuous spin
+        this.shivTwirlAngle = (this.shivTwirlAngle + step * 9.5) % (Math.PI * 2);
+      } else {
+        const idleTwirlTarget = Math.sin(this.shivTwirlClock * 2.6) * 0.44;
+        this.shivTwirlAngle +=
+          (idleTwirlTarget - this.shivTwirlAngle) * (1 - Math.exp(-10 * step));
+      }
+    } else {
+      this.shivTwirlAngle *= Math.exp(-18 * step);
+      if (Math.abs(this.shivTwirlAngle) < 0.001) this.shivTwirlAngle = 0;
+    }
+
     const rushBreath =
-      state.isRush || state.weaponSlot === 'shiv'
-        ? Math.sin(state.bobPhase * 0.5) * 0.008
-        : 0;
+      state.isRush || isShivSlot ? Math.sin(state.bobPhase * 0.5) * 0.008 : 0;
 
     this.toothpickGroup.position.set(
       TOOTHPICK_REST_X - thrust * 0.09,
@@ -670,10 +885,107 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       TOOTHPICK_REST_Z - thrust * 0.3
     );
     this.toothpickGroup.rotation.set(
-      TOOTHPICK_ROT_X - thrust * 0.26,
+      TOOTHPICK_ROT_X - thrust * 0.26 + Math.sin(this.shivTwirlAngle) * 0.08,
       TOOTHPICK_ROT_Y + thrust * 0.14,
-      TOOTHPICK_ROT_Z + thrust * 0.55
+      TOOTHPICK_ROT_Z + thrust * 0.55 + this.shivTwirlAngle
     );
+
+    // 5. 1st-Person Feathered Pigeon Wings (Right: grip bottle / twirl shiv / wing-brake; Left: tucked / reload / parry slap / wing-brake)
+    const flutterR = Math.sin(this.wingFlutterClock) * wingSpreadBlend;
+    const flutterL = Math.sin(this.wingFlutterClock + 1.1) * wingSpreadBlend;
+
+    // Right Wing base grip (interpolated between bottle neck & toothpick handle)
+    const bottleGripX = this.popgunGroup.position.x + 0.024;
+    const bottleGripY = this.popgunGroup.position.y - 0.018;
+    const bottleGripZ = this.popgunGroup.position.z - 0.125;
+    const shivGripX = this.toothpickGroup.position.x + 0.015;
+    const shivGripY = this.toothpickGroup.position.y - 0.015;
+    const shivGripZ = this.toothpickGroup.position.z + 0.05;
+
+    const rGripX = THREE.MathUtils.lerp(bottleGripX, shivGripX, this.rushBlend);
+    const rGripY = THREE.MathUtils.lerp(bottleGripY, shivGripY, this.rushBlend);
+    const rGripZ = THREE.MathUtils.lerp(bottleGripZ, shivGripZ, this.rushBlend);
+    const rGripRx = THREE.MathUtils.lerp(
+      0.2 + this.fireKick * 0.18,
+      0.32 - thrust * 0.25,
+      this.rushBlend
+    );
+    const rGripRy = THREE.MathUtils.lerp(0.38, 0.45, this.rushBlend);
+    const rGripRz = THREE.MathUtils.lerp(
+      0.72,
+      0.48 + Math.sin(this.shivTwirlAngle) * 0.28,
+      this.rushBlend
+    );
+
+    // Right Wing fanned peripheral silhouette when Wing-Gliding / Wing-Braking
+    const rGlideX = 0.35;
+    const rGlideY = -0.25 + flutterR * 0.022;
+    const rGlideZ = -0.43;
+    this.rightWingGroup.position.set(
+      THREE.MathUtils.lerp(rGripX, rGlideX, wingSpreadBlend),
+      THREE.MathUtils.lerp(rGripY, rGlideY, wingSpreadBlend),
+      THREE.MathUtils.lerp(rGripZ, rGlideZ, wingSpreadBlend)
+    );
+    this.rightWingGroup.rotation.set(
+      THREE.MathUtils.lerp(rGripRx, 0.12 + flutterR * 0.14, wingSpreadBlend),
+      THREE.MathUtils.lerp(rGripRy, -0.28, wingSpreadBlend),
+      THREE.MathUtils.lerp(rGripRz, -0.18 + flutterR * 0.12, wingSpreadBlend)
+    );
+    this.rightWingFanGroup.scale.set(0.78 + wingSpreadBlend * 0.44, 1, 1);
+    this.rightWingFanGroup.rotation.y = -0.32 * wingSpreadBlend;
+
+    // Left Wing: Idle tucked -> Wing-Glide/Brake flare -> Reload reach -> Parry / Quick-Shiv backhand slap
+    const lIdleX = -0.31;
+    const lIdleY = -0.27 + Math.sin(this.bubbleClock * 1.6) * 0.005;
+    const lIdleZ = -0.44;
+    const lIdleRx = 0.18;
+    const lIdleRy = -0.55;
+    const lIdleRz = -0.68;
+
+    const lGlideX = -0.35;
+    const lGlideY = -0.25 + flutterL * 0.022;
+    const lGlideZ = -0.43;
+    const lGlideRx = 0.12 + flutterL * 0.14;
+    const lGlideRy = 0.28;
+    const lGlideRz = 0.18 - flutterL * 0.12;
+
+    let lX = THREE.MathUtils.lerp(lIdleX, lGlideX, wingSpreadBlend);
+    let lY = THREE.MathUtils.lerp(lIdleY, lGlideY, wingSpreadBlend);
+    let lZ = THREE.MathUtils.lerp(lIdleZ, lGlideZ, wingSpreadBlend);
+    let lRx = THREE.MathUtils.lerp(lIdleRx, lGlideRx, wingSpreadBlend);
+    let lRy = THREE.MathUtils.lerp(lIdleRy, lGlideRy, wingSpreadBlend);
+    let lRz = THREE.MathUtils.lerp(lIdleRz, lGlideRz, wingSpreadBlend);
+
+    // Reload: reach across to bottle muzzle to twist wire cage & thumb-seat cork
+    const reloadArc = Math.sin(this.reloadPop * Math.PI);
+    if (reloadArc > 0.001) {
+      const reloadTwist = Math.sin(this.reloadPop * Math.PI * 2.0);
+      lX = THREE.MathUtils.lerp(lX, this.popgunGroup.position.x - 0.12, reloadArc);
+      lY = THREE.MathUtils.lerp(lY, this.popgunGroup.position.y + 0.03, reloadArc);
+      lZ = THREE.MathUtils.lerp(lZ, this.popgunGroup.position.z - 0.24, reloadArc);
+      lRx = THREE.MathUtils.lerp(lRx, 0.35, reloadArc);
+      lRy = THREE.MathUtils.lerp(lRy, 0.42 + reloadTwist * 0.28, reloadArc);
+      lRz = THREE.MathUtils.lerp(lRz, 0.22 + reloadTwist * 0.42, reloadArc);
+    }
+
+    // Parry / Quick-Shiv: crisp backhand wing slap forward
+    const parryArc = this.parryFlash > 0 ? Math.sin(this.parryFlash * Math.PI) : 0;
+    const stabSlap = stabP > 0 ? Math.pow(Math.sin(stabP * Math.PI), 0.75) : 0;
+    const slap = Math.max(parryArc, stabSlap);
+    if (slap > 0.001) {
+      lX = THREE.MathUtils.lerp(lX, -0.02, slap);
+      lY = THREE.MathUtils.lerp(lY, -0.14, slap);
+      lZ = THREE.MathUtils.lerp(lZ, -0.58, slap);
+      lRx = THREE.MathUtils.lerp(lRx, -0.24, slap);
+      lRy = THREE.MathUtils.lerp(lRy, 0.96, slap);
+      lRz = THREE.MathUtils.lerp(lRz, 0.56, slap);
+    }
+
+    this.leftWingGroup.position.set(lX, lY, lZ);
+    this.leftWingGroup.rotation.set(lRx, lRy, lRz);
+    const leftFanAmt = Math.min(1, wingSpreadBlend + slap * 0.6);
+    this.leftWingFanGroup.scale.set(0.78 + leftFanAmt * 0.44, 1, 1);
+    this.leftWingFanGroup.rotation.y = 0.32 * leftFanAmt;
   }
 
   public dispose(): void {

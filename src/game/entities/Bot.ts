@@ -44,33 +44,55 @@ interface SharedBotAssets {
   pupilGeo: THREE.SphereGeometry;
   beakGeo: THREE.ConeGeometry;
   wingGeo: THREE.BoxGeometry;
+  wingBarGeo: THREE.BoxGeometry;
   tailGeo: THREE.BoxGeometry;
   shoeUpperGeo: THREE.BoxGeometry;
   shoeSoleGeo: THREE.BoxGeometry;
   shoeToeGeo: THREE.BoxGeometry;
   armorPlumeGeo: THREE.ConeGeometry;
   armorTrimGeo: THREE.BoxGeometry;
-  helmetBucketGeo: THREE.CylinderGeometry;
-  helmetRimGeo: THREE.CylinderGeometry;
-  helmetBandGeo: THREE.CylinderGeometry;
-  helmetCrestGeo: THREE.BoxGeometry;
-  pauldronGeo: THREE.SphereGeometry;
-  pauldronRimGeo: THREE.CylinderGeometry;
-  runnerCapCrownGeo: THREE.CylinderGeometry;
-  runnerCapVisorGeo: THREE.BoxGeometry;
+  // Enforcer: Bialetti Moka Espresso-Pot armor geometries
+  mokaHelmetBodyGeo: THREE.CylinderGeometry;
+  mokaHelmetLidGeo: THREE.CylinderGeometry;
+  mokaHelmetKnobGeo: THREE.CylinderGeometry;
+  mokaHelmetSpoutGeo: THREE.ConeGeometry;
+  mokaChestLowerGeo: THREE.CylinderGeometry;
+  mokaChestWaistGeo: THREE.CylinderGeometry;
+  mokaValveGeo: THREE.CylinderGeometry;
+  mokaHandleTopGeo: THREE.BoxGeometry;
+  mokaHandleSideGeo: THREE.BoxGeometry;
+  mokaHandleBotGeo: THREE.BoxGeometry;
+  // Runner: Gondolier Vault Dove geometries
+  gondolierHatBrimGeo: THREE.CylinderGeometry;
+  gondolierHatCrownGeo: THREE.CylinderGeometry;
+  gondolierHatRibbonGeo: THREE.CylinderGeometry;
+  gondolierHatStripeGeo: THREE.CylinderGeometry;
   runnerVestGeo: THREE.CylinderGeometry;
   runnerVestStripeGeo: THREE.CylinderGeometry;
-  lobberToqueBandGeo: THREE.CylinderGeometry;
-  lobberToqueCrownGeo: THREE.SphereGeometry;
-  lobberApronBibGeo: THREE.BoxGeometry;
+  gondolaOarShaftGeo: THREE.BoxGeometry;
+  gondolaOarBladeGeo: THREE.BoxGeometry;
+  gondolaOarTrimGeo: THREE.BoxGeometry;
+  // Lobber: Piazza Spritz / Pasticceria Mortar Dove geometries
+  lobberCapBandGeo: THREE.CylinderGeometry;
+  lobberCapTrimGeo: THREE.CylinderGeometry;
+  lobberCapCrownGeo: THREE.SphereGeometry;
+  lobberWaistcoatGeo: THREE.CylinderGeometry;
+  lobberShirtFrontGeo: THREE.BoxGeometry;
   lobberApronSkirtGeo: THREE.BoxGeometry;
   lobberApronTieGeo: THREE.CylinderGeometry;
-  sniperBeretCrownGeo: THREE.CylinderGeometry;
-  sniperBeretBandGeo: THREE.CylinderGeometry;
+  lobberCopperShakerGeo: THREE.CylinderGeometry;
+  lobberCopperBaseGeo: THREE.CylinderGeometry;
+  // Sniper: Venetian Plague-Mask Sniper geometries
+  plagueHatBrimGeo: THREE.CylinderGeometry;
+  plagueHatCrownGeo: THREE.CylinderGeometry;
+  plagueHatBandGeo: THREE.CylinderGeometry;
+  plagueMaskFaceGeo: THREE.SphereGeometry;
+  plagueBeakUpperGeo: THREE.ConeGeometry;
+  plagueBeakTipGeo: THREE.ConeGeometry;
+  plagueLensGeo: THREE.CylinderGeometry;
+  plagueLensRimGeo: THREE.TorusGeometry;
   sniperScopeHousingGeo: THREE.CylinderGeometry;
   sniperScopeGlintGeo: THREE.OctahedronGeometry;
-  scarfNeckGeo: THREE.TorusGeometry;
-  scarfTailGeo: THREE.BoxGeometry;
   popgunBarrelGeo: THREE.CylinderGeometry;
   popgunGripGeo: THREE.CylinderGeometry;
   popgunRingGeo: THREE.CylinderGeometry;
@@ -81,44 +103,45 @@ interface SharedBotAssets {
   oliveGeo: THREE.SphereGeometry;
   bottleLabelGeo: THREE.CylinderGeometry;
   sniperBarrelGeo: THREE.CylinderGeometry;
-  sniperVisorGeo: THREE.BoxGeometry;
   sniperLaserGeo: THREE.CylinderGeometry;
   hitProxyGeo: THREE.CylinderGeometry;
-  // Shared role materials
-  runnerBodyMat: THREE.MeshLambertMaterial;
-  runnerWingMat: THREE.MeshLambertMaterial;
-  runnerHeadMat: THREE.MeshLambertMaterial;
-  runnerCapCrownMat: THREE.MeshLambertMaterial;
-  runnerCapVisorMat: THREE.MeshLambertMaterial;
-  runnerVestMat: THREE.MeshLambertMaterial;
-  runnerVestStripeMat: THREE.MeshLambertMaterial;
-  runnerShoeMat: THREE.MeshLambertMaterial;
-  lobberBodyMat: THREE.MeshLambertMaterial;
-  lobberWingMat: THREE.MeshLambertMaterial;
-  lobberBreastMat: THREE.MeshLambertMaterial;
-  lobberToqueMat: THREE.MeshLambertMaterial;
+  // Unified Common Flock Rock Dove materials
+  rockDoveBodyMat: THREE.MeshLambertMaterial;
+  rockDoveHeadMat: THREE.MeshLambertMaterial;
+  rockDoveBreastMat: THREE.MeshLambertMaterial;
+  rockDoveWingMat: THREE.MeshLambertMaterial;
+  rockDoveWingBarMat: THREE.MeshLambertMaterial;
+  rockDoveTailMat: THREE.MeshLambertMaterial;
+  rockDoveShoeMat: THREE.MeshLambertMaterial;
+  // Gondolier (Runner) materials
+  gondolierStrawMat: THREE.MeshLambertMaterial;
+  gondolierCrimsonMat: THREE.MeshLambertMaterial;
+  gondolierWhiteMat: THREE.MeshLambertMaterial;
+  gondolaOarWoodMat: THREE.MeshLambertMaterial;
+  gondolaOarTrimMat: THREE.MeshLambertMaterial;
+  // Piazza Spritz / Pasticceria (Lobber) materials
+  lobberCapMat: THREE.MeshLambertMaterial;
+  lobberWaistcoatMat: THREE.MeshLambertMaterial;
   lobberApronMat: THREE.MeshLambertMaterial;
   lobberApronTieMat: THREE.MeshLambertMaterial;
-  enforcerBodyMat: THREE.MeshLambertMaterial;
-  enforcerWingMat: THREE.MeshLambertMaterial;
-  helmetBandMat: THREE.MeshLambertMaterial;
-  pauldronMat: THREE.MeshLambertMaterial;
-  sniperBodyMat: THREE.MeshLambertMaterial;
-  sniperWingMat: THREE.MeshLambertMaterial;
-  sniperVisorMat: THREE.MeshBasicMaterial;
-  sniperBeretMat: THREE.MeshLambertMaterial;
+  copperShakerMat: THREE.MeshLambertMaterial;
+  // Bialetti Moka Espresso-Pot (Enforcer) materials
+  mokaAluminumMat: THREE.MeshLambertMaterial;
+  mokaBakeliteMat: THREE.MeshLambertMaterial;
+  mokaBrassMat: THREE.MeshLambertMaterial;
+  // Venetian Plague-Mask (Sniper) materials
+  plagueHatMat: THREE.MeshLambertMaterial;
+  plagueMaskMat: THREE.MeshLambertMaterial;
+  plagueLensMat: THREE.MeshBasicMaterial;
+  plagueBrassMat: THREE.MeshLambertMaterial;
+  sniperBarrelMat: THREE.MeshLambertMaterial;
   sniperGlintMat: THREE.MeshBasicMaterial;
-  scarfMat: THREE.MeshLambertMaterial;
-  helmetMetalMat: THREE.MeshLambertMaterial;
-  helmetCrestMat: THREE.MeshLambertMaterial;
-  breastMat: THREE.MeshLambertMaterial;
+  // Shared Rock Dove anatomy & weapon materials
   neckMat: THREE.MeshLambertMaterial;
   neckHighlightMat: THREE.MeshLambertMaterial;
   eyeMat: THREE.MeshBasicMaterial;
   pupilMat: THREE.MeshBasicMaterial;
   beakMat: THREE.MeshLambertMaterial;
-  tailMat: THREE.MeshLambertMaterial;
-  shoeMat: THREE.MeshLambertMaterial;
   shoeAccentMat: THREE.MeshLambertMaterial;
   armorPlumeMat: THREE.MeshLambertMaterial;
   armorTrimMat: THREE.MeshLambertMaterial;
@@ -167,6 +190,7 @@ function getSharedAssets(): SharedBotAssets {
   beakGeo.rotateX(Math.PI / 2);
 
   const wingGeo = new THREE.BoxGeometry(0.10, 0.34, 0.50);
+  const wingBarGeo = new THREE.BoxGeometry(0.114, 0.29, 0.052);
   const tailGeo = new THREE.BoxGeometry(0.28, 0.06, 0.36);
 
   const shoeUpperGeo = new THREE.BoxGeometry(0.15, 0.14, 0.27);
@@ -176,40 +200,67 @@ function getSharedAssets(): SharedBotAssets {
   const armorPlumeGeo = new THREE.ConeGeometry(0.085, 0.28, 5);
   const armorTrimGeo = new THREE.BoxGeometry(0.11, 0.04, 0.14);
 
-  const helmetBucketGeo = new THREE.CylinderGeometry(0.24, 0.26, 0.24, 10);
-  const helmetRimGeo = new THREE.CylinderGeometry(0.29, 0.29, 0.045, 10);
-  const helmetBandGeo = new THREE.CylinderGeometry(0.256, 0.268, 0.075, 10);
-  const helmetCrestGeo = new THREE.BoxGeometry(0.48, 0.20, 0.095);
+  // Enforcer: 8-sided Bialetti Moka Espresso-Pot armor
+  const mokaHelmetBodyGeo = new THREE.CylinderGeometry(0.275, 0.215, 0.26, 8);
+  const mokaHelmetLidGeo = new THREE.CylinderGeometry(0.18, 0.28, 0.075, 8);
+  const mokaHelmetKnobGeo = new THREE.CylinderGeometry(0.068, 0.048, 0.095, 8);
+  const mokaHelmetSpoutGeo = new THREE.ConeGeometry(0.055, 0.13, 4);
+  mokaHelmetSpoutGeo.rotateX(Math.PI / 2 - 0.35);
+  const mokaChestLowerGeo = new THREE.CylinderGeometry(0.365, 0.435, 0.25, 8);
+  mokaChestLowerGeo.scale(1.0, 1.0, 1.24);
+  const mokaChestWaistGeo = new THREE.CylinderGeometry(0.33, 0.355, 0.065, 8);
+  mokaChestWaistGeo.scale(1.0, 1.0, 1.22);
+  const mokaValveGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.055, 6);
+  mokaValveGeo.rotateZ(Math.PI / 2);
+  const mokaHandleTopGeo = new THREE.BoxGeometry(0.16, 0.036, 0.05);
+  const mokaHandleSideGeo = new THREE.BoxGeometry(0.038, 0.18, 0.05);
+  const mokaHandleBotGeo = new THREE.BoxGeometry(0.14, 0.036, 0.05);
 
-  const pauldronGeo = new THREE.SphereGeometry(0.20, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  pauldronGeo.scale(1.12, 0.85, 1.25);
-  const pauldronRimGeo = new THREE.CylinderGeometry(0.21, 0.215, 0.045, 8);
-  pauldronRimGeo.scale(1.12, 1.0, 1.25);
-
-  const runnerCapCrownGeo = new THREE.CylinderGeometry(0.20, 0.22, 0.11, 10);
-  const runnerCapVisorGeo = new THREE.BoxGeometry(0.28, 0.032, 0.20);
-  const runnerVestGeo = new THREE.CylinderGeometry(0.382, 0.382, 0.22, 10);
+  // Runner: Gondolier Vault Dove boater hat, striped jersey & gondola oar
+  const gondolierHatBrimGeo = new THREE.CylinderGeometry(0.37, 0.37, 0.026, 14);
+  const gondolierHatCrownGeo = new THREE.CylinderGeometry(0.20, 0.205, 0.11, 14);
+  const gondolierHatRibbonGeo = new THREE.CylinderGeometry(0.208, 0.21, 0.048, 14);
+  const gondolierHatStripeGeo = new THREE.CylinderGeometry(0.211, 0.212, 0.016, 14);
+  const runnerVestGeo = new THREE.CylinderGeometry(0.382, 0.382, 0.24, 12);
   runnerVestGeo.scale(1.0, 1.0, 1.32);
-  const runnerVestStripeGeo = new THREE.CylinderGeometry(0.388, 0.388, 0.065, 10);
+  const runnerVestStripeGeo = new THREE.CylinderGeometry(0.389, 0.389, 0.04, 12);
   runnerVestStripeGeo.scale(1.0, 1.0, 1.32);
+  const gondolaOarShaftGeo = new THREE.BoxGeometry(0.036, 0.036, 1.08);
+  const gondolaOarBladeGeo = new THREE.BoxGeometry(0.145, 0.022, 0.36);
+  const gondolaOarTrimGeo = new THREE.BoxGeometry(0.056, 0.052, 0.065);
 
-  const lobberToqueBandGeo = new THREE.CylinderGeometry(0.215, 0.21, 0.13, 10);
-  const lobberToqueCrownGeo = new THREE.SphereGeometry(0.26, 9, 7);
-  lobberToqueCrownGeo.scale(1.0, 0.92, 1.0);
-  const lobberApronBibGeo = new THREE.BoxGeometry(0.26, 0.20, 0.07);
-  const lobberApronSkirtGeo = new THREE.BoxGeometry(0.42, 0.36, 0.10);
-  const lobberApronTieGeo = new THREE.CylinderGeometry(0.375, 0.375, 0.045, 10);
-  lobberApronTieGeo.scale(1.0, 1.0, 1.30);
+  // Lobber: Venetian café waistcoat/apron, tilted baker/waiter cap & copper shaker
+  const lobberCapBandGeo = new THREE.CylinderGeometry(0.205, 0.195, 0.085, 10);
+  const lobberCapTrimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.025, 10);
+  const lobberCapCrownGeo = new THREE.SphereGeometry(0.235, 9, 7);
+  lobberCapCrownGeo.scale(1.05, 0.60, 1.05);
+  const lobberWaistcoatGeo = new THREE.CylinderGeometry(0.382, 0.385, 0.24, 10);
+  lobberWaistcoatGeo.scale(1.0, 1.0, 1.31);
+  const lobberShirtFrontGeo = new THREE.BoxGeometry(0.15, 0.22, 0.06);
+  const lobberApronSkirtGeo = new THREE.BoxGeometry(0.42, 0.32, 0.09);
+  const lobberApronTieGeo = new THREE.CylinderGeometry(0.388, 0.388, 0.046, 10);
+  lobberApronTieGeo.scale(1.0, 1.0, 1.31);
+  const lobberCopperShakerGeo = new THREE.CylinderGeometry(0.076, 0.072, 0.085, 8);
+  lobberCopperShakerGeo.rotateX(Math.PI / 2);
+  const lobberCopperBaseGeo = new THREE.CylinderGeometry(0.078, 0.068, 0.06, 8);
+  lobberCopperBaseGeo.rotateX(Math.PI / 2);
 
-  const sniperBeretCrownGeo = new THREE.CylinderGeometry(0.24, 0.19, 0.09, 10);
-  const sniperBeretBandGeo = new THREE.CylinderGeometry(0.195, 0.195, 0.04, 10);
-  const sniperScopeHousingGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.14, 8);
+  // Sniper: Venetian Plague-Mask & wide-brim Medico della Peste hat
+  const plagueHatBrimGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.028, 14);
+  const plagueHatCrownGeo = new THREE.CylinderGeometry(0.20, 0.22, 0.16, 12);
+  const plagueHatBandGeo = new THREE.CylinderGeometry(0.223, 0.226, 0.036, 12);
+  const plagueMaskFaceGeo = new THREE.SphereGeometry(0.222, 8, 7);
+  plagueMaskFaceGeo.scale(0.98, 0.92, 0.72);
+  const plagueBeakUpperGeo = new THREE.ConeGeometry(0.088, 0.42, 7);
+  plagueBeakUpperGeo.rotateX(Math.PI / 2 + 0.24);
+  const plagueBeakTipGeo = new THREE.ConeGeometry(0.044, 0.18, 7);
+  plagueBeakTipGeo.rotateX(Math.PI / 2 + 0.58);
+  const plagueLensGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.028, 12);
+  plagueLensGeo.rotateX(Math.PI / 2);
+  const plagueLensRimGeo = new THREE.TorusGeometry(0.070, 0.012, 6, 12);
+  const sniperScopeHousingGeo = new THREE.CylinderGeometry(0.044, 0.044, 0.15, 8);
   sniperScopeHousingGeo.rotateX(Math.PI / 2);
-  const sniperScopeGlintGeo = new THREE.OctahedronGeometry(0.068, 0);
-
-  const scarfNeckGeo = new THREE.TorusGeometry(0.23, 0.065, 6, 12);
-  scarfNeckGeo.rotateX(Math.PI / 2);
-  const scarfTailGeo = new THREE.BoxGeometry(0.11, 0.05, 0.32);
+  const sniperScopeGlintGeo = new THREE.OctahedronGeometry(0.070, 0);
 
   const popgunBarrelGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.14, 8);
   popgunBarrelGeo.rotateX(Math.PI / 2);
@@ -231,7 +282,6 @@ function getSharedAssets(): SharedBotAssets {
   oliveGeo.scale(1.0, 1.0, 1.28);
   const sniperBarrelGeo = new THREE.CylinderGeometry(0.024, 0.030, 0.42, 8);
   sniperBarrelGeo.rotateX(Math.PI / 2);
-  const sniperVisorGeo = new THREE.BoxGeometry(0.32, 0.08, 0.14);
   const sniperLaserGeo = new THREE.CylinderGeometry(0.026, 0.026, 1.0, 6);
   sniperLaserGeo.rotateX(Math.PI / 2);
   sniperLaserGeo.translate(0, 0, 0.5);
@@ -252,33 +302,51 @@ function getSharedAssets(): SharedBotAssets {
     pupilGeo,
     beakGeo,
     wingGeo,
+    wingBarGeo,
     tailGeo,
     shoeUpperGeo,
     shoeSoleGeo,
     shoeToeGeo,
     armorPlumeGeo,
     armorTrimGeo,
-    helmetBucketGeo,
-    helmetRimGeo,
-    helmetBandGeo,
-    helmetCrestGeo,
-    pauldronGeo,
-    pauldronRimGeo,
-    runnerCapCrownGeo,
-    runnerCapVisorGeo,
+    mokaHelmetBodyGeo,
+    mokaHelmetLidGeo,
+    mokaHelmetKnobGeo,
+    mokaHelmetSpoutGeo,
+    mokaChestLowerGeo,
+    mokaChestWaistGeo,
+    mokaValveGeo,
+    mokaHandleTopGeo,
+    mokaHandleSideGeo,
+    mokaHandleBotGeo,
+    gondolierHatBrimGeo,
+    gondolierHatCrownGeo,
+    gondolierHatRibbonGeo,
+    gondolierHatStripeGeo,
     runnerVestGeo,
     runnerVestStripeGeo,
-    lobberToqueBandGeo,
-    lobberToqueCrownGeo,
-    lobberApronBibGeo,
+    gondolaOarShaftGeo,
+    gondolaOarBladeGeo,
+    gondolaOarTrimGeo,
+    lobberCapBandGeo,
+    lobberCapTrimGeo,
+    lobberCapCrownGeo,
+    lobberWaistcoatGeo,
+    lobberShirtFrontGeo,
     lobberApronSkirtGeo,
     lobberApronTieGeo,
-    sniperBeretCrownGeo,
-    sniperBeretBandGeo,
+    lobberCopperShakerGeo,
+    lobberCopperBaseGeo,
+    plagueHatBrimGeo,
+    plagueHatCrownGeo,
+    plagueHatBandGeo,
+    plagueMaskFaceGeo,
+    plagueBeakUpperGeo,
+    plagueBeakTipGeo,
+    plagueLensGeo,
+    plagueLensRimGeo,
     sniperScopeHousingGeo,
     sniperScopeGlintGeo,
-    scarfNeckGeo,
-    scarfTailGeo,
     popgunBarrelGeo,
     popgunGripGeo,
     popgunRingGeo,
@@ -289,101 +357,130 @@ function getSharedAssets(): SharedBotAssets {
     oliveGeo,
     bottleLabelGeo,
     sniperBarrelGeo,
-    sniperVisorGeo,
     sniperLaserGeo,
     hitProxyGeo,
-    runnerBodyMat: new THREE.MeshLambertMaterial({ color: 0x2d3436 }),
-    runnerWingMat: new THREE.MeshLambertMaterial({ color: 0x1e272e }),
-    runnerHeadMat: new THREE.MeshLambertMaterial({ color: 0x485460 }),
-    runnerCapCrownMat: new THREE.MeshLambertMaterial({
-      color: 0xffb703,
-      emissive: 0x7c4d00,
-      emissiveIntensity: 0.24,
-    }),
-    runnerCapVisorMat: new THREE.MeshLambertMaterial({
-      color: 0xf97316,
-      emissive: 0x6b2800,
-      emissiveIntensity: 0.22,
-    }),
-    runnerVestMat: new THREE.MeshLambertMaterial({
-      color: 0xffb703,
-      emissive: 0x7c4d00,
-      emissiveIntensity: 0.24,
-    }),
-    runnerVestStripeMat: new THREE.MeshLambertMaterial({
+    // Unified Street Rock Dove palette
+    rockDoveBodyMat: new THREE.MeshLambertMaterial({ color: 0x64748b }),
+    rockDoveHeadMat: new THREE.MeshLambertMaterial({ color: 0x475569 }),
+    rockDoveBreastMat: new THREE.MeshLambertMaterial({ color: 0x94a3b8 }),
+    rockDoveWingMat: new THREE.MeshLambertMaterial({ color: 0xcbd5e1 }),
+    rockDoveWingBarMat: new THREE.MeshLambertMaterial({ color: 0x1e293b }),
+    rockDoveTailMat: new THREE.MeshLambertMaterial({ color: 0x334155 }),
+    rockDoveShoeMat: new THREE.MeshLambertMaterial({
       color: 0xf97316,
       emissive: 0x7c2d12,
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.18,
     }),
-    runnerShoeMat: new THREE.MeshLambertMaterial({
-      color: 0xf97316,
-      emissive: 0x7c2d12,
+    // Runner: Gondolier Vault Dove
+    gondolierStrawMat: new THREE.MeshLambertMaterial({
+      color: 0xf3d382,
+      emissive: 0x785b18,
+      emissiveIntensity: 0.18,
+    }),
+    gondolierCrimsonMat: new THREE.MeshLambertMaterial({
+      color: 0xc0392b,
+      emissive: 0x5c140e,
       emissiveIntensity: 0.22,
     }),
-    lobberBodyMat: new THREE.MeshLambertMaterial({ color: 0xf8fafc }),
-    lobberWingMat: new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }),
-    lobberBreastMat: new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    lobberToqueMat: new THREE.MeshLambertMaterial({
+    gondolierWhiteMat: new THREE.MeshLambertMaterial({
       color: 0xf8fafc,
       emissive: 0x334155,
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.12,
+    }),
+    gondolaOarWoodMat: new THREE.MeshLambertMaterial({
+      color: 0x9a5b25,
+      emissive: 0x451a03,
+      emissiveIntensity: 0.16,
+    }),
+    gondolaOarTrimMat: new THREE.MeshLambertMaterial({
+      color: 0xd97706,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.22,
+    }),
+    // Lobber: Piazza Spritz / Pasticceria Mortar Dove
+    lobberCapMat: new THREE.MeshLambertMaterial({
+      color: 0xf8fafc,
+      emissive: 0x334155,
+      emissiveIntensity: 0.18,
+    }),
+    lobberWaistcoatMat: new THREE.MeshLambertMaterial({
+      color: 0x1e293b,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.16,
     }),
     lobberApronMat: new THREE.MeshLambertMaterial({
       color: 0xf8fafc,
       emissive: 0x475569,
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.16,
     }),
     lobberApronTieMat: new THREE.MeshLambertMaterial({
-      color: 0x34d399,
-      emissive: 0x065f46,
-      emissiveIntensity: 0.3,
+      color: 0xea580c,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.26,
     }),
-    enforcerBodyMat: new THREE.MeshLambertMaterial({ color: 0x1a1d24 }),
-    enforcerWingMat: new THREE.MeshLambertMaterial({ color: 0x111318 }),
-    helmetBandMat: new THREE.MeshLambertMaterial({
-      color: 0xd97706,
-      emissive: 0x78350f,
-      emissiveIntensity: 0.35,
+    copperShakerMat: new THREE.MeshLambertMaterial({
+      color: 0xc86d3b,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.28,
     }),
-    pauldronMat: new THREE.MeshLambertMaterial({
-      color: 0xf59e0b,
-      emissive: 0x78350f,
-      emissiveIntensity: 0.38,
-    }),
-    sniperBodyMat: new THREE.MeshLambertMaterial({ color: GameConfig.colors.sniperBody }),
-    sniperWingMat: new THREE.MeshLambertMaterial({ color: GameConfig.colors.sniperWing }),
-    sniperVisorMat: new THREE.MeshBasicMaterial({ color: GameConfig.colors.sniperLaser }),
-    sniperBeretMat: new THREE.MeshLambertMaterial({
-      color: 0x2563eb,
-      emissive: 0x1d4ed8,
-      emissiveIntensity: 0.35,
-    }),
-    sniperGlintMat: new THREE.MeshBasicMaterial({
-      color: 0x7dd3fc,
-      toneMapped: false,
-    }),
-    scarfMat: new THREE.MeshLambertMaterial({ color: 0xfacc15 }),
-    helmetMetalMat: new THREE.MeshLambertMaterial({
+    // Enforcer: Bialetti Moka Espresso-Pot
+    mokaAluminumMat: new THREE.MeshLambertMaterial({
       color: 0xcbd5e1,
       emissive: 0x334155,
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.24,
     }),
-    helmetCrestMat: new THREE.MeshLambertMaterial({
+    mokaBakeliteMat: new THREE.MeshLambertMaterial({
+      color: 0x111827,
+      emissive: 0x030712,
+      emissiveIntensity: 0.12,
+    }),
+    mokaBrassMat: new THREE.MeshLambertMaterial({
+      color: 0xd97706,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.28,
+    }),
+    // Sniper: Venetian Plague-Mask
+    plagueHatMat: new THREE.MeshLambertMaterial({
+      color: 0x111827,
+      emissive: 0x030712,
+      emissiveIntensity: 0.15,
+    }),
+    plagueMaskMat: new THREE.MeshLambertMaterial({
+      color: 0xf5f0e1,
+      emissive: 0x44403c,
+      emissiveIntensity: 0.14,
+    }),
+    plagueLensMat: new THREE.MeshBasicMaterial({ color: 0x090d16 }),
+    plagueBrassMat: new THREE.MeshLambertMaterial({
+      color: 0xd97706,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.3,
+    }),
+    sniperBarrelMat: new THREE.MeshLambertMaterial({
+      color: 0x1e293b,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.2,
+    }),
+    sniperGlintMat: new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
-      emissive: 0x92400e,
-      emissiveIntensity: 0.42,
+      toneMapped: false,
     }),
-    breastMat: new THREE.MeshLambertMaterial({ color: 0x94a3b8 }),
-    neckMat: new THREE.MeshLambertMaterial({ color: 0x7e22ce }),
-    neckHighlightMat: new THREE.MeshLambertMaterial({ color: 0x14b8a6 }),
+    neckMat: new THREE.MeshLambertMaterial({
+      color: 0x7e22ce,
+      emissive: 0x3b0764,
+      emissiveIntensity: 0.26,
+    }),
+    neckHighlightMat: new THREE.MeshLambertMaterial({
+      color: 0x10b981,
+      emissive: 0x065f46,
+      emissiveIntensity: 0.28,
+    }),
     eyeMat: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     pupilMat: new THREE.MeshBasicMaterial({ color: 0x111111 }),
-    beakMat: new THREE.MeshLambertMaterial({ color: 0xe67e22 }),
-    tailMat: new THREE.MeshLambertMaterial({ color: 0x1e272e }),
-    shoeMat: new THREE.MeshLambertMaterial({ color: 0xe74c3c }),
-    shoeAccentMat: new THREE.MeshLambertMaterial({ color: 0xf5f6fa }),
-    armorPlumeMat: new THREE.MeshLambertMaterial({ color: 0xf5f6fa }),
-    armorTrimMat: new THREE.MeshLambertMaterial({ color: GameConfig.colors.corkTrail }),
+    beakMat: new THREE.MeshLambertMaterial({ color: 0x334155 }),
+    shoeAccentMat: new THREE.MeshLambertMaterial({ color: 0xfdba74 }),
+    armorPlumeMat: new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }),
+    armorTrimMat: new THREE.MeshLambertMaterial({ color: 0x94a3b8 }),
     popgunMat: new THREE.MeshLambertMaterial({
       color: 0x1e5631,
       emissive: 0x10b981,
@@ -567,6 +664,9 @@ export class Bot {
   private popgunCorkMesh!: THREE.Mesh;
   private toothpickGroup!: THREE.Group;
   private helmetGroup: THREE.Group | null = null;
+  private enforcerChestArmorGroup: THREE.Group | null = null;
+  private gondolaOarGroup: THREE.Group | null = null;
+  private readonly brokenArmorDebris: THREE.Object3D[] = [];
   private armorTier1Group!: THREE.Group;
   private armorTier2Group!: THREE.Group;
   private muzzleRingMat!: THREE.MeshLambertMaterial;
@@ -705,30 +805,10 @@ export class Bot {
     hitProxy.receiveShadow = false;
     root.add(hitProxy);
 
-    const bodyMat =
-      this.role === 'lobber'
-        ? assets.lobberBodyMat
-        : this.role === 'enforcer'
-          ? assets.enforcerBodyMat
-          : this.role === 'sniper'
-            ? assets.sniperBodyMat
-            : assets.runnerBodyMat;
-    const wingMat =
-      this.role === 'lobber'
-        ? assets.lobberWingMat
-        : this.role === 'enforcer'
-          ? assets.enforcerWingMat
-          : this.role === 'sniper'
-            ? assets.sniperWingMat
-            : assets.runnerWingMat;
-    const headMat =
-      this.role === 'lobber'
-        ? assets.lobberBodyMat
-        : this.role === 'enforcer'
-          ? assets.enforcerBodyMat
-          : this.role === 'sniper'
-            ? assets.sniperBodyMat
-            : assets.runnerHeadMat;
+    // Unified Street Rock Dove body, wing shield, head & breast for all Common Flock roles
+    const bodyMat = assets.rockDoveBodyMat;
+    const wingMat = assets.rockDoveWingMat;
+    const headMat = assets.rockDoveHeadMat;
 
     // 1. Torso + Breast patch
     const body = new THREE.Mesh(assets.bodyGeo, bodyMat);
@@ -745,64 +825,60 @@ export class Bot {
     this.thermalRimMeshes.push(bodyRim);
     this.visualRoot.add(body);
 
-    const breastMat = this.role === 'lobber' ? assets.lobberBreastMat : assets.breastMat;
-    const breast = new THREE.Mesh(assets.breastGeo, breastMat);
+    const breast = new THREE.Mesh(assets.breastGeo, assets.rockDoveBreastMat);
     breast.position.set(0, 0.49, 0.24);
-    this.registerThermalMesh(breast, breastMat, 'accent');
+    this.registerThermalMesh(breast, assets.rockDoveBreastMat, 'accent');
     this.visualRoot.add(breast);
 
-    // 2. Neck collar & high-contrast role silhouette attire
-    if (this.role === 'lobber') {
-      const scarf = new THREE.Mesh(assets.scarfNeckGeo, assets.scarfMat);
-      scarf.position.set(0, 0.77, 0.21);
-      this.registerThermalMesh(scarf, assets.scarfMat, 'accent');
-      this.visualRoot.add(scarf);
-      const scarfTail = new THREE.Mesh(assets.scarfTailGeo, assets.scarfMat);
-      scarfTail.position.set(-0.14, 0.69, -0.02);
-      scarfTail.rotation.set(-0.35, -0.25, 0.15);
-      this.registerThermalMesh(scarfTail, assets.scarfMat, 'accent');
-      this.visualRoot.add(scarfTail);
+    // 2. Iridescent green/purple Rock Dove neck collar (all Common Flock roles)
+    const neck = new THREE.Mesh(assets.neckGeo, assets.neckMat);
+    neck.position.set(0, 0.74, 0.19);
+    this.registerThermalMesh(neck, assets.neckMat, 'accent');
+    this.visualRoot.add(neck);
+    const neckSheen = new THREE.Mesh(assets.neckHighlightGeo, assets.neckHighlightMat);
+    neckSheen.position.set(0, 0.77, 0.20);
+    this.registerThermalMesh(neckSheen, assets.neckHighlightMat, 'accent');
+    this.visualRoot.add(neckSheen);
 
-      // Clean white baker front apron + emerald waist tie
-      const apronBib = new THREE.Mesh(assets.lobberApronBibGeo, assets.lobberApronMat);
-      apronBib.position.set(0, 0.63, 0.37);
-      apronBib.castShadow = true;
-      this.registerThermalMesh(apronBib, assets.lobberApronMat, 'accent');
-      this.visualRoot.add(apronBib);
+    // Role Torso Prop Gear
+    if (this.role === 'runner') {
+      // Red-and-white striped Gondolier jersey band
+      const jerseyBase = new THREE.Mesh(assets.runnerVestGeo, assets.gondolierWhiteMat);
+      jerseyBase.position.set(0, 0.49, 0);
+      jerseyBase.castShadow = true;
+      this.registerThermalMesh(jerseyBase, assets.gondolierWhiteMat, 'accent');
+      this.visualRoot.add(jerseyBase);
+
+      for (const stripeY of [0.42, 0.49, 0.56]) {
+        const stripe = new THREE.Mesh(assets.runnerVestStripeGeo, assets.gondolierCrimsonMat);
+        stripe.position.set(0, stripeY, 0);
+        this.registerThermalMesh(stripe, assets.gondolierCrimsonMat, 'wing');
+        this.visualRoot.add(stripe);
+      }
+    } else if (this.role === 'lobber') {
+      // Crisp Venetian café waistcoat, white shirt front, apron skirt & orange sash
+      const waistcoat = new THREE.Mesh(assets.lobberWaistcoatGeo, assets.lobberWaistcoatMat);
+      waistcoat.position.set(0, 0.50, 0);
+      waistcoat.castShadow = true;
+      this.registerThermalMesh(waistcoat, assets.lobberWaistcoatMat, 'wing');
+      this.visualRoot.add(waistcoat);
+
+      const shirtFront = new THREE.Mesh(assets.lobberShirtFrontGeo, assets.lobberApronMat);
+      shirtFront.position.set(0, 0.55, 0.38);
+      shirtFront.castShadow = true;
+      this.registerThermalMesh(shirtFront, assets.lobberApronMat, 'accent');
+      this.visualRoot.add(shirtFront);
 
       const apronSkirt = new THREE.Mesh(assets.lobberApronSkirtGeo, assets.lobberApronMat);
-      apronSkirt.position.set(0, 0.38, 0.40);
+      apronSkirt.position.set(0, 0.34, 0.40);
       apronSkirt.castShadow = true;
       this.registerThermalMesh(apronSkirt, assets.lobberApronMat, 'accent');
       this.visualRoot.add(apronSkirt);
 
       const apronTie = new THREE.Mesh(assets.lobberApronTieGeo, assets.lobberApronTieMat);
-      apronTie.position.set(0, 0.52, 0);
-      this.registerThermalMesh(apronTie, assets.lobberApronTieMat, 'wing');
+      apronTie.position.set(0, 0.45, 0);
+      this.registerThermalMesh(apronTie, assets.lobberApronTieMat, 'accent');
       this.visualRoot.add(apronTie);
-    } else {
-      const neck = new THREE.Mesh(assets.neckGeo, assets.neckMat);
-      neck.position.set(0, 0.74, 0.19);
-      this.registerThermalMesh(neck, assets.neckMat, 'accent');
-      this.visualRoot.add(neck);
-      const neckSheen = new THREE.Mesh(assets.neckHighlightGeo, assets.neckHighlightMat);
-      neckSheen.position.set(0, 0.77, 0.20);
-      this.registerThermalMesh(neckSheen, assets.neckHighlightMat, 'accent');
-      this.visualRoot.add(neckSheen);
-    }
-
-    // Runner high-contrast safety-yellow & coral-orange courier vest band around torso
-    if (this.role === 'runner') {
-      const vestBand = new THREE.Mesh(assets.runnerVestGeo, assets.runnerVestMat);
-      vestBand.position.set(0, 0.49, 0);
-      vestBand.castShadow = true;
-      this.registerThermalMesh(vestBand, assets.runnerVestMat, 'accent');
-      this.visualRoot.add(vestBand);
-
-      const vestStripe = new THREE.Mesh(assets.runnerVestStripeGeo, assets.runnerVestStripeMat);
-      vestStripe.position.set(0, 0.50, 0);
-      this.registerThermalMesh(vestStripe, assets.runnerVestStripeMat, 'wing');
-      this.visualRoot.add(vestStripe);
     }
 
     // 3. Head, eyes & beak
@@ -820,84 +896,169 @@ export class Bot {
     this.thermalRimMeshes.push(headRim);
     this.visualRoot.add(head);
 
-    const leftEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
-    leftEye.position.set(-0.125, 0.98, 0.36);
-    this.visualRoot.add(leftEye);
+    if (this.role !== 'sniper') {
+      const leftEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
+      leftEye.position.set(-0.125, 0.98, 0.36);
+      this.visualRoot.add(leftEye);
 
-    const rightEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
-    rightEye.position.set(0.125, 0.98, 0.36);
-    this.visualRoot.add(rightEye);
+      const rightEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
+      rightEye.position.set(0.125, 0.98, 0.36);
+      this.visualRoot.add(rightEye);
 
-    const leftPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
-    leftPupil.position.set(-0.135, 0.98, 0.398);
-    this.visualRoot.add(leftPupil);
+      const leftPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
+      leftPupil.position.set(-0.135, 0.98, 0.398);
+      this.visualRoot.add(leftPupil);
 
-    const rightPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
-    rightPupil.position.set(0.135, 0.98, 0.398);
-    this.visualRoot.add(rightPupil);
+      const rightPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
+      rightPupil.position.set(0.135, 0.98, 0.398);
+      this.visualRoot.add(rightPupil);
 
-    const beak = new THREE.Mesh(assets.beakGeo, assets.beakMat);
-    beak.position.set(0, 0.91, 0.47);
-    this.visualRoot.add(beak);
+      const beak = new THREE.Mesh(assets.beakGeo, assets.beakMat);
+      beak.position.set(0, 0.91, 0.47);
+      this.visualRoot.add(beak);
+    }
 
-    // Runner street courier cap (bright sunburst-yellow crown + coral-orange visor)
+    // Runner: Wide flat straw Gondolier Boater Hat + Gondola Oar across left wing
     if (this.role === 'runner') {
-      const capCrown = new THREE.Mesh(assets.runnerCapCrownGeo, assets.runnerCapCrownMat);
-      capCrown.position.set(0, 1.12, 0.25);
-      capCrown.castShadow = true;
-      this.registerThermalMesh(capCrown, assets.runnerCapCrownMat, 'accent');
-      this.visualRoot.add(capCrown);
+      const boaterGroup = new THREE.Group();
+      boaterGroup.position.set(0, 1.13, 0.25);
+      boaterGroup.rotation.set(-0.06, 0, -0.08);
 
-      const capVisor = new THREE.Mesh(assets.runnerCapVisorGeo, assets.runnerCapVisorMat);
-      capVisor.position.set(0, 1.08, 0.44);
-      capVisor.rotation.x = 0.1;
-      capVisor.castShadow = true;
-      this.registerThermalMesh(capVisor, assets.runnerCapVisorMat, 'accent');
-      this.visualRoot.add(capVisor);
+      const hatBrim = new THREE.Mesh(assets.gondolierHatBrimGeo, assets.gondolierStrawMat);
+      hatBrim.castShadow = true;
+      this.registerThermalMesh(hatBrim, assets.gondolierStrawMat, 'accent');
+      boaterGroup.add(hatBrim);
+
+      const hatCrown = new THREE.Mesh(assets.gondolierHatCrownGeo, assets.gondolierStrawMat);
+      hatCrown.position.y = 0.065;
+      hatCrown.castShadow = true;
+      this.registerThermalMesh(hatCrown, assets.gondolierStrawMat, 'accent');
+      boaterGroup.add(hatCrown);
+
+      const hatRibbon = new THREE.Mesh(assets.gondolierHatRibbonGeo, assets.gondolierCrimsonMat);
+      hatRibbon.position.y = 0.042;
+      this.registerThermalMesh(hatRibbon, assets.gondolierCrimsonMat, 'wing');
+      boaterGroup.add(hatRibbon);
+
+      const hatStripe = new THREE.Mesh(assets.gondolierHatStripeGeo, assets.gondolierWhiteMat);
+      hatStripe.position.y = 0.042;
+      this.registerThermalMesh(hatStripe, assets.gondolierWhiteMat, 'accent');
+      boaterGroup.add(hatStripe);
+
+      this.visualRoot.add(boaterGroup);
+
+      // Miniature wooden Gondola Oar angled across left wing (tilts downward on pounce)
+      this.gondolaOarGroup = new THREE.Group();
+      this.gondolaOarGroup.position.set(-0.42, 0.64, 0.02);
+      this.gondolaOarGroup.rotation.set(-0.28, 0.10, -0.18);
+
+      const oarShaft = new THREE.Mesh(assets.gondolaOarShaftGeo, assets.gondolaOarWoodMat);
+      oarShaft.position.set(0, 0, 0.06);
+      oarShaft.castShadow = true;
+      this.registerThermalMesh(oarShaft, assets.gondolaOarWoodMat, 'accent');
+      this.gondolaOarGroup.add(oarShaft);
+
+      const oarBlade = new THREE.Mesh(assets.gondolaOarBladeGeo, assets.gondolaOarWoodMat);
+      oarBlade.position.set(0, 0, 0.66);
+      oarBlade.castShadow = true;
+      this.registerThermalMesh(oarBlade, assets.gondolaOarWoodMat, 'accent');
+      this.gondolaOarGroup.add(oarBlade);
+
+      const oarCollar = new THREE.Mesh(assets.gondolaOarTrimGeo, assets.gondolaOarTrimMat);
+      oarCollar.position.set(0, 0, 0.46);
+      this.registerThermalMesh(oarCollar, assets.gondolaOarTrimMat, 'accent');
+      this.gondolaOarGroup.add(oarCollar);
+
+      const oarPommel = new THREE.Mesh(assets.gondolaOarTrimGeo, assets.gondolaOarTrimMat);
+      oarPommel.position.set(0, 0, -0.49);
+      this.registerThermalMesh(oarPommel, assets.gondolaOarTrimMat, 'accent');
+      this.gondolaOarGroup.add(oarPommel);
+
+      this.visualRoot.add(this.gondolaOarGroup);
     }
 
-    // Lobber tall crisp white baker toque (chef hat)
+    // Lobber: Tilted Venetian baker/waiter cap
     if (this.role === 'lobber') {
-      const toqueBand = new THREE.Mesh(assets.lobberToqueBandGeo, assets.lobberToqueMat);
-      toqueBand.position.set(0, 1.14, 0.25);
-      toqueBand.castShadow = true;
-      this.registerThermalMesh(toqueBand, assets.lobberToqueMat, 'accent');
-      this.visualRoot.add(toqueBand);
+      const waiterCapGroup = new THREE.Group();
+      waiterCapGroup.position.set(0.03, 1.13, 0.24);
+      waiterCapGroup.rotation.set(-0.08, 0, -0.24);
 
-      const toqueCrown = new THREE.Mesh(assets.lobberToqueCrownGeo, assets.lobberToqueMat);
-      toqueCrown.position.set(0, 1.32, 0.25);
-      toqueCrown.castShadow = true;
-      this.registerThermalMesh(toqueCrown, assets.lobberToqueMat, 'body');
-      this.visualRoot.add(toqueCrown);
+      const capBand = new THREE.Mesh(assets.lobberCapBandGeo, assets.lobberCapMat);
+      capBand.castShadow = true;
+      this.registerThermalMesh(capBand, assets.lobberCapMat, 'accent');
+      waiterCapGroup.add(capBand);
+
+      const capTrim = new THREE.Mesh(assets.lobberCapTrimGeo, assets.lobberWaistcoatMat);
+      capTrim.position.y = -0.032;
+      this.registerThermalMesh(capTrim, assets.lobberWaistcoatMat, 'wing');
+      waiterCapGroup.add(capTrim);
+
+      const capCrown = new THREE.Mesh(assets.lobberCapCrownGeo, assets.lobberCapMat);
+      capCrown.position.y = 0.06;
+      capCrown.castShadow = true;
+      this.registerThermalMesh(capCrown, assets.lobberCapMat, 'body');
+      waiterCapGroup.add(capCrown);
+
+      this.visualRoot.add(waiterCapGroup);
     }
 
+    // Sniper: Venetian Plague-Mask Sniper (ivory curved beak + dark round lenses + Medico della Peste hat + brass scope glint)
     if (this.role === 'sniper') {
-      const visor = new THREE.Mesh(assets.sniperVisorGeo, assets.sniperVisorMat);
-      visor.position.set(0, 0.98, 0.36);
-      this.registerThermalMesh(visor, assets.sniperVisorMat, 'accent');
-      this.visualRoot.add(visor);
+      const hatBrim = new THREE.Mesh(assets.plagueHatBrimGeo, assets.plagueHatMat);
+      hatBrim.position.set(0, 1.12, 0.25);
+      hatBrim.castShadow = true;
+      this.registerThermalMesh(hatBrim, assets.plagueHatMat, 'wing');
+      this.visualRoot.add(hatBrim);
 
-      // Vivid cobalt-royal sniper beret
-      const beretBand = new THREE.Mesh(assets.sniperBeretBandGeo, assets.sniperBeretMat);
-      beretBand.position.set(0, 1.10, 0.25);
-      this.registerThermalMesh(beretBand, assets.sniperBeretMat, 'accent');
-      this.visualRoot.add(beretBand);
+      const hatCrown = new THREE.Mesh(assets.plagueHatCrownGeo, assets.plagueHatMat);
+      hatCrown.position.set(0, 1.21, 0.25);
+      hatCrown.castShadow = true;
+      this.registerThermalMesh(hatCrown, assets.plagueHatMat, 'wing');
+      this.visualRoot.add(hatCrown);
 
-      const beretCrown = new THREE.Mesh(assets.sniperBeretCrownGeo, assets.sniperBeretMat);
-      beretCrown.position.set(0.04, 1.15, 0.24);
-      beretCrown.rotation.set(-0.08, 0, -0.22);
-      beretCrown.castShadow = true;
-      this.registerThermalMesh(beretCrown, assets.sniperBeretMat, 'accent');
-      this.visualRoot.add(beretCrown);
+      const hatBand = new THREE.Mesh(assets.plagueHatBandGeo, assets.plagueBrassMat);
+      hatBand.position.set(0, 1.15, 0.25);
+      this.registerThermalMesh(hatBand, assets.plagueBrassMat, 'accent');
+      this.visualRoot.add(hatBand);
 
-      // Eye-level scope housing + bright glowing cyan/white scope lens glint
-      const scopeHousing = new THREE.Mesh(assets.sniperScopeHousingGeo, assets.sniperWingMat);
-      scopeHousing.position.set(0.12, 0.98, 0.41);
-      this.registerThermalMesh(scopeHousing, assets.sniperWingMat, 'wing');
+      const maskFace = new THREE.Mesh(assets.plagueMaskFaceGeo, assets.plagueMaskMat);
+      maskFace.position.set(0, 0.94, 0.31);
+      maskFace.castShadow = true;
+      this.registerThermalMesh(maskFace, assets.plagueMaskMat, 'accent');
+      this.visualRoot.add(maskFace);
+
+      const beakUpper = new THREE.Mesh(assets.plagueBeakUpperGeo, assets.plagueMaskMat);
+      beakUpper.position.set(0, 0.89, 0.56);
+      beakUpper.castShadow = true;
+      this.registerThermalMesh(beakUpper, assets.plagueMaskMat, 'accent');
+      this.visualRoot.add(beakUpper);
+
+      const beakTip = new THREE.Mesh(assets.plagueBeakTipGeo, assets.plagueMaskMat);
+      beakTip.position.set(0, 0.80, 0.77);
+      beakTip.castShadow = true;
+      this.registerThermalMesh(beakTip, assets.plagueMaskMat, 'accent');
+      this.visualRoot.add(beakTip);
+
+      for (const side of [-1, 1]) {
+        const lens = new THREE.Mesh(assets.plagueLensGeo, assets.plagueLensMat);
+        lens.position.set(side * 0.115, 0.98, 0.435);
+        this.registerThermalMesh(lens, assets.plagueLensMat, 'wing');
+        this.visualRoot.add(lens);
+
+        const lensRim = new THREE.Mesh(assets.plagueLensRimGeo, assets.plagueBrassMat);
+        lensRim.position.set(side * 0.115, 0.98, 0.445);
+        this.registerThermalMesh(lensRim, assets.plagueBrassMat, 'accent');
+        this.visualRoot.add(lensRim);
+      }
+
+      // Brass ocular scope + bright brass scope glint
+      const scopeHousing = new THREE.Mesh(assets.sniperScopeHousingGeo, assets.plagueBrassMat);
+      scopeHousing.position.set(0.115, 0.98, 0.49);
+      this.registerThermalMesh(scopeHousing, assets.plagueBrassMat, 'accent');
       this.visualRoot.add(scopeHousing);
 
       this.sniperGlintMesh = new THREE.Mesh(assets.sniperScopeGlintGeo, assets.sniperGlintMat);
-      this.sniperGlintMesh.position.set(0.12, 0.98, 0.49);
+      this.sniperGlintMesh.position.set(0.115, 0.98, 0.58);
       this.registerThermalMesh(this.sniperGlintMesh, assets.sniperGlintMat, 'accent');
       this.visualRoot.add(this.sniperGlintMesh);
 
@@ -917,44 +1078,85 @@ export class Bot {
       this.scene.add(this.sniperLaserMesh);
     }
 
-    // Enforcer Shiny Tin-Can / Transverse Roman Centurion Helmet & Broad Brass Pauldrons
+    // Enforcer: 8-sided brushed-aluminum Bialetti Moka Espresso-Pot chest & helmet armor
     if (this.role === 'enforcer') {
       this.helmetGroup = new THREE.Group();
       this.helmetGroup.position.set(0, 1.07, 0.25);
-      const bucket = new THREE.Mesh(assets.helmetBucketGeo, assets.helmetMetalMat);
-      bucket.castShadow = true;
-      this.registerThermalMesh(bucket, assets.helmetMetalMat, 'accent');
-      const rim = new THREE.Mesh(assets.helmetRimGeo, assets.helmetMetalMat);
-      rim.position.y = -0.10;
-      this.registerThermalMesh(rim, assets.helmetMetalMat, 'accent');
-      const band = new THREE.Mesh(assets.helmetBandGeo, assets.helmetBandMat);
-      band.position.y = -0.02;
-      this.registerThermalMesh(band, assets.helmetBandMat, 'accent');
-      const crest = new THREE.Mesh(assets.helmetCrestGeo, assets.helmetCrestMat);
-      crest.position.set(0, 0.19, 0);
-      crest.castShadow = true;
-      this.registerThermalMesh(crest, assets.helmetCrestMat, 'wing');
-      this.helmetGroup.add(bucket, rim, band, crest);
+
+      const mokaPotBody = new THREE.Mesh(assets.mokaHelmetBodyGeo, assets.mokaAluminumMat);
+      mokaPotBody.position.y = 0.02;
+      mokaPotBody.castShadow = true;
+      this.registerThermalMesh(mokaPotBody, assets.mokaAluminumMat, 'accent');
+
+      const mokaPotLid = new THREE.Mesh(assets.mokaHelmetLidGeo, assets.mokaAluminumMat);
+      mokaPotLid.position.y = 0.185;
+      mokaPotLid.castShadow = true;
+      this.registerThermalMesh(mokaPotLid, assets.mokaAluminumMat, 'accent');
+
+      const mokaPotKnob = new THREE.Mesh(assets.mokaHelmetKnobGeo, assets.mokaBakeliteMat);
+      mokaPotKnob.position.y = 0.265;
+      mokaPotKnob.castShadow = true;
+      this.registerThermalMesh(mokaPotKnob, assets.mokaBakeliteMat, 'wing');
+
+      const mokaPotSpout = new THREE.Mesh(assets.mokaHelmetSpoutGeo, assets.mokaAluminumMat);
+      mokaPotSpout.position.set(0, 0.11, 0.26);
+      this.registerThermalMesh(mokaPotSpout, assets.mokaAluminumMat, 'accent');
+
+      const helmetHandleTop = new THREE.Mesh(assets.mokaHandleTopGeo, assets.mokaBakeliteMat);
+      helmetHandleTop.position.set(-0.27, 0.11, -0.02);
+      this.registerThermalMesh(helmetHandleTop, assets.mokaBakeliteMat, 'wing');
+      const helmetHandleSide = new THREE.Mesh(assets.mokaHandleSideGeo, assets.mokaBakeliteMat);
+      helmetHandleSide.position.set(-0.34, 0.02, -0.02);
+      this.registerThermalMesh(helmetHandleSide, assets.mokaBakeliteMat, 'wing');
+      const helmetHandleBot = new THREE.Mesh(assets.mokaHandleBotGeo, assets.mokaBakeliteMat);
+      helmetHandleBot.position.set(-0.26, -0.07, -0.02);
+      this.registerThermalMesh(helmetHandleBot, assets.mokaBakeliteMat, 'wing');
+
+      this.helmetGroup.add(
+        mokaPotBody,
+        mokaPotLid,
+        mokaPotKnob,
+        mokaPotSpout,
+        helmetHandleTop,
+        helmetHandleSide,
+        helmetHandleBot
+      );
       this.visualRoot.add(this.helmetGroup);
 
-      // Broad gleaming brass shoulder pauldrons
-      for (const side of [-1, 1]) {
-        const pauldron = new THREE.Mesh(assets.pauldronGeo, assets.pauldronMat);
-        pauldron.position.set(side * 0.39, 0.70, 0.04);
-        pauldron.rotation.z = -side * 0.24;
-        pauldron.castShadow = true;
-        this.registerThermalMesh(pauldron, assets.pauldronMat, 'accent');
-        this.visualRoot.add(pauldron);
+      // 8-sided Moka Espresso-Pot boiler chest armor + black Bakelite side-handle + brass valve
+      this.enforcerChestArmorGroup = new THREE.Group();
 
-        const pauldronRim = new THREE.Mesh(assets.pauldronRimGeo, assets.helmetBandMat);
-        pauldronRim.position.set(side * 0.39, 0.67, 0.04);
-        pauldronRim.rotation.z = -side * 0.24;
-        this.registerThermalMesh(pauldronRim, assets.helmetBandMat, 'accent');
-        this.visualRoot.add(pauldronRim);
-      }
+      const mokaBoiler = new THREE.Mesh(assets.mokaChestLowerGeo, assets.mokaAluminumMat);
+      mokaBoiler.position.set(0, 0.44, 0);
+      mokaBoiler.castShadow = true;
+      this.registerThermalMesh(mokaBoiler, assets.mokaAluminumMat, 'accent');
+      this.enforcerChestArmorGroup.add(mokaBoiler);
+
+      const mokaWaist = new THREE.Mesh(assets.mokaChestWaistGeo, assets.mokaBakeliteMat);
+      mokaWaist.position.set(0, 0.59, 0);
+      this.registerThermalMesh(mokaWaist, assets.mokaBakeliteMat, 'wing');
+      this.enforcerChestArmorGroup.add(mokaWaist);
+
+      const mokaValve = new THREE.Mesh(assets.mokaValveGeo, assets.mokaBrassMat);
+      mokaValve.position.set(0.39, 0.47, 0.14);
+      this.registerThermalMesh(mokaValve, assets.mokaBrassMat, 'accent');
+      this.enforcerChestArmorGroup.add(mokaValve);
+
+      const chestHandleTop = new THREE.Mesh(assets.mokaHandleTopGeo, assets.mokaBakeliteMat);
+      chestHandleTop.position.set(-0.44, 0.54, -0.02);
+      this.registerThermalMesh(chestHandleTop, assets.mokaBakeliteMat, 'wing');
+      const chestHandleSide = new THREE.Mesh(assets.mokaHandleSideGeo, assets.mokaBakeliteMat);
+      chestHandleSide.position.set(-0.51, 0.45, -0.02);
+      this.registerThermalMesh(chestHandleSide, assets.mokaBakeliteMat, 'wing');
+      const chestHandleBot = new THREE.Mesh(assets.mokaHandleBotGeo, assets.mokaBakeliteMat);
+      chestHandleBot.position.set(-0.43, 0.36, -0.02);
+      this.registerThermalMesh(chestHandleBot, assets.mokaBakeliteMat, 'wing');
+      this.enforcerChestArmorGroup.add(chestHandleTop, chestHandleSide, chestHandleBot);
+
+      this.visualRoot.add(this.enforcerChestArmorGroup);
     }
 
-    // 4. Flappable wings + tail
+    // 4. Flappable pale-grey Rock Dove wings with twin dark wing-bars + tail
     this.wingLeftPivot = new THREE.Group();
     this.wingLeftPivot.position.set(-0.33, 0.56, 0.0);
     const wingLeft = new THREE.Mesh(assets.wingGeo, wingMat);
@@ -962,6 +1164,13 @@ export class Bot {
     wingLeft.castShadow = true;
     this.registerThermalMesh(wingLeft, wingMat, 'wing');
     this.wingLeftPivot.add(wingLeft);
+    for (const barZ of [0.03, -0.10]) {
+      const bar = new THREE.Mesh(assets.wingBarGeo, assets.rockDoveWingBarMat);
+      bar.position.set(-0.04, -0.04, barZ);
+      bar.rotation.x = 0.14;
+      this.registerThermalMesh(bar, assets.rockDoveWingBarMat, 'wing');
+      this.wingLeftPivot.add(bar);
+    }
     this.visualRoot.add(this.wingLeftPivot);
 
     this.wingRightPivot = new THREE.Group();
@@ -971,16 +1180,23 @@ export class Bot {
     wingRight.castShadow = true;
     this.registerThermalMesh(wingRight, wingMat, 'wing');
     this.wingRightPivot.add(wingRight);
+    for (const barZ of [0.03, -0.10]) {
+      const bar = new THREE.Mesh(assets.wingBarGeo, assets.rockDoveWingBarMat);
+      bar.position.set(0.04, -0.04, barZ);
+      bar.rotation.x = 0.14;
+      this.registerThermalMesh(bar, assets.rockDoveWingBarMat, 'wing');
+      this.wingRightPivot.add(bar);
+    }
     this.visualRoot.add(this.wingRightPivot);
 
-    const tail = new THREE.Mesh(assets.tailGeo, wingMat);
+    const tail = new THREE.Mesh(assets.tailGeo, assets.rockDoveTailMat);
     tail.position.set(0, 0.36, -0.46);
     tail.rotation.x = 0.42;
     tail.castShadow = true;
-    this.registerThermalMesh(tail, wingMat, 'wing');
+    this.registerThermalMesh(tail, assets.rockDoveTailMat, 'wing');
     this.visualRoot.add(tail);
 
-    // 5. Iconic high-top sneakers (vivid coral-orange for Runners)
+    // 5. Rock Dove orange feet/shoes
     this.shoeLeftPivot = this.createSneaker(assets, -0.17);
     this.shoeRightPivot = this.createSneaker(assets, 0.17);
     this.visualRoot.add(this.shoeLeftPivot);
@@ -992,15 +1208,15 @@ export class Bot {
     this.visualRoot.add(this.armorTier1Group);
     this.visualRoot.add(this.armorTier2Group);
 
-    // 7. Held Glowing Emerald Bottle (Bottle Lobber)
+    // 7. Held Mortar / Ranged Launcher (Aperol-Spritz / copper shaker canister for Lobber; brass rifle for Sniper)
     this.popgunGroup = new THREE.Group();
     this.popgunGroup.position.set(0.28, 0.58, 0.24);
     if (this.role === 'lobber') {
       this.popgunGroup.scale.setScalar(1.22);
       this.lobberBottleMat = new THREE.MeshLambertMaterial({
-        color: 0x34d399,
-        emissive: 0x34d399,
-        emissiveIntensity: 0.85,
+        color: 0xff6b1a,
+        emissive: 0xea580c,
+        emissiveIntensity: 0.78,
       });
     }
 
@@ -1020,9 +1236,22 @@ export class Bot {
     this.registerThermalMesh(bottleNeck, bottleMat, 'accent');
     this.popgunGroup.add(bottleNeck);
 
+    if (this.role === 'lobber') {
+      const shakerCollar = new THREE.Mesh(assets.lobberCopperShakerGeo, assets.copperShakerMat);
+      shakerCollar.position.set(0, 0, 0.18);
+      this.registerThermalMesh(shakerCollar, assets.copperShakerMat, 'accent');
+      this.popgunGroup.add(shakerCollar);
+
+      const shakerBase = new THREE.Mesh(assets.lobberCopperBaseGeo, assets.copperShakerMat);
+      shakerBase.position.set(0, 0, -0.09);
+      this.registerThermalMesh(shakerBase, assets.copperShakerMat, 'accent');
+      this.popgunGroup.add(shakerBase);
+    }
+
     if (this.role === 'sniper') {
-      const sniperBarrel = new THREE.Mesh(assets.sniperBarrelGeo, assets.sniperWingMat);
+      const sniperBarrel = new THREE.Mesh(assets.sniperBarrelGeo, assets.sniperBarrelMat);
       sniperBarrel.position.set(0, 0.02, 0.36);
+      this.registerThermalMesh(sniperBarrel, assets.sniperBarrelMat, 'wing');
       this.popgunGroup.add(sniperBarrel);
     }
 
@@ -1140,7 +1369,8 @@ export class Bot {
     const pivot = new THREE.Group();
     pivot.position.set(offsetX, 0.09, 0.04);
 
-    const shoeMat = this.role === 'runner' ? assets.runnerShoeMat : assets.shoeMat;
+    // Unified Street Rock Dove orange feet/shoes
+    const shoeMat = assets.rockDoveShoeMat;
     const upper = new THREE.Mesh(assets.shoeUpperGeo, shoeMat);
     upper.castShadow = true;
     this.registerThermalMesh(upper, shoeMat, 'accent');
@@ -1148,10 +1378,12 @@ export class Bot {
 
     const sole = new THREE.Mesh(assets.shoeSoleGeo, assets.shoeAccentMat);
     sole.position.set(0, -0.065, 0);
+    this.registerThermalMesh(sole, assets.shoeAccentMat, 'accent');
     pivot.add(sole);
 
     const toeCap = new THREE.Mesh(assets.shoeToeGeo, assets.shoeAccentMat);
     toeCap.position.set(0, -0.035, 0.11);
+    this.registerThermalMesh(toeCap, assets.shoeAccentMat, 'accent');
     pivot.add(toeCap);
 
     return pivot;
@@ -1183,9 +1415,113 @@ export class Bot {
   private updateArmorVisuals(): void {
     this.armorTier1Group.visible = this.feathers >= 2;
     this.armorTier2Group.visible = this.feathers >= 3;
+    const armorActive = this.hasHelmet && this.feathers > 0;
     if (this.helmetGroup) {
-      this.helmetGroup.visible = this.hasHelmet && this.feathers > 0;
+      this.helmetGroup.visible = armorActive;
     }
+    if (this.enforcerChestArmorGroup) {
+      this.enforcerChestArmorGroup.visible = armorActive;
+    }
+  }
+
+  private spawnMokaArmorBreakPopOff(): void {
+    if (this.role !== 'enforcer') return;
+    const assets = getSharedAssets();
+    const botScale = this.mesh.scale.x;
+
+    // Pop off the Moka pot helmet (spinning upward & slightly backward)
+    const popHelmet = new THREE.Mesh(assets.mokaHelmetBodyGeo, assets.mokaAluminumMat);
+    popHelmet.position.set(
+      this.position.x,
+      this.position.y + 1.08 * botScale,
+      this.position.z
+    );
+    popHelmet.scale.setScalar(botScale);
+    popHelmet.castShadow = true;
+    popHelmet.raycast = NOOP_RAYCAST;
+
+    const popLid = new THREE.Mesh(assets.mokaHelmetLidGeo, assets.mokaAluminumMat);
+    popLid.position.y = 0.165;
+    popHelmet.add(popLid);
+
+    const popKnob = new THREE.Mesh(assets.mokaHelmetKnobGeo, assets.mokaBakeliteMat);
+    popKnob.position.y = 0.245;
+    popHelmet.add(popKnob);
+
+    const popSpout = new THREE.Mesh(assets.mokaHelmetSpoutGeo, assets.mokaAluminumMat);
+    popSpout.position.set(0, 0.09, 0.26);
+    popHelmet.add(popSpout);
+
+    const popHandleTop = new THREE.Mesh(assets.mokaHandleTopGeo, assets.mokaBakeliteMat);
+    popHandleTop.position.set(-0.27, 0.09, -0.02);
+    const popHandleSide = new THREE.Mesh(assets.mokaHandleSideGeo, assets.mokaBakeliteMat);
+    popHandleSide.position.set(-0.34, 0, -0.02);
+    const popHandleBot = new THREE.Mesh(assets.mokaHandleBotGeo, assets.mokaBakeliteMat);
+    popHandleBot.position.set(-0.26, -0.09, -0.02);
+    popHelmet.add(popHandleTop, popHandleSide, popHandleBot);
+
+    this.attachPopOffPhysics(popHelmet, -1.6, 6.8, -1.4, 7.5, 5.2);
+
+    // Pop off the Moka chest boiler piece (spinning outward to the side)
+    const popBoiler = new THREE.Mesh(assets.mokaChestLowerGeo, assets.mokaAluminumMat);
+    popBoiler.position.set(
+      this.position.x,
+      this.position.y + 0.52 * botScale,
+      this.position.z
+    );
+    popBoiler.scale.setScalar(botScale);
+    popBoiler.castShadow = true;
+    popBoiler.raycast = NOOP_RAYCAST;
+
+    const popValve = new THREE.Mesh(assets.mokaValveGeo, assets.mokaBrassMat);
+    popValve.position.set(0.39, 0.03, 0.14);
+    popBoiler.add(popValve);
+
+    this.attachPopOffPhysics(popBoiler, 2.2, 5.4, 1.1, -6.2, -4.8);
+  }
+
+  private attachPopOffPhysics(
+    debris: THREE.Mesh,
+    velX: number,
+    velY: number,
+    velZ: number,
+    spinX: number,
+    spinZ: number
+  ): void {
+    let vx = velX;
+    let vy = velY;
+    let vz = velZ;
+    let age = 0;
+    let lastTime = performance.now();
+
+    debris.onBeforeRender = () => {
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
+      lastTime = now;
+      age += dt;
+      if (age >= 0.85) {
+        debris.removeFromParent();
+        const idx = this.brokenArmorDebris.indexOf(debris);
+        if (idx !== -1) {
+          this.brokenArmorDebris.splice(idx, 1);
+        }
+        return;
+      }
+      vy -= 22.0 * dt;
+      debris.position.x += vx * dt;
+      debris.position.y = Math.max(0.15, debris.position.y + vy * dt);
+      debris.position.z += vz * dt;
+      debris.rotation.x += spinX * dt;
+      debris.rotation.z += spinZ * dt;
+      if (debris.position.y <= 0.16 && vy < 0) {
+        vy = -vy * 0.35;
+        vx *= 0.65;
+        vz *= 0.65;
+      }
+    };
+
+    this.brokenArmorDebris.push(debris);
+    this.scene.add(debris);
   }
 
   private updateWeaponVisuals(): void {
@@ -1297,11 +1633,16 @@ export class Bot {
       }
     }
 
+    const hadArmor = this.hasHelmet;
+
     if (isRicochet || isRailgun || isParry || damage >= GameConfig.combat.ricochetDamage) {
       if (this.isBoss && this.feathers > 1) {
         this.hasHelmet = false;
         this.feathers -= 1;
         this.updateArmorVisuals();
+        if (hadArmor) {
+          this.spawnMokaArmorBreakPopOff();
+        }
         this.flinchTimer = 0.25;
         audioSynth.playFeatherBreak();
         return { killed: false, armorBroken: true };
@@ -1310,6 +1651,9 @@ export class Bot {
       this.feathers = 0;
       this.hasHelmet = false;
       this.updateArmorVisuals();
+      if (hadArmor) {
+        this.spawnMokaArmorBreakPopOff();
+      }
       this.die(true);
       return { killed: true, armorBroken: prevFeathers > 0 };
     }
@@ -1319,6 +1663,9 @@ export class Bot {
       this.feathers = 0;
       this.hasHelmet = false;
       this.updateArmorVisuals();
+      if (hadArmor) {
+        this.spawnMokaArmorBreakPopOff();
+      }
       this.die(false);
       return { killed: true, armorBroken: true };
     }
@@ -1328,6 +1675,9 @@ export class Bot {
       this.hasHelmet = false;
     }
     this.updateArmorVisuals();
+    if (hadArmor && !this.hasHelmet) {
+      this.spawnMokaArmorBreakPopOff();
+    }
 
     if (this.feathers <= 0) {
       this.die(false);
@@ -1386,6 +1736,12 @@ export class Bot {
       this.lobberBottleMat = null;
     }
     this.sniperGlintMesh = null;
+    this.gondolaOarGroup = null;
+    this.enforcerChestArmorGroup = null;
+    for (let i = 0; i < this.brokenArmorDebris.length; i++) {
+      this.brokenArmorDebris[i].removeFromParent();
+    }
+    this.brokenArmorDebris.length = 0;
     this.releaseCurrentToken();
     this.legacyOnShoot = undefined;
     this.mesh.removeFromParent();
@@ -2053,7 +2409,23 @@ export class Bot {
       this.wingRightPivot.rotation.z = wingBase + wingFlap;
     }
 
-    // Bottle Lobber shake & glow telegraph (0.45s) / Sniper laser charge
+    // Gondolier Oar: angled across left wing, tilting downward like a pole-vault during pounce windup/leap
+    if (this.gondolaOarGroup) {
+      if (this.isPouncingWindup) {
+        this.gondolaOarGroup.rotation.set(0.74, 0.04, -0.06);
+        this.gondolaOarGroup.position.set(-0.40, 0.56, 0.14);
+      } else if (this.isPouncingAirborne) {
+        const vaultTilt = 0.42 - Math.min(0.45, Math.max(-0.32, this.verticalVel * 0.032));
+        this.gondolaOarGroup.rotation.set(vaultTilt, 0.04, -0.08);
+        this.gondolaOarGroup.position.set(-0.40, 0.60, 0.10);
+      } else {
+        const oarBob = Math.sin(this.walkPhase) * 0.08 * Math.min(1, speedRatio);
+        this.gondolaOarGroup.rotation.set(-0.28 + oarBob, 0.10, -0.18);
+        this.gondolaOarGroup.position.set(-0.42, 0.64, 0.02);
+      }
+    }
+
+    // Piazza Spritz Mortar shake & glow telegraph (0.45s) / Sniper laser charge
     if (this.isWindingUp && this.role === 'lobber') {
       const pulse = 1.0 - Math.max(0, this.windupTimer / GameConfig.bots.lobberTelegraphSec);
       const shake = Math.sin(pulse * Math.PI * 10) * 0.16;
@@ -2063,8 +2435,8 @@ export class Bot {
       this.popgunGroup.scale.setScalar(1.22 + 0.14 * throb);
       this.muzzleRingMat.emissiveIntensity = 1.0 + pulse * 1.8;
       if (this.lobberBottleMat) {
-        this.lobberBottleMat.color.setHex(0x6ee7b7);
-        this.lobberBottleMat.emissive.setHex(0x6ee7b7);
+        this.lobberBottleMat.color.setHex(0xff9f43);
+        this.lobberBottleMat.emissive.setHex(0xff5500);
         this.lobberBottleMat.emissiveIntensity = 1.55 + pulse * 1.45 + throb * 0.65;
       }
     } else if (this.isWindingUp && this.role === 'sniper') {
@@ -2077,9 +2449,9 @@ export class Bot {
       this.muzzleRingMat.emissiveIntensity = 0;
       if (this.lobberBottleMat) {
         this.popgunGroup.scale.setScalar(1.22);
-        this.lobberBottleMat.color.setHex(0x34d399);
-        this.lobberBottleMat.emissive.setHex(0x34d399);
-        this.lobberBottleMat.emissiveIntensity = 0.85;
+        this.lobberBottleMat.color.setHex(0xff6b1a);
+        this.lobberBottleMat.emissive.setHex(0xea580c);
+        this.lobberBottleMat.emissiveIntensity = 0.78;
       }
     }
 

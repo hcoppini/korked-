@@ -48,6 +48,20 @@
         aria-hidden="true"
       ></div>
 
+      <!-- Boss Health Bar (Top-Center, hidden outside boss waves) -->
+      <div id="boss-hud" class="boss-hud" hidden aria-live="polite">
+        <div class="boss-hud-head">
+          <div class="boss-title-group">
+            <span id="boss-name" class="boss-name">BOSS</span>
+            <span id="boss-subtitle" class="boss-subtitle">PATRIARCH</span>
+          </div>
+          <span id="boss-phase-tag" class="boss-phase-tag">PHASE I</span>
+        </div>
+        <div class="boss-hp-track" aria-hidden="true">
+          <div id="boss-hp-fill" class="boss-hp-fill" style="width: 100%"></div>
+        </div>
+      </div>
+
       <!-- Frameless Top-Right: Wave Progress, Style Multiplier & Compact Kill Ticks -->
       <div class="top-right-hud">
         <div class="wave-head">
@@ -87,6 +101,30 @@
         </div>
       </div>
 
+      <!-- 4-Slot Active Perk Bar (Bottom-Center) -->
+      <div id="perk-slots-hud" class="perk-slots-hud" aria-label="Equipped Perks">
+        <div class="perk-hud-slot empty" data-slot-index="0">
+          <span class="perk-slot-num">[1]</span>
+          <span class="perk-slot-badge">EMPTY</span>
+          <span class="perk-slot-rank" hidden>★ II</span>
+        </div>
+        <div class="perk-hud-slot empty" data-slot-index="1">
+          <span class="perk-slot-num">[2]</span>
+          <span class="perk-slot-badge">EMPTY</span>
+          <span class="perk-slot-rank" hidden>★ II</span>
+        </div>
+        <div class="perk-hud-slot empty" data-slot-index="2">
+          <span class="perk-slot-num">[3]</span>
+          <span class="perk-slot-badge">EMPTY</span>
+          <span class="perk-slot-rank" hidden>★ II</span>
+        </div>
+        <div class="perk-hud-slot empty" data-slot-index="3">
+          <span class="perk-slot-num">[4]</span>
+          <span class="perk-slot-badge">EMPTY</span>
+          <span class="perk-slot-rank" hidden>★ II</span>
+        </div>
+      </div>
+
       <!-- Frameless Bottom-Right: Weapon Stance & Quick-Shiv Pill -->
       <div
         id="weapon-stance-hud"
@@ -96,10 +134,11 @@
         aria-label="Weapon Stance"
       >
         <div class="stance-row">
-          <span class="stance-key">[Q]</span>
-          <span id="stance-popgun" class="stance-option active" data-slot="popgun">POPGUN</span>
+          <span id="stance-popgun" class="stance-option active" data-slot="popgun"><span class="stance-key">[1]</span> POPGUN</span>
+          <span id="stance-glacier" class="stance-option" data-slot="glacier" hidden><span class="stance-sep">/</span> <span class="stance-key">[2]</span> GLACIER</span>
+          <span id="stance-prism" class="stance-option" data-slot="prism" hidden><span class="stance-sep">/</span> <span class="stance-key">[3]</span> PRISM</span>
           <span class="stance-sep">/</span>
-          <span id="stance-shiv" class="stance-option" data-slot="shiv">SHIV <small>+20% SPD</small></span>
+          <span id="stance-shiv" class="stance-option" data-slot="shiv"><span class="stance-key">[Q]</span> SHIV <small>+20% SPD</small></span>
         </div>
         <div id="quick-shiv-pill" class="quick-shiv-pill ready">
           <span class="stance-key">[F / V]</span>
@@ -225,6 +264,9 @@
           <span class="perk-draft-safe-tag">UNTIMED</span>
         </div>
         <div id="perk-draft-cards" class="perk-draft-cards"></div>
+        <div id="perk-swap-prompt" class="perk-swap-prompt" hidden>
+          SLOTS FULL (4/4) // PRESS [1]-[4] OR CLICK AN EQUIPPED SLOT BELOW TO SWAP, [ESC] BACK
+        </div>
         <div id="perk-owned-strip" class="perk-owned-strip" hidden></div>
       </div>
 
@@ -265,9 +307,24 @@
     <!-- Live 3D Diorama Title Screen (Asymmetric Futurist Left Stack) -->
     <div id="title-screen" class="title-screen">
       <div class="title-rail">
-        <div class="title-kicker">ROMA // QUATTRO DISTRETTI</div>
+        <div class="title-kicker">EUROPA // TRE CAPITALI</div>
         <h1 class="title-wordmark">CORKED</h1>
         <div class="title-stripe" aria-hidden="true"></div>
+
+        <div class="title-meta-bar">
+          <div id="meta-breadcrumbs-pill" class="meta-breadcrumbs-pill">CROWNS: 0 • BREADCRUMBS: 0</div>
+          <div id="world-shortcut-row" class="world-shortcut-row" role="group" aria-label="World Shortcut">
+            <button class="world-shortcut-btn active" data-world-shortcut="venice" type="button" aria-pressed="true">
+              W1 VENICE
+            </button>
+            <button class="world-shortcut-btn locked" data-world-shortcut="paris" type="button" disabled aria-pressed="false">
+              W2 PARIS
+            </button>
+            <button class="world-shortcut-btn locked" data-world-shortcut="cathedral" type="button" disabled aria-pressed="false">
+              W3 DUOMO
+            </button>
+          </div>
+        </div>
 
         <nav class="title-actions" aria-label="Main Menu">
           <button id="btn-play-survival" class="poster-btn primary" type="button">
@@ -450,11 +507,16 @@
           </div>
         </div>
 
+        <div id="death-breadcrumbs-earned" class="death-breadcrumbs-earned">+0 BREADCRUMBS</div>
+
         <div class="death-subactions">
+          <button id="btn-watch-ad-revive" class="poster-btn revive-cta" type="button" hidden>
+            WATCH AD — SECOND UNCORK [REVIVE]
+          </button>
           <button id="btn-retry-checkpoint" class="poster-btn primary" type="button" hidden>
             RETRY CHECKPOINT — WAVE 1 [R]
           </button>
-          <button id="btn-fresh-run" class="poster-btn" type="button">FRESH RUN (WAVE 1)</button>
+          <button id="btn-fresh-run" class="poster-btn" type="button">FRESH RUN (WORLD 1) [R]</button>
           <button id="death-quit-btn" class="poster-btn" type="button">TITLE</button>
         </div>
         <div class="death-esc-hint">[ESC] UNLOCK CURSOR FOR MENU</div>

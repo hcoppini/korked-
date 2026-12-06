@@ -2,6 +2,68 @@ import * as THREE from 'three';
 
 export type DistrictId = 'plaza' | 'market' | 'canal' | 'rooftops';
 export type BorderEdge = 'north' | 'south' | 'east' | 'west';
+export type WorldId = 'venice' | 'paris' | 'cathedral';
+export type TargetPropKind = 'chandelier' | 'guild_sign' | 'bronze_bell';
+export type HazardKind = 'canal_water' | 'metro_updraft' | 'rooftop_abyss';
+
+export interface HazardZone {
+  id: string;
+  kind: HazardKind;
+  bounds: THREE.Box3;
+  updraftVelY?: number;
+  pushForce?: number;
+}
+
+export type GridTileCode =
+  | 'EMPTY'
+  | 'CAMPO_FLOOR'
+  | 'CALLE_WALL'
+  | 'CANAL'
+  | 'RIALTO_BRIDGE'
+  | 'GONDOLA_PAD'
+  | 'BARGE_BRIDGE'
+  | 'MARKET_AWNING'
+  | 'LOGGIA_BALCONY'
+  | 'ARCH_CHANDELIER'
+  | 'WELLHEAD'
+  | 'METRO_PIT'
+  | 'BISTRO_TERRACE'
+  | 'MANSARD_WALL'
+  | 'CREPE_CART'
+  | 'MARBLE_PLAZA'
+  | 'FLYING_BUTTRESS'
+  | 'ABYSS_DROP'
+  | 'BELL_TOWER'
+  | 'ALTAR_DAIS';
+
+export interface WorldPropPlacement {
+  id: string;
+  kind: TargetPropKind | 'fizz_cooler';
+  gx: number;
+  gz: number;
+  y: number;
+  yaw?: number;
+}
+
+export interface WorldGridBlueprint {
+  id: WorldId;
+  title: string;
+  subtitle: string;
+  gridSize: number;
+  tileSize: number;
+  halfSize: number;
+  tiles: readonly (readonly GridTileCode[])[];
+  props: readonly WorldPropPlacement[];
+  atmosphere: {
+    skyColor: number;
+    fogColor: number;
+    fogDensity: number;
+    sunColor: number;
+    sunIntensity: number;
+    hemiSky: number;
+    hemiGround: number;
+  };
+}
 
 export interface PerimeterGateSpawn {
   pos: THREE.Vector3;
@@ -39,6 +101,8 @@ export interface ArenaBox {
   isTavernSign?: boolean;
   isStreetBumper?: boolean;
   district?: DistrictId;
+  targetPropKind?: TargetPropKind;
+  targetPropId?: string;
 }
 
 export interface ColliderSet {
@@ -52,6 +116,10 @@ export interface ColliderSet {
   districts?: DistrictZone[];
   /** Outer perimeter gate spawns along N/S/E/W map borders */
   perimeterGates?: PerimeterGateSpawn[];
+  /** Environmental hazard zones (canal water, metro updrafts, rooftop abyss) */
+  hazardZones?: HazardZone[];
+  /** World identifier for the active modular level */
+  worldId?: WorldId;
 }
 
 export interface LevelBlueprint {
@@ -74,6 +142,8 @@ export interface ColliderUserData {
   tavernSignId?: string;
   isStreetBumper?: boolean;
   district?: DistrictId;
+  targetPropKind?: TargetPropKind;
+  targetPropId?: string;
 }
 
 export function toColliderSet(input: ColliderSet | THREE.Object3D[]): ColliderSet {
@@ -138,6 +208,8 @@ export function toColliderSet(input: ColliderSet | THREE.Object3D[]): ColliderSe
       isTavernSign: userData?.isTavernSign,
       isStreetBumper: userData?.isStreetBumper,
       district: userData?.district,
+      targetPropKind: userData?.targetPropKind,
+      targetPropId: userData?.targetPropId,
     });
   }
 

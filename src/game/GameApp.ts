@@ -2,14 +2,23 @@ import * as THREE from 'three';
 import { Renderer } from '../engine/renderer/Renderer.js';
 import { InputManager } from '../engine/input/InputManager.js';
 import { audioSynth } from '../engine/audio/AudioSynth.js';
+import { rewardedAdService } from '../engine/ads/RewardedAdService.js';
 import { AlleyLevel, type FizzCoolerToy } from './world/AlleyLevel.js';
+import { VENICE_MAP_BLUEPRINT } from './world/VeniceMapBlueprint.js';
+import { PARIS_MAP_BLUEPRINT } from './world/ParisMapBlueprint.js';
+import { CATHEDRAL_MAP_BLUEPRINT } from './world/CathedralMapBlueprint.js';
 import { Player } from './entities/Player.js';
 import { Bot, type ThermalHighlightState } from './entities/Bot.js';
+import {
+  BossBot,
+  type BossBreedId,
+  type BossShockwaveEvent,
+} from './entities/BossBot.js';
 import { CorkProjectile, type CorkPreviewStep } from './entities/CorkProjectile.js';
 import { GoldenFeather } from './entities/GoldenFeather.js';
 import { ParticleSystem } from './vfx/ParticleSystem.js';
 import { WeaponViewmodel } from './combat/WeaponViewmodel.js';
-import { HUD } from './ui/HUD.js';
+import { HUD, type DraftCardView } from './ui/HUD.js';
 import { GameConfig } from './config/GameConfig.js';
 import {
   FIZZ_PERK_CATALOG,
@@ -17,6 +26,7 @@ import {
   type CorkMode,
   type DamageResult,
   type DoveDebugSnapshot,
+  type EquippedPerk,
   type FizzPerkCard,
   type FizzPerkId,
   type GameMode,
@@ -25,9 +35,14 @@ import {
   type ProjectileTarget,
   type WardrobeFinish,
   type WeaponSlot,
-  type WeaponUpgradeStats,
 } from './types/CombatTypes.js';
-import type { BorderEdge, DistrictId, PerimeterGateSpawn } from './types/WorldTypes.js';
+import type {
+  BorderEdge,
+  DistrictId,
+  PerimeterGateSpawn,
+  WorldGridBlueprint,
+  WorldId,
+} from './types/WorldTypes.js';
 
 declare global {
   interface Window {
@@ -41,6 +56,7 @@ const MUTE_STORAGE_KEY = 'dove.muted';
 const FOV_STORAGE_KEY = 'dove.fov';
 const VOL_STORAGE_KEY = 'dove.volume';
 const WARDROBE_STORAGE_KEY = 'dove.wardrobe';
+const META_STORAGE_KEY = 'dove.meta';
 
 /** If real pointer lock has not engaged this long after click, fall back to unlocked play. */
 const POINTER_LOCK_FALLBACK_MS = 280;
@@ -112,11 +128,12 @@ interface GroundFizzWave {
   mat: THREE.MeshBasicMaterial;
 }
 
-interface CheckpointState {
-  wave: number;
-  activePerks: FizzPerkId[];
-  weaponUpgrades: WeaponUpgradeStats;
-  score: number;
+interface MetaProgress {
+  breadcrumbs: number;
+  crowns: number;
+  unlockedWorlds: WorldId[];
+  prismUnlocked?: boolean;
+  archangelBeaten?: boolean;
 }
 
 interface BaguetteDecoy {
@@ -252,6 +269,10 @@ export class GameApp {
   private readonly botCorks: CorkProjectile[] = [];
   private readonly bots: Bot[] = [];
   private readonly botTargets: ProjectileTarget[] = [];
+  private readonly activeBosses: BossBot[] = [];
+  private readonly handledDeadBossIds: Set<string> = new Set();
+  private waveBossInitialCount = 0;
+  private waveBossTotalMaxHp = 0;
   private readonly coolerTargets: ProjectileTarget[] = [];
   private readonly goldenFeathers: GoldenFeather[] = [];
   private readonly activeAttackTokens: Set<string> = new Set();
@@ -262,10 +283,21 @@ export class GameApp {
   private balconySpawns: ArchitecturalSpawn[] = [];
   private sniperPerches: SniperPerch[] = [];
   private spawnAnchorsBuilt = false;
-  private perkDraftChoices: FizzPerkCard[] = [];
+  private perkDraftChoices: DraftCardView[] = [];
+  private equippedPerks: EquippedPerk[] = [];
   private activePerks: FizzPerkId[] = [];
+  private pendingSwapCard: FizzPerkCard | null = null;
   private perkBannerTimeoutId: number | null = null;
-  private checkpointState: CheckpointState | null = null;
+  private currentWorldId: WorldId = 'venice';
+  private selectedStartWorld: WorldId = 'venice';
+  private metaBreadcrumbs = 0;
+  private metaCrowns = 0;
+  private unlockedWorlds: WorldId[] = ['venice'];
+  private prismUnlocked = false;
+  private archangelBeaten = false;
+  private reviveUsedThisRun = false;
+  private readonly botKnockbackVels = new Map<string, THREE.Vector3>();
+  private lastUnlockedBottleCount = 1;
   private isAwaitingPerkPick = false;
   private isIntermission = false;
   private waveClearProcessed = false;
@@ -329,18 +361,14 @@ export class GameApp {
     this.renderer = new Renderer(container);
     this.input = new InputManager(container);
     this.hud = new HUD();
-    this.level = new AlleyLevel(this.renderer.scene);
+    this.level = new AlleyLevel(this.renderer.scene, VENICE_MAP_BLUEPRINT);
+    this.renderer.applyAtmosphere(VENICE_MAP_BLUEPRINT.atmosphere, VENICE_MAP_BLUEPRINT.id);
     this.particles = new ParticleSystem(this.renderer.scene);
     this.viewmodel = new WeaponViewmodel(this.renderer.camera);
     this.fizzWaveGeo = new THREE.RingGeometry(0.76, 1.0, 36);
     this.fizzWaveGeo.rotateX(-Math.PI / 2);
 
-    // Wire Fizz Cooler interactive targets & cache per-cooler materials for Infrared highlights
-    for (const cooler of this.level.fizzCoolers) {
-      const target = cooler.getTarget((c) => this.handleCoolerExplode(c));
-      this.coolerTargets.push(target);
-      this.initCoolerThermalCache(target);
-    }
+    this.rebuildCoolerTargets();
 
     this.player = new Player(this.renderer.camera, this.renderer.scene, this.input, {
       viewmodel: this.viewmodel,
@@ -554,25 +582,34 @@ export class GameApp {
       }
     });
 
-    // Ghostrunner 0.2s Instant Restart on R (or checkpoint retry if saved) or LMB when no checkpoint
+    // Ghostrunner 0.2s Instant Restart on R or LMB (when ad revive is unavailable)
     this.input.onKeyAction('KeyR', () => {
-      if (this.screen === 'dead') {
-        if (this.checkpointState && this.gameMode === 'survival') {
-          this.retryFromCheckpoint();
-        } else {
-          this.instantRestart(this.wave === 0 && this.gameMode === 'survival' ? 0 : 1);
-        }
+      if (this.screen === 'dead' && !rewardedAdService.isAdInProgress()) {
+        this.instantRestart(
+          this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
+        );
       }
     });
     this.input.onRawMouseDown((button) => {
-      if (button === 0 && this.screen === 'dead' && !this.checkpointState) {
-        this.instantRestart(this.wave === 0 && this.gameMode === 'survival' ? 0 : 1);
+      if (
+        button === 0 &&
+        this.screen === 'dead' &&
+        !rewardedAdService.isAdInProgress() &&
+        (this.reviveUsedThisRun || this.gameMode !== 'survival')
+      ) {
+        this.instantRestart(
+          this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
+        );
       }
     });
 
-    // Escape toggles Pause <-> Playing (works in both pointer-locked and fallback modes) and unlocks cursor on Death screen
+    // Escape cancels perk swap, toggles Pause <-> Playing, and unlocks cursor on Death screen
     this.input.onKeyAction('Escape', () => {
       if (this.screen === 'playing') {
+        if (this.pendingSwapCard !== null) {
+          this.cancelPerkSwap();
+          return;
+        }
         this.input.setFallbackActive(false);
         if (this.input.isPointerLocked() && typeof document.exitPointerLock === 'function') {
           try {
@@ -596,7 +633,8 @@ export class GameApp {
       }
     });
 
-    // Load persisted preferences
+    // Load persisted preferences & meta-progression
+    this.loadMetaProgress();
     const storedMute = this.readStorage(MUTE_STORAGE_KEY) === '1';
     audioSynth.setMuted(storedMute);
 
@@ -651,20 +689,37 @@ export class GameApp {
     };
     this.input.onKeyAction('KeyM', toggleMute);
 
-    // Zero-friction Fizz Perk Draft hotkeys [1], [2], [3] (no pointer unlock)
+    // Zero-friction Fizz Perk Draft & Swap hotkeys [1], [2], [3], [4] (no pointer unlock)
     this.input.onKeyAction('Digit1', () => {
-      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length > 0) {
-        this.selectPerk(0);
+      if (this.screen === 'playing' && !this.isGameOver) {
+        if (this.pendingSwapCard !== null) {
+          this.confirmPerkSwap(0);
+        } else if (this.perkDraftChoices.length > 0) {
+          this.selectPerk(0);
+        }
       }
     });
     this.input.onKeyAction('Digit2', () => {
-      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length > 1) {
-        this.selectPerk(1);
+      if (this.screen === 'playing' && !this.isGameOver) {
+        if (this.pendingSwapCard !== null) {
+          this.confirmPerkSwap(1);
+        } else if (this.perkDraftChoices.length > 1) {
+          this.selectPerk(1);
+        }
       }
     });
     this.input.onKeyAction('Digit3', () => {
-      if (this.screen === 'playing' && !this.isGameOver && this.perkDraftChoices.length > 2) {
-        this.selectPerk(2);
+      if (this.screen === 'playing' && !this.isGameOver) {
+        if (this.pendingSwapCard !== null) {
+          this.confirmPerkSwap(2);
+        } else if (this.perkDraftChoices.length > 2) {
+          this.selectPerk(2);
+        }
+      }
+    });
+    this.input.onKeyAction('Digit4', () => {
+      if (this.screen === 'playing' && !this.isGameOver && this.pendingSwapCard !== null) {
+        this.confirmPerkSwap(3);
       }
     });
 
@@ -676,10 +731,14 @@ export class GameApp {
         onResume: () => this.enterGame(),
         onRestart: () =>
           this.instantRestart(
-            this.wave === 0 && this.gameMode === 'survival' && this.screen !== 'dead' ? 0 : 1
+            this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
           ),
-        onRetryCheckpoint: () => this.retryFromCheckpoint(),
+        onWatchAdRevive: () => {
+          void this.triggerAdRevive();
+        },
+        onSelectWorldShortcut: (worldId) => this.selectStartWorld(worldId),
         onSelectPerk: (index) => this.selectPerk(index),
+        onSwapPerkSlot: (slotIndex) => this.confirmPerkSwap(slotIndex),
         onQuitToTitle: () => this.quitToTitle(),
         onFovChange: (fov) => {
           this.player.setBaseFov(fov);
@@ -713,6 +772,7 @@ export class GameApp {
         finish: this.wardrobeFinish,
       }
     );
+    this.syncMetaHud();
     this.hud.bindTouchControls(this.input);
   }
 
@@ -731,19 +791,26 @@ export class GameApp {
 
   private setupTitleDiorama(): void {
     this.clearArenaEntities();
-    this.checkpointState = null;
+    this.equippedPerks = [];
     this.activePerks = [];
+    this.pendingSwapCard = null;
+    this.reviveUsedThisRun = false;
+    this.applyWorldBlueprint(this.getWorldBlueprintById(this.selectedStartWorld));
     this.level.setDioramaVisible(true);
+    this.level.setDioramaFinish(this.wardrobeFinish);
     this.level.resetToys();
     this.isGameOver = false;
+    this.hud.updatePerkSlots([]);
+    this.syncMetaHud();
     this.setScreen('title');
     this.hideRicochetPreview();
 
     // Ambient distant pigeons waddling in the sunlit piazza below
+    const deckY = this.currentWorldId === 'cathedral' ? 0.4 : 1.45;
     const ambientPos = [
-      new THREE.Vector3(-4.5, 0, -2.5),
-      new THREE.Vector3(5.2, 0, 3.0),
-      new THREE.Vector3(-3.0, 0, 6.0),
+      new THREE.Vector3(-4.5, deckY, -2.5),
+      new THREE.Vector3(5.2, deckY, 3.0),
+      new THREE.Vector3(-3.0, deckY, 5.0),
     ];
     const roles: BotRole[] = ['runner', 'lobber', 'runner'];
     for (let i = 0; i < ambientPos.length; i++) {
@@ -755,7 +822,9 @@ export class GameApp {
     this.gameMode = mode;
     this.player.setGameMode(mode);
     this.level.setDioramaVisible(false);
-    this.instantRestart(mode === 'survival' ? 0 : 1);
+    this.instantRestart(
+      mode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
+    );
   }
 
   private quitToTitle(): void {
@@ -829,6 +898,151 @@ export class GameApp {
     } catch {
       // Ignore storage errors in sandboxed contexts
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3-World Campaign Switching & Meta-Progression
+  // ---------------------------------------------------------------------------
+
+  private rebuildCoolerTargets(): void {
+    this.coolerTargets.length = 0;
+    this.coolerThermalMap.clear();
+    for (const cooler of this.level.fizzCoolers) {
+      const target = cooler.getTarget((c) => this.handleCoolerExplode(c));
+      this.coolerTargets.push(target);
+      this.initCoolerThermalCache(target);
+    }
+  }
+
+  private getWorldBlueprintForWave(wave: number): WorldGridBlueprint {
+    if (wave <= 12) return VENICE_MAP_BLUEPRINT;
+    if (wave <= 24) return PARIS_MAP_BLUEPRINT;
+    return CATHEDRAL_MAP_BLUEPRINT;
+  }
+
+  private getWorldBlueprintById(worldId: WorldId): WorldGridBlueprint {
+    if (worldId === 'paris') return PARIS_MAP_BLUEPRINT;
+    if (worldId === 'cathedral') return CATHEDRAL_MAP_BLUEPRINT;
+    return VENICE_MAP_BLUEPRINT;
+  }
+
+  private getStartWaveForWorld(worldId: WorldId): number {
+    if (worldId === 'paris') return 13;
+    if (worldId === 'cathedral') return 25;
+    return 1;
+  }
+
+  private getWaveInWorld(wave: number = this.wave): number {
+    return ((Math.max(1, wave) - 1) % GameConfig.waves.wavesPerWorld) + 1;
+  }
+
+  private getWorldIndex(wave: number = this.wave): number {
+    return Math.floor((Math.max(1, wave) - 1) / GameConfig.waves.wavesPerWorld);
+  }
+
+  private getPlayerSafeSpawnPos(): THREE.Vector3 {
+    const deckY = this.currentWorldId === 'cathedral' ? 0.4 : 1.45;
+    return new THREE.Vector3(0, deckY, 2.5);
+  }
+
+  private applyWorldBlueprint(blueprint: WorldGridBlueprint): boolean {
+    if (blueprint.id === this.currentWorldId) {
+      return false;
+    }
+    this.currentWorldId = blueprint.id;
+    this.level.loadWorld(blueprint);
+    this.renderer.applyAtmosphere(blueprint.atmosphere, blueprint.id);
+    this.rebuildCoolerTargets();
+    this.alleyDoorwaySpawns = [];
+    this.balconySpawns = [];
+    this.sniperPerches = [];
+    this.spawnAnchorsBuilt = false;
+    return true;
+  }
+
+  private switchWorldIfNeeded(wave: number): boolean {
+    const targetBlueprint = this.getWorldBlueprintForWave(wave);
+    return this.applyWorldBlueprint(targetBlueprint);
+  }
+
+  private selectStartWorld(worldId: WorldId): void {
+    if (!this.unlockedWorlds.includes(worldId)) return;
+    this.selectedStartWorld = worldId;
+    if (this.screen === 'title') {
+      this.setupTitleDiorama();
+    } else {
+      this.syncMetaHud();
+    }
+  }
+
+  private loadMetaProgress(): void {
+    const raw = this.readStorage(META_STORAGE_KEY);
+    let breadcrumbs = 0;
+    let crowns = 0;
+    const unlocked = new Set<WorldId>(['venice']);
+    let prismUnlocked = false;
+    let archangelBeaten = false;
+
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as Partial<MetaProgress>;
+        if (typeof parsed.breadcrumbs === 'number' && Number.isFinite(parsed.breadcrumbs)) {
+          breadcrumbs = Math.max(0, Math.round(parsed.breadcrumbs));
+        }
+        if (typeof parsed.crowns === 'number' && Number.isFinite(parsed.crowns)) {
+          crowns = Math.max(0, Math.round(parsed.crowns));
+        }
+        if (Array.isArray(parsed.unlockedWorlds)) {
+          for (const w of parsed.unlockedWorlds) {
+            if (w === 'venice' || w === 'paris' || w === 'cathedral') {
+              unlocked.add(w);
+            }
+          }
+        }
+        if (parsed.prismUnlocked === true) {
+          prismUnlocked = true;
+        }
+        if (parsed.archangelBeaten === true) {
+          archangelBeaten = true;
+          unlocked.add('paris');
+          unlocked.add('cathedral');
+        }
+      } catch {
+        // Ignore malformed meta storage
+      }
+    }
+
+    this.metaBreadcrumbs = breadcrumbs;
+    this.metaCrowns = crowns;
+    this.prismUnlocked = prismUnlocked;
+    this.archangelBeaten = archangelBeaten;
+    if (this.prismUnlocked) {
+      this.player.unlockedBottles.add('prism');
+    }
+    this.unlockedWorlds = Array.from(unlocked);
+    if (!this.unlockedWorlds.includes(this.selectedStartWorld)) {
+      this.selectedStartWorld = 'venice';
+    }
+  }
+
+  private saveMetaProgress(): void {
+    const payload: MetaProgress = {
+      breadcrumbs: this.metaBreadcrumbs,
+      crowns: this.metaCrowns,
+      unlockedWorlds: this.unlockedWorlds,
+      prismUnlocked: this.prismUnlocked,
+      archangelBeaten: this.archangelBeaten,
+    };
+    this.writeStorage(META_STORAGE_KEY, JSON.stringify(payload));
+  }
+
+  private syncMetaHud(): void {
+    this.hud.updateMetaShortcuts(
+      this.unlockedWorlds,
+      this.selectedStartWorld,
+      this.metaBreadcrumbs,
+      this.metaCrowns
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1184,8 +1398,12 @@ export class GameApp {
 
   private getWaveMaxConcurrent(): number {
     if (this.gameMode === 'classic') return Math.min(8, 4 + this.wave);
-    const isFrenzy = this.wave > 0 && this.wave % 5 === 0;
-    return Math.min(16, 6 + this.wave * 2 + (isFrenzy ? 2 : 0));
+    const waveInWorld = this.getWaveInWorld(this.wave);
+    const t = (waveInWorld - 1) / Math.max(1, GameConfig.waves.wavesPerWorld - 1);
+    return Math.round(
+      GameConfig.waves.minConcurrentCap +
+        t * (GameConfig.waves.maxConcurrentCap - GameConfig.waves.minConcurrentCap)
+    );
   }
 
   private pickRoleForWave(spawnIndex: number): BotRole {
@@ -1302,8 +1520,12 @@ export class GameApp {
 
     if (this.waveSpawnTimer > 0) return;
 
-    const isFrenzy = this.gameMode === 'survival' && this.wave > 0 && this.wave % 5 === 0;
-    const isBoss = isFrenzy && this.waveSpawnedCount === 0;
+    const waveInWorld = this.getWaveInWorld(this.wave);
+    const isFrenzy =
+      this.gameMode === 'survival' &&
+      this.wave > 0 &&
+      (this.wave % 5 === 0 || waveInWorld === 12);
+    const isBoss = isFrenzy && this.waveBossInitialCount === 0 && this.waveSpawnedCount === 0;
     let role: BotRole = isBoss ? 'enforcer' : this.pickRoleForWave(this.waveSpawnedCount);
 
     const avoid: THREE.Vector3[] = [this.player.position];
@@ -1338,7 +1560,7 @@ export class GameApp {
     }
     this.currentPackBotIds.add(bot.id);
     this.waveSpawnedCount += 1;
-    this.waveSpawnTimer = GameConfig.bots.trickleIntervalSec;
+    this.waveSpawnTimer = Math.max(0.30, 0.62 - waveInWorld * 0.024);
   }
 
   private startWave(
@@ -1348,18 +1570,67 @@ export class GameApp {
   ): void {
     this.wave = Math.max(0, waveNum);
     if (this.wave === 0) {
+      this.switchWorldIfNeeded(1);
       this.startWarmupWave(announce);
       return;
     }
 
+    const switchedWorld = this.switchWorldIfNeeded(this.wave);
+    if (switchedWorld) {
+      for (const c of this.playerCorks) c.destroy(false);
+      this.playerCorks.length = 0;
+      for (const c of this.botCorks) c.destroy(false);
+      this.botCorks.length = 0;
+      this.homingCorks.clear();
+      for (const f of this.goldenFeathers) f.dispose();
+      this.goldenFeathers.length = 0;
+      for (const w of this.fizzWaves) {
+        this.renderer.scene.remove(w.mesh);
+        w.mat.dispose();
+      }
+      this.fizzWaves.length = 0;
+      for (const d of this.baguetteDecoys) {
+        this.renderer.scene.remove(d.mesh);
+        d.ringMat.dispose();
+      }
+      this.baguetteDecoys.length = 0;
+      for (const v of this.fizzVortices) {
+        this.renderer.scene.remove(v.mesh);
+        v.ringMat.dispose();
+      }
+      this.fizzVortices.length = 0;
+      for (const k of this.miniKegs) {
+        this.renderer.scene.remove(k.mesh);
+      }
+      this.miniKegs.length = 0;
+      this.botKnockbackVels.clear();
+      const safePos = this.getPlayerSafeSpawnPos();
+      this.player.position.set(
+        safePos.x,
+        safePos.y + GameConfig.player.cameraHeight,
+        safePos.z
+      );
+      this.player.velocity.set(0, 0, 0);
+    }
+
     this.warmupBankMarker.visible = false;
-    const isFrenzy = this.gameMode === 'survival' && this.wave > 0 && this.wave % 5 === 0;
+    for (const boss of this.activeBosses) boss.dispose();
+    this.activeBosses.length = 0;
+    this.handledDeadBossIds.clear();
+    this.waveBossInitialCount = 0;
+    this.waveBossTotalMaxHp = 0;
+    this.hud.updateBossHud(false);
+
+    const waveInWorld = this.getWaveInWorld(this.wave);
+    const worldIndex = this.getWorldIndex(this.wave);
+    const isFrenzy =
+      this.gameMode === 'survival' &&
+      this.wave > 0 &&
+      (this.wave % 5 === 0 || waveInWorld === 12);
     this.waveTotalToSpawn =
       this.gameMode === 'classic'
         ? 5 + this.wave * 2
-        : isFrenzy
-          ? 14 + this.wave * 3
-          : 8 + this.wave * 4;
+        : 12 + waveInWorld * 2 + worldIndex * 3;
     this.waveSpawnedCount = 0;
     this.currentPackBotIds.clear();
     this.waveIntermissionTimer = 0;
@@ -1370,15 +1641,44 @@ export class GameApp {
     this.waveSpawnTimer = 0;
     this.activeAttackTokens.clear();
 
+    let bossBannerText: string | null = null;
+    if (this.gameMode === 'survival') {
+      const avoid: THREE.Vector3[] = [this.player.position];
+      if (this.wave === 18) {
+        this.waveTotalToSpawn = Math.min(this.waveTotalToSpawn, 8);
+        this.spawnBoss('english_pouter', avoid);
+        bossBannerText = 'MINI-BOSS // THE ENGLISH POUTER';
+      } else if (this.wave === 24) {
+        this.waveTotalToSpawn = 0;
+        this.spawnBoss('nicobar_prism', avoid);
+        bossBannerText = 'BOSS // THE NICOBAR — PRISM SOVEREIGN';
+      } else if (this.wave === 30) {
+        this.waveTotalToSpawn = Math.min(this.waveTotalToSpawn, 6);
+        const twinA = this.spawnBoss('twin_roller', avoid, 0);
+        avoid.push(twinA.position);
+        this.spawnBoss('twin_roller', avoid, 1);
+        bossBannerText = 'ELITE // TWIN ROLLER ACROBATS';
+      } else if (this.wave === 36) {
+        this.waveTotalToSpawn = 0;
+        this.spawnBoss('archangel', avoid);
+        bossBannerText = 'FINAL BOSS // THE ARCHANGEL';
+      }
+    }
+
+    const totalWaveEntities = this.waveTotalToSpawn + this.waveBossInitialCount;
     this.hud.updateWaveProgress(
       this.wave,
-      this.waveTotalToSpawn,
-      this.waveTotalToSpawn,
+      totalWaveEntities,
+      totalWaveEntities,
       isFrenzy
     );
 
     if (announce) {
-      this.hud.showWaveBanner(this.wave, isFrenzy);
+      if (bossBannerText) {
+        this.showStatusBanner(bossBannerText, 2800);
+      } else {
+        this.hud.showWaveBanner(this.wave, isFrenzy);
+      }
       audioSynth.playWaveStart();
     }
   }
@@ -1581,6 +1881,12 @@ export class GameApp {
     for (const b of this.bots) b.dispose();
     this.bots.length = 0;
     this.botTargets.length = 0;
+    for (const boss of this.activeBosses) boss.dispose();
+    this.activeBosses.length = 0;
+    this.handledDeadBossIds.clear();
+    this.waveBossInitialCount = 0;
+    this.waveBossTotalMaxHp = 0;
+    this.hud.updateBossHud(false);
     this.activeAttackTokens.clear();
     this.currentPackBotIds.clear();
     this.warmupBankMarker.visible = false;
@@ -1606,8 +1912,13 @@ export class GameApp {
     return bot;
   }
 
+  private getPerkRank(id: FizzPerkId): 0 | 1 | 2 {
+    const found = this.equippedPerks.find((p) => p.id === id);
+    return found ? found.rank : 0;
+  }
+
   private hasPerk(id: FizzPerkId): boolean {
-    return this.activePerks.includes(id);
+    return this.getPerkRank(id) > 0;
   }
 
   private findBotByMesh(obj: THREE.Object3D): Bot | null {
@@ -1618,6 +1929,40 @@ export class GameApp {
       }
     }
     return null;
+  }
+
+  private findBossByMesh(obj: THREE.Object3D): BossBot | null {
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      const boss = this.activeBosses[i];
+      if (boss.mesh === obj) {
+        return boss;
+      }
+    }
+    return null;
+  }
+
+  private spawnBoss(
+    breed: BossBreedId,
+    avoid: readonly THREE.Vector3[],
+    twinIndex?: number
+  ): BossBot {
+    const gate = this.pickPerimeterGateSpawn(avoid);
+    const boss = new BossBot(this.renderer.scene, breed, gate.pos, {
+      particles: this.particles,
+      twinIndex,
+    });
+    this.activeBosses.push(boss);
+    this.waveBossInitialCount += 1;
+    this.waveBossTotalMaxHp += boss.maxHp;
+    return boss;
+  }
+
+  private getAliveBossCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      if (!this.activeBosses[i].isDead) count++;
+    }
+    return count;
   }
 
   private getPlayerMaxFeathers(): number {
@@ -1631,6 +1976,10 @@ export class GameApp {
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i];
       if (!bot.isDead) _botPositions.push(bot.position);
+    }
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      const boss = this.activeBosses[i];
+      if (!boss.isDead) _botPositions.push(boss.position);
     }
     return _botPositions;
   }
@@ -1648,10 +1997,59 @@ export class GameApp {
         this.activeAttackTokens.delete(bot.id);
         this.currentPackBotIds.delete(bot.id);
         this.stunnedBots.delete(bot.id);
+        this.botKnockbackVels.delete(bot.id);
         bot.dispose();
         this.bots.splice(i, 1);
         this.botTargets.splice(i, 1);
       }
+    }
+  }
+
+  private pruneDeadBosses(): void {
+    for (let i = this.activeBosses.length - 1; i >= 0; i--) {
+      const boss = this.activeBosses[i];
+      if (boss.isDead) {
+        boss.dispose();
+        this.activeBosses.splice(i, 1);
+      }
+    }
+  }
+
+  private onBossKilledEffects(boss: BossBot, at: THREE.Vector3): void {
+    if (this.handledDeadBossIds.has(boss.id)) return;
+    this.handledDeadBossIds.add(boss.id);
+
+    this.spawnGoldenFeather(at);
+    this.particles.emitFeatherBurst(at, 28, 0xffd32a);
+    this.particles.emitBreadcrumbBurst(at, 18);
+
+    if (boss.breed === 'nicobar_prism') {
+      if (!this.prismUnlocked) {
+        this.prismUnlocked = true;
+        this.saveMetaProgress();
+      }
+      this.player.unlockedBottles.add('prism');
+      this.player.selectWeaponSlot('prism');
+      this.hud.updateWeaponStance(
+        this.player.weaponSlot,
+        this.player.quickShivReady,
+        this.player.unlockedBottles
+      );
+      audioSynth.playSignJackpotDing();
+      this.showStatusBanner('[3] PRISM ROYALE CUVÉE UNLOCKED!', 2600);
+    } else if (boss.breed === 'archangel') {
+      // Massive golden feather celebration fountain
+      this.particles.emitFeatherBurst(at, 64, 0xffd32a);
+      this.particles.emitBreadcrumbBurst(at, 36);
+      this.spawnVisualRing(at, 16.0, 26.0, 0xffd32a);
+      this.spawnGoldenFeather(at.clone().add(new THREE.Vector3(-1.2, 0.4, 0.8)));
+      this.spawnGoldenFeather(at.clone().add(new THREE.Vector3(1.2, 0.4, -0.8)));
+      audioSynth.playGoldenFeather();
+      audioSynth.playSignJackpotDing();
+      const maxFeathers = this.getPlayerMaxFeathers();
+      this.player.feathers = Math.max(this.player.feathers, maxFeathers);
+      this.syncHudFeathers();
+      this.player.reloadInstant();
     }
   }
 
@@ -1682,11 +2080,51 @@ export class GameApp {
       audioSynth.playRailgunFire();
     }
 
+    if (this.player.weaponSlot === 'prism') {
+      if (mode === 'snap') {
+        const fanAnglesDeg = [-5.5, 0, 5.5];
+        for (let i = 0; i < fanAnglesDeg.length; i++) {
+          const fanDir = direction.clone();
+          if (fanAnglesDeg[i] !== 0) {
+            fanDir
+              .applyAxisAngle(_yAxis, THREE.MathUtils.degToRad(fanAnglesDeg[i]))
+              .normalize();
+          }
+          this.spawnSinglePlayerCork(origin.clone(), fanDir, 'prism_beam', false);
+        }
+        return;
+      }
+
+      if (mode === 'railgun') {
+        this.spawnSinglePlayerCork(origin, direction, 'railgun', false);
+        const seekerAnglesDeg = [-8.5, 8.5];
+        for (let i = 0; i < seekerAnglesDeg.length; i++) {
+          const seekerDir = direction
+            .clone()
+            .applyAxisAngle(_yAxis, THREE.MathUtils.degToRad(seekerAnglesDeg[i]))
+            .normalize();
+          this.spawnSinglePlayerCork(origin.clone(), seekerDir, 'prism_beam', true);
+        }
+        return;
+      }
+    }
+
+    this.spawnSinglePlayerCork(origin, direction, mode, false);
+  }
+
+  private spawnSinglePlayerCork(
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+    mode: 'snap' | 'railgun' | 'classic' | 'prism_beam',
+    isHoming: boolean
+  ): void {
     // Player.tryShoot already fans snapPopSpreadCount calls to onFireCork without extra Fizz cost.
     const snapMaxBounces =
       mode === 'snap'
         ? GameConfig.combat.snapPopMaxBounces + this.player.weaponUpgrades.snapPopBonusBounces
-        : undefined;
+        : mode === 'prism_beam'
+          ? (this.hasPerk('pinball_wizard') ? 8 : 3 + this.player.weaponUpgrades.snapPopBonusBounces)
+          : undefined;
     const hasPinball = this.hasPerk('pinball_wizard');
     const hasDrill = mode === 'railgun' && this.hasPerk('corkscrew_drill');
 
@@ -1723,12 +2161,83 @@ export class GameApp {
             targetObj
           ),
         onTavernSignHit: (hitPoint, signId) => {
-          audioSynth.playBellDong();
-          this.level.triggerSignSwing(signId);
-          this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, -1, 0), 3);
-          this.addStyleHeat(16);
-          if (this.hasPerk('tavern_jackpot')) {
-            this.triggerTavernJackpot(hitPoint, cork.velocity);
+          const outcome = this.level.triggerTargetPropHit(signId);
+          if (outcome?.kind === 'chandelier' && outcome.triggered) {
+            this.player.refundFizz(100);
+            this.spawnGoldenFeather(outcome.position);
+            const shardCount = GameConfig.props.chandelierShrapnelCount;
+            for (let i = 0; i < shardCount; i++) {
+              const ang = (i * Math.PI * 2) / shardCount;
+              const dir = new THREE.Vector3(Math.sin(ang), -0.28, Math.cos(ang)).normalize();
+              let shard!: CorkProjectile;
+              shard = new CorkProjectile(
+                this.renderer.scene,
+                outcome.position.clone().addScaledVector(dir, 0.45),
+                dir,
+                true,
+                this.particles,
+                {
+                  mode: 'shrapnel',
+                  isShrapnel: true,
+                  maxBounces: 3,
+                  enableMagnetism: true,
+                  onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
+                    this.handlePlayerCorkHit(
+                      isRicochet,
+                      hitPt,
+                      res,
+                      meta?.mode ?? 'shrapnel',
+                      bounceCount,
+                      shard,
+                      targetObj
+                    ),
+                }
+              );
+              this.playerCorks.push(shard);
+            }
+            audioSynth.playBellDong();
+            this.particles.emitBounceSpark(outcome.position, _wallNormal.set(0, -1, 0), 4);
+            this.particles.emitFeatherBurst(outcome.position, 14, 0xffd32a);
+            this.addStyleHeat(35);
+            this.showStatusBanner('CHANDELIER JACKPOT // 100% FIZZ!');
+          } else if (outcome?.kind === 'bronze_bell' && outcome.triggered) {
+            audioSynth.playBellDong();
+            this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, 1, 0), 4);
+            const bellRadius = GameConfig.props.bellKnockbackRadius;
+            const bellRadiusSq = bellRadius * bellRadius;
+            this.spawnVisualRing(outcome.position, bellRadius, 28.0, 0xf59e0b);
+            for (const bot of this.bots) {
+              if (bot.isDead) continue;
+              const dx = bot.position.x - outcome.position.x;
+              const dz = bot.position.z - outcome.position.z;
+              const distSq = dx * dx + dz * dz;
+              if (distSq > bellRadiusSq) continue;
+              const dist = Math.sqrt(distSq);
+              const nx = dist > 1e-3 ? dx / dist : 0;
+              const nz = dist > 1e-3 ? dz / dist : 1;
+              bot.position.x += nx * 0.65;
+              bot.position.z += nz * 0.65;
+              bot.mesh.position.copy(bot.position);
+              bot.launchAirborne(5.5);
+              this.botKnockbackVels.set(
+                bot.id,
+                new THREE.Vector3(
+                  nx * GameConfig.props.bellKnockbackImpulse,
+                  0,
+                  nz * GameConfig.props.bellKnockbackImpulse
+                )
+              );
+              this.stunBot(bot, 0.9);
+            }
+            this.addStyleHeat(20);
+            this.hud.showHitmarker('parry');
+          } else {
+            audioSynth.playBellDong();
+            this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, -1, 0), 3);
+            this.addStyleHeat(16);
+            if (this.hasPerk('tavern_jackpot')) {
+              this.triggerTavernJackpot(hitPoint, cork.velocity);
+            }
           }
         },
         onCollateral: (_killCount, hitPoint) => {
@@ -1737,7 +2246,8 @@ export class GameApp {
           this.spawnGoldenFeather(hitPoint);
           this.addStyleHeat(28);
         },
-        enableMagnetism: mode !== 'snap' || (snapMaxBounces ?? 0) > 0,
+        enableMagnetism:
+          mode === 'prism_beam' ? true : mode !== 'snap' || (snapMaxBounces ?? 0) > 0,
         enemyOrbs: mode === 'railgun' ? this.botCorks : undefined,
         onOrbNuke:
           mode === 'railgun'
@@ -1746,6 +2256,94 @@ export class GameApp {
       }
     );
     this.playerCorks.push(cork);
+    if (isHoming) {
+      this.homingCorks.add(cork);
+    }
+  }
+
+  private spawnBossProjectile(
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+    mode: CorkMode
+  ): void {
+    const cork = new CorkProjectile(
+      this.renderer.scene,
+      origin,
+      direction,
+      false,
+      this.particles,
+      {
+        mode,
+        listenerPosition: this.player.position,
+        enableMagnetism: false,
+      }
+    );
+    if (this.input.isTouchDevice()) {
+      cork.velocity.multiplyScalar(GameConfig.mobile.enemyOrbSpeedMul);
+    }
+    this.botCorks.push(cork);
+  }
+
+  private spawnBossGroundWave(
+    origin: THREE.Vector3,
+    maxRadius: number,
+    colorHex: number
+  ): void {
+    audioSynth.playCoolerBurst();
+    this.particles.emitBreadcrumbBurst(origin, 16);
+
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.fizzWaveGeo, mat);
+    mesh.position.set(origin.x, origin.y + 0.08, origin.z);
+    mesh.scale.setScalar(0.7);
+    mesh.raycast = NOOP_RAYCAST;
+    this.renderer.scene.add(mesh);
+
+    this.fizzWaves.push({
+      origin: origin.clone(),
+      radius: 0.7,
+      maxRadius,
+      speed: GameConfig.combat.enforcerWaveSpeed * 1.1,
+      hasHitPlayer: false,
+      isEnemyHazard: true,
+      mesh,
+      mat,
+    });
+  }
+
+  private handleBossGroundWave(
+    sourceBoss: BossBot,
+    ev: BossShockwaveEvent
+  ): void {
+    if (ev.isPlayerFriendly) {
+      audioSynth.playCoolerBurst();
+      this.particles.emitBreadcrumbBurst(ev.origin, 26);
+      this.particles.emitBounceSpark(ev.origin, _wallNormal.set(0, 1, 0), 4);
+      this.spawnVisualRing(ev.origin, ev.radius, 24.0, 0x34d399);
+      this.addStyleHeat(24);
+      const kills = this.applyRadialBlast(
+        ev.origin,
+        ev.radius,
+        GameConfig.combat.ricochetDamage,
+        'cooler',
+        sourceBoss
+      );
+      this.detonateCoolersAndKegsInRadius(ev.origin, ev.radius * ev.radius);
+      if (kills > 0) {
+        this.player.reloadInstant();
+        this.hitStopTimer = GameConfig.combat.hitStopDuration * 1.4;
+      }
+      return;
+    }
+
+    const waveColor = sourceBoss.breed === 'archangel' ? 0xffd32a : 0x10b981;
+    this.spawnBossGroundWave(ev.origin, ev.radius, waveColor);
   }
 
   private spawnBotCork(
@@ -1924,8 +2522,10 @@ export class GameApp {
         this.hud.updateScore(this.score);
         this.addStyleHeat(15);
       }
-      if (this.hasPerk('golden_flock_frenzy')) {
-        this.player.bottomlessFizzTimer = Math.max(this.player.bottomlessFizzTimer, 3.5);
+      const goldenRank = this.getPerkRank('golden_flock_frenzy');
+      if (goldenRank > 0) {
+        const dur = goldenRank === 2 ? 6.0 : 3.5;
+        this.player.bottomlessFizzTimer = Math.max(this.player.bottomlessFizzTimer, dur);
         if (this.player.fizzPressure < GameConfig.combat.snapPopCost) {
           this.player.refundFizz(GameConfig.combat.snapPopCost);
         }
@@ -1938,7 +2538,8 @@ export class GameApp {
     center: THREE.Vector3,
     radius: number,
     damage: number,
-    source: KillSource
+    source: KillSource,
+    ignoreBoss?: BossBot
   ): number {
     const radiusSq = radius * radius;
     let killsFromBlast = 0;
@@ -1961,6 +2562,29 @@ export class GameApp {
           if (this.hasPerk('contagious_carbonation')) {
             bot.isCarbonated = true;
           }
+        }
+      }
+    }
+
+    for (const boss of this.activeBosses) {
+      if (boss.isDead || boss === ignoreBoss) continue;
+      boss.getTargetCenter(_botCenter);
+      if (_botCenter.distanceToSquared(center) <= radiusSq) {
+        const hitPos = _botCenter.clone();
+        const res = boss.onHit(true, hitPos, 0, {
+          mode: source === 'railgun' ? 'railgun' : undefined,
+        });
+        if (res.killed) {
+          killsFromBlast += 1;
+          this.registerKill(
+            source,
+            hitPos,
+            false,
+            (pts) => `BOSS DEFEATED // ${boss.title} +${pts}`
+          );
+          this.onBossKilledEffects(boss, hitPos);
+        } else if (res.armorBroken) {
+          this.registerArmorBreak(hitPos);
         }
       }
     }
@@ -2185,6 +2809,27 @@ export class GameApp {
         this.registerArmorBreak(_botCenter);
       }
     }
+
+    for (const boss of this.activeBosses) {
+      if (boss.isDead) continue;
+      boss.getTargetCenter(_botCenter);
+      _tmpPerkDir.subVectors(_botCenter, hitPoint);
+      const distSq = _tmpPerkDir.lengthSq();
+      if (distSq > radiusSq || distSq < 0.04) continue;
+      const hitPos = _botCenter.clone();
+      const res = boss.onHit(true, hitPos, 0, { mode: 'railgun' });
+      if (res.killed) {
+        this.registerKill(
+          'railgun',
+          hitPos,
+          false,
+          (pts) => `BOSS DEFEATED // ${boss.title} +${pts}`
+        );
+        this.onBossKilledEffects(boss, hitPos);
+      } else if (res.armorBroken) {
+        this.registerArmorBreak(hitPos);
+      }
+    }
   }
 
   private triggerTavernJackpot(hitPoint: THREE.Vector3, incomingVel: THREE.Vector3): void {
@@ -2274,9 +2919,10 @@ export class GameApp {
         ? Math.atan2(incomingVel.x, incomingVel.z)
         : Math.random() * Math.PI * 2;
 
+    const count = this.getPerkRank('shrapnel_vintage') === 2 ? 5 : 3;
     audioSynth.playChainPop();
-    for (let i = 0; i < 3; i++) {
-      const ang = baseAngle + (i * Math.PI * 2) / 3;
+    for (let i = 0; i < count; i++) {
+      const ang = baseAngle + (i * Math.PI * 2) / count;
       const dir = new THREE.Vector3(Math.sin(ang), 0.06, Math.cos(ang)).normalize();
       let shrapnel!: CorkProjectile;
       shrapnel = new CorkProjectile(
@@ -2312,7 +2958,7 @@ export class GameApp {
       this.chainPoppedBotIds.add(originBotId);
     }
 
-    const radius = 4.5;
+    const radius = this.getPerkRank('contagious_carbonation') === 2 ? 6.8 : 4.5;
     const radiusSq = radius * radius;
     this.chainPopDepth += 1;
 
@@ -2351,7 +2997,7 @@ export class GameApp {
   }
 
   private handleDiveBombSlam(pos: THREE.Vector3): void {
-    const radius = 5.5;
+    const radius = this.getPerkRank('meteor_dive_bomb') === 2 ? 8.0 : 5.5;
     const radiusSq = radius * radius;
     audioSynth.playDiveBombSlam();
     this.spawnVisualRing(pos, radius, 26.0, 0xff9f1a);
@@ -2379,7 +3025,7 @@ export class GameApp {
   }
 
   private handleAfterburnerBlast(pos: THREE.Vector3): void {
-    const radius = 4.5;
+    const radius = this.getPerkRank('contagious_carbonation') === 2 ? 6.8 : 4.5;
     const radiusSq = radius * radius;
     audioSynth.playAfterburnerJet();
     this.spawnVisualRing(pos, radius, 22.0, 0x38bdf8);
@@ -2610,8 +3256,12 @@ export class GameApp {
         this.homingCorks.delete(cork);
         continue;
       }
-      let nearestBot: Bot | null = null;
+      let hasTarget = false;
       let nearestDistSq = 28 * 28;
+      let targetX = 0;
+      let targetY = 0;
+      let targetZ = 0;
+
       for (let i = 0; i < this.bots.length; i++) {
         const bot = this.bots[i];
         if (bot.isDead) continue;
@@ -2619,12 +3269,28 @@ export class GameApp {
         const dSq = _botCenter.distanceToSquared(cork.mesh.position);
         if (dSq < nearestDistSq) {
           nearestDistSq = dSq;
-          nearestBot = bot;
+          hasTarget = true;
+          targetX = _botCenter.x;
+          targetY = _botCenter.y;
+          targetZ = _botCenter.z;
         }
       }
-      if (!nearestBot) continue;
+      for (let i = 0; i < this.activeBosses.length; i++) {
+        const boss = this.activeBosses[i];
+        if (boss.isDead) continue;
+        boss.getTargetCenter(_botCenter);
+        const dSq = _botCenter.distanceToSquared(cork.mesh.position);
+        if (dSq < nearestDistSq) {
+          nearestDistSq = dSq;
+          hasTarget = true;
+          targetX = _botCenter.x;
+          targetY = _botCenter.y;
+          targetZ = _botCenter.z;
+        }
+      }
+      if (!hasTarget) continue;
 
-      nearestBot.getProjectileTarget().getTargetCenter(_botCenter);
+      _botCenter.set(targetX, targetY, targetZ);
       _tmpPerkDir.subVectors(_botCenter, cork.mesh.position);
       if (_tmpPerkDir.lengthSq() <= 1e-4) continue;
       _tmpPerkDir.normalize();
@@ -2640,6 +3306,89 @@ export class GameApp {
   // ---------------------------------------------------------------------------
   // Combat Resolution, Style Multiplier & Parry
   // ---------------------------------------------------------------------------
+
+  private triggerPrismChainArc(
+    hitPoint: THREE.Vector3,
+    excludedTargetId?: string
+  ): void {
+    const maxRadius = 6.5;
+    const maxRadiusSq = maxRadius * maxRadius;
+    const candidates: Array<{
+      distSq: number;
+      center: THREE.Vector3;
+      bot?: Bot;
+      boss?: BossBot;
+    }> = [];
+
+    for (let i = 0; i < this.bots.length; i++) {
+      const bot = this.bots[i];
+      if (bot.isDead || bot.id === excludedTargetId) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      const dSq = _botCenter.distanceToSquared(hitPoint);
+      if (dSq <= maxRadiusSq) {
+        candidates.push({ distSq: dSq, center: _botCenter.clone(), bot });
+      }
+    }
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      const boss = this.activeBosses[i];
+      if (boss.isDead || boss.id === excludedTargetId) continue;
+      boss.getTargetCenter(_botCenter);
+      const dSq = _botCenter.distanceToSquared(hitPoint);
+      if (dSq <= maxRadiusSq) {
+        candidates.push({ distSq: dSq, center: _botCenter.clone(), boss });
+      }
+    }
+
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => a.distSq - b.distSq);
+
+    const arcCount = Math.min(2, candidates.length);
+    audioSynth.playChainPop();
+    this.spawnVisualRing(hitPoint, maxRadius, 28.0, 0xa855f7);
+
+    for (let i = 0; i < arcCount; i++) {
+      const target = candidates[i];
+      const arcDir = target.center.clone().sub(hitPoint);
+      if (arcDir.lengthSq() > 1e-6) {
+        arcDir.normalize();
+      } else {
+        arcDir.set(0, 1, 0);
+      }
+      for (let s = 1; s <= 3; s++) {
+        _tmpPerkPos.lerpVectors(hitPoint, target.center, s / 4);
+        this.particles.emitBounceSpark(_tmpPerkPos, arcDir, 2);
+      }
+      this.particles.emitFeatherBurst(target.center, 8, 0x38bdf8);
+
+      if (target.bot) {
+        target.bot.isCarbonated = true;
+        const res = target.bot.applyDamage(GameConfig.combat.directDamage, true);
+        if (res.killed) {
+          this.registerKill('ricochet', target.center, false);
+          if (this.hasPerk('contagious_carbonation')) {
+            this.triggerChainPop(target.center, target.bot.id);
+          }
+        } else {
+          this.registerArmorBreak(target.center);
+        }
+      } else if (target.boss) {
+        const res = target.boss.onHit(true, target.center, 1, {
+          mode: 'prism_beam',
+        });
+        if (res.killed) {
+          this.registerKill(
+            'ricochet',
+            target.center,
+            false,
+            (pts) => `BOSS DEFEATED // ${target.boss!.title} +${pts}`
+          );
+          this.onBossKilledEffects(target.boss, target.center);
+        } else if (res.armorBroken) {
+          this.registerArmorBreak(target.center);
+        }
+      }
+    }
+  }
 
   private handlePlayerCorkHit(
     isRicochet: boolean,
@@ -2658,6 +3407,7 @@ export class GameApp {
     }
 
     const hitBot = targetObj ? this.findBotByMesh(targetObj) : null;
+    const hitBoss = !hitBot && targetObj ? this.findBossByMesh(targetObj) : null;
     if (
       hitBot &&
       !hitBot.isDead &&
@@ -2667,9 +3417,17 @@ export class GameApp {
       hitBot.isCarbonated = true;
     }
 
+    if (mode === 'prism_beam' && !cork?.isParried) {
+      this.triggerPrismChainArc(hitPoint, hitBot?.id ?? hitBoss?.id);
+    }
+
     if (result.killed) {
       const src: KillSource =
-        mode === 'enemy_orb' || mode === 'sniper_bolt'
+        cork?.isParried ||
+        mode === 'enemy_orb' ||
+        mode === 'sniper_bolt' ||
+        mode === 'boss_spear' ||
+        mode === 'boss_chakram'
           ? 'parry'
           : mode === 'thrown_shiv'
             ? 'toothpick'
@@ -2686,7 +3444,19 @@ export class GameApp {
         !isSignOrBumper &&
         (bounceCount >= 1 || (isRicochet && mode === 'railgun'));
 
-      if (isCollateral) {
+      if (hitBoss) {
+        if (isBankRefund) {
+          this.player.refundFizz(GameConfig.combat.bankKillFizzRefund);
+          audioSynth.playBankRefundChord();
+        }
+        this.registerKill(
+          src,
+          hitPoint,
+          this.gameMode === 'classic',
+          (pts) => `BOSS DEFEATED // ${hitBoss.title} +${pts}`
+        );
+        this.onBossKilledEffects(hitBoss, hitPoint);
+      } else if (isCollateral) {
         const totalKills = cork!.killCount;
         this.registerKill(
           src,
@@ -2727,9 +3497,17 @@ export class GameApp {
       }
     } else if (result.armorBroken) {
       this.registerArmorBreak(hitPoint);
+      if (cork?.isParried) {
+        this.hud.showHitmarker('parry');
+        audioSynth.playParryTing();
+      }
       if (this.gameMode === 'classic') {
         this.player.onCorkMissed();
       }
+    } else if (hitBoss) {
+      this.hud.showHitmarker(cork?.isParried ? 'parry' : 'normal');
+      audioSynth.playHitmarker(false);
+      this.addStyleHeat(isRicochet ? 10 : 5);
     }
   }
 
@@ -2745,6 +3523,8 @@ export class GameApp {
     const hasThrowingShiv = this.hasPerk('throwing_toothpicks');
     const hasCarbonation = this.hasPerk('contagious_carbonation');
 
+    const whirlwindRadius = this.getPerkRank('whirlwind_corkscrew') === 2 ? 5.2 : 3.8;
+
     if (isWhirlwind) {
       this.spawnVisualRing(
         new THREE.Vector3(
@@ -2752,7 +3532,7 @@ export class GameApp {
           Math.max(0.15, this.player.position.y - GameConfig.player.cameraHeight + 0.55),
           this.player.position.z
         ),
-        3.8,
+        whirlwindRadius,
         24.0,
         0xffd32a
       );
@@ -2762,7 +3542,7 @@ export class GameApp {
 
     // 1. Toothpick Cork Parry: deflect incoming enemy orbs/bolts back into the flock!
     const baseParryRange = hasSonicParry ? 4.8 : GameConfig.combat.parryRange;
-    const parryRange = isWhirlwind ? Math.max(baseParryRange, 3.8) : baseParryRange;
+    const parryRange = isWhirlwind ? Math.max(baseParryRange, whirlwindRadius) : baseParryRange;
     const parryCos = Math.cos(THREE.MathUtils.degToRad(GameConfig.combat.parryConeDeg));
     let deflectedCount = 0;
 
@@ -2771,7 +3551,11 @@ export class GameApp {
       if (!orb || orb.isDead) continue;
       _toOrb.subVectors(orb.mesh.position, origin);
       const dist = _toOrb.length();
-      if (dist > parryRange) continue;
+      const effectiveParryRange =
+        orb.mode === 'boss_spear' || orb.mode === 'boss_chakram'
+          ? parryRange + 1.1
+          : parryRange;
+      if (dist > effectiveParryRange) continue;
       if (dist > 1e-4) _toOrb.divideScalar(dist);
       if (!isWhirlwind && dist > 0.6 && direction.dot(_toOrb) < parryCos) continue;
 
@@ -2779,20 +3563,31 @@ export class GameApp {
       const origMode = orb.mode;
       let deflectDir = direction;
       if (hasSonicParry) {
-        let bestBot: Bot | null = null;
         let bestDistSq = 32 * 32;
+        let hasAimTarget = false;
+        const bestCenter = new THREE.Vector3();
         for (const bot of this.bots) {
           if (bot.isDead) continue;
           bot.getProjectileTarget().getTargetCenter(_botCenter);
           const dSq = _botCenter.distanceToSquared(origin);
           if (dSq < bestDistSq) {
             bestDistSq = dSq;
-            bestBot = bot;
+            bestCenter.copy(_botCenter);
+            hasAimTarget = true;
           }
         }
-        if (bestBot) {
-          bestBot.getProjectileTarget().getTargetCenter(_botCenter);
-          deflectDir = _botCenter.clone().sub(origin).normalize();
+        for (const boss of this.activeBosses) {
+          if (boss.isDead) continue;
+          boss.getTargetCenter(_botCenter);
+          const dSq = _botCenter.distanceToSquared(origin);
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestCenter.copy(_botCenter);
+            hasAimTarget = true;
+          }
+        }
+        if (hasAimTarget) {
+          deflectDir = bestCenter.sub(origin).normalize();
         }
       }
 
@@ -2846,7 +3641,7 @@ export class GameApp {
     }
 
     // 2. Check Fizz Coolers & Mini Kegs within melee reach
-    const range = isWhirlwind ? 3.8 : GameConfig.combat.toothpickRange;
+    const range = isWhirlwind ? whirlwindRadius : GameConfig.combat.toothpickRange;
     const halfCone = THREE.MathUtils.degToRad(GameConfig.combat.toothpickConeDeg);
     let hitProp = false;
     for (const cooler of this.level.fizzCoolers) {
@@ -2880,7 +3675,9 @@ export class GameApp {
 
     // 3. Melee target selection (360-deg on Whirlwind, multi-pierce on Olive Skewer, else best single target)
     const hitBots: Bot[] = [];
-    let best: Bot | null = null;
+    const hitBosses: BossBot[] = [];
+    let bestBot: Bot | null = null;
+    let bestBoss: BossBot | null = null;
     let bestScore = Infinity;
 
     for (const bot of this.bots) {
@@ -2901,16 +3698,41 @@ export class GameApp {
         const score = angle * 4 + dist + clashBonus;
         if (score < bestScore) {
           bestScore = score;
-          best = bot;
+          bestBot = bot;
+          bestBoss = null;
         }
       }
     }
 
-    if (!isWhirlwind && !hasOliveSkewer && best) {
-      hitBots.push(best);
+    for (const boss of this.activeBosses) {
+      if (boss.isDead) continue;
+      boss.getTargetCenter(_botCenter);
+      _toBot.subVectors(_botCenter, origin);
+      const dist = _toBot.length();
+      if (dist > range + 1.0) continue;
+      if (dist > 1e-4) _toBot.divideScalar(dist);
+      const angle = dist > 1e-4 ? direction.angleTo(_toBot) : 0;
+      if (!isWhirlwind && angle > halfCone) continue;
+      if (!this.hasLineOfSight(origin, _botCenter, dist)) continue;
+
+      if (isWhirlwind || hasOliveSkewer) {
+        hitBosses.push(boss);
+      } else {
+        const score = angle * 4 + dist;
+        if (score < bestScore) {
+          bestScore = score;
+          bestBoss = boss;
+          bestBot = null;
+        }
+      }
     }
 
-    if (hitBots.length === 0) {
+    if (!isWhirlwind && !hasOliveSkewer) {
+      if (bestBot) hitBots.push(bestBot);
+      if (bestBoss) hitBosses.push(bestBoss);
+    }
+
+    if (hitBots.length === 0 && hitBosses.length === 0) {
       if (deflectedCount === 0 && !hitProp && hasThrowingShiv) {
         const javelinOrigin = origin.clone().addScaledVector(direction, 0.5);
         let javelin!: CorkProjectile;
@@ -2960,6 +3782,33 @@ export class GameApp {
         this.player.velocity.x *= 0.25;
         this.player.velocity.z *= 0.25;
         this.registerArmorBreak(hitCenter);
+      }
+    }
+
+    for (const targetBoss of hitBosses) {
+      if (targetBoss.isDead) continue;
+      targetBoss.getTargetCenter(_botCenter);
+      const hitCenter = _botCenter.clone();
+      const result = targetBoss.onHit(false, hitCenter, 0);
+      this.particles.emitBreadcrumbBurst(hitCenter, 10);
+      if (result.killed) {
+        this.registerKill(
+          'toothpick',
+          hitCenter,
+          true,
+          (pts) => `BOSS DEFEATED // ${targetBoss.title} +${pts}`
+        );
+        this.onBossKilledEffects(targetBoss, hitCenter);
+      } else if (result.armorBroken) {
+        this.player.velocity.x *= 0.25;
+        this.player.velocity.z *= 0.25;
+        this.registerArmorBreak(hitCenter);
+      } else if (result.armorClanged) {
+        this.hud.showHitmarker('armor_clang');
+      } else {
+        this.hud.showHitmarker('normal');
+        audioSynth.playHitmarker(false);
+        this.addStyleHeat(8);
       }
     }
   }
@@ -3055,14 +3904,13 @@ export class GameApp {
     if (source === 'toothpick' && this.hasPerk('olive_skewer_dash')) {
       this.player.resetShivCooldown();
     }
-    if (
-      this.hasPerk('vampiric_aperitivo') &&
-      (source === 'toothpick' || source === 'parry')
-    ) {
+    const vampRank = this.getPerkRank('vampiric_aperitivo');
+    if (vampRank > 0 && (source === 'toothpick' || source === 'parry')) {
       this.vampiricKillCounter += 1;
-      if (this.vampiricKillCounter >= 3) {
+      const vampThreshold = vampRank === 2 ? 2 : 3;
+      if (this.vampiricKillCounter >= vampThreshold) {
         this.vampiricKillCounter = 0;
-        const maxOverheal = GameConfig.player.maxOverhealFeathers;
+        const maxOverheal = vampRank === 2 ? 5 : GameConfig.player.maxOverhealFeathers;
         if (this.player.feathers < maxOverheal) {
           this.player.feathers = Math.min(maxOverheal, this.player.feathers + 1);
           this.syncHudFeathers();
@@ -3073,9 +3921,11 @@ export class GameApp {
         audioSynth.playRushStart();
       }
     }
-    if (this.hasPerk('express_coolers')) {
+    const expressRank = this.getPerkRank('express_coolers');
+    if (expressRank > 0) {
       this.kegKillCounter += 1;
-      if (this.kegKillCounter >= 4) {
+      const kegThreshold = expressRank === 2 ? 2 : 4;
+      if (this.kegKillCounter >= kegThreshold) {
         this.kegKillCounter = 0;
         this.spawnMiniKeg(at);
       }
@@ -3108,16 +3958,129 @@ export class GameApp {
 
   private handlePlayerDeath(): void {
     this.isGameOver = true;
-    // Keep pointer lock intact for Ghostrunner <0.2s [R] / [LMB] instant retry!
+    const breadcrumbsEarned = Math.max(5, Math.floor(this.score / 250) + this.wave * 4);
+    this.metaBreadcrumbs += breadcrumbsEarned;
+    this.saveMetaProgress();
+    this.syncMetaHud();
+
+    const reviveAvailable = !this.reviveUsedThisRun && this.gameMode === 'survival';
+    if (
+      reviveAvailable &&
+      this.input.isPointerLocked() &&
+      typeof document.exitPointerLock === 'function'
+    ) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // Ignore in headless environments
+      }
+    }
+
     this.hud.showDeathScreen(
       this.wave,
       this.score,
       this.kills,
       this.bankKills,
       this.maxStyleReached,
-      this.gameMode === 'survival' ? this.checkpointState?.wave : undefined
+      {
+        reviveAvailable,
+        breadcrumbsEarned,
+        worldTitle: this.currentWorldId,
+      }
     );
     this.setScreen('dead');
+  }
+
+  private async triggerAdRevive(): Promise<void> {
+    if (
+      this.reviveUsedThisRun ||
+      this.gameMode !== 'survival' ||
+      rewardedAdService.isAdInProgress()
+    ) {
+      return;
+    }
+
+    this.hud.setAdReviveLoading(true);
+    const wasMuted = audioSynth.isMuted();
+    const result = await rewardedAdService.showRewardedAd({
+      onPauseAudio: () => {
+        if (!wasMuted) {
+          audioSynth.setMuted(true);
+        }
+      },
+      onResumeAudio: () => {
+        audioSynth.setMuted(wasMuted);
+      },
+    });
+    this.hud.setAdReviveLoading(false);
+
+    if (!result.rewarded) {
+      return;
+    }
+
+    this.reviveUsedThisRun = true;
+    this.isGameOver = false;
+
+    for (const c of this.botCorks) c.destroy(false);
+    this.botCorks.length = 0;
+
+    // 10m Golden Feather Shockwave
+    this.spawnVisualRing(this.player.position, 10.0, 28.0, 0xffd32a);
+    this.particles.emitFeatherBurst(this.player.position, 32, 0xffd32a);
+    this.particles.emitBreadcrumbBurst(this.player.position, 24);
+    audioSynth.playCoolerBurst();
+    audioSynth.playGoldenFeather();
+
+    const vaporizeRadiusSq = 5.5 * 5.5;
+    const blastRadiusSq = 10.0 * 10.0;
+    for (const bot of this.bots) {
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      const dx = _botCenter.x - this.player.position.x;
+      const dz = _botCenter.z - this.player.position.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > blastRadiusSq) continue;
+
+      if (!bot.isBoss && distSq <= vaporizeRadiusSq) {
+        const res = bot.applyDamage(GameConfig.combat.ricochetDamage, true, {
+          mode: 'railgun',
+          pierceArmor: true,
+        });
+        if (res.killed) {
+          this.registerKill('cooler', _botCenter.clone(), false);
+        }
+      } else {
+        const dist = Math.sqrt(distSq);
+        const nx = dist > 1e-3 ? dx / dist : 0;
+        const nz = dist > 1e-3 ? dz / dist : 1;
+        bot.position.x += nx * 0.8;
+        bot.position.z += nz * 0.8;
+        bot.mesh.position.copy(bot.position);
+        bot.launchAirborne(6.5);
+        this.botKnockbackVels.set(bot.id, new THREE.Vector3(nx * 16.0, 0, nz * 16.0));
+        this.stunBot(bot, 1.2);
+      }
+    }
+
+    if (this.player.position.y < 0) {
+      const safePos = this.getPlayerSafeSpawnPos();
+      this.player.position.set(
+        safePos.x,
+        safePos.y + GameConfig.player.cameraHeight,
+        safePos.z
+      );
+      this.player.velocity.set(0, 0, 0);
+    }
+
+    this.player.feathers = this.getPlayerMaxFeathers();
+    this.player.fizzPressure = 100;
+    this.player.hasCork = true;
+    this.player.invulnTimer = 2.4;
+
+    this.hud.hideDeathScreen();
+    this.syncHudFeathers();
+    this.enterGame();
+    this.showStatusBanner('SECOND UNCORK // FIGHT ON!');
   }
 
   private clearArenaEntities(): void {
@@ -3129,6 +4092,12 @@ export class GameApp {
     for (const b of this.bots) b.dispose();
     this.bots.length = 0;
     this.botTargets.length = 0;
+    for (const boss of this.activeBosses) boss.dispose();
+    this.activeBosses.length = 0;
+    this.handledDeadBossIds.clear();
+    this.waveBossInitialCount = 0;
+    this.waveBossTotalMaxHp = 0;
+    this.hud.updateBossHud(false);
     for (const f of this.goldenFeathers) f.dispose();
     this.goldenFeathers.length = 0;
     for (const w of this.fizzWaves) {
@@ -3151,12 +4120,14 @@ export class GameApp {
     }
     this.miniKegs.length = 0;
     this.stunnedBots.clear();
+    this.botKnockbackVels.clear();
     this.chainPoppedBotIds.clear();
     this.chainPopDepth = 0;
     this.activeAttackTokens.clear();
     this.currentPackBotIds.clear();
     this.warmupBankMarker.visible = false;
     this.perkDraftChoices = [];
+    this.pendingSwapCard = null;
     this.isAwaitingPerkPick = false;
     this.isIntermission = false;
     this.waveClearProcessed = false;
@@ -3173,15 +4144,20 @@ export class GameApp {
   }
 
   public restartGame(): void {
-    this.instantRestart(1);
+    this.instantRestart(
+      this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
+    );
   }
 
   private instantRestart(initialWave: number = 1): void {
     this.clearArenaEntities();
+    this.switchWorldIfNeeded(initialWave > 0 ? initialWave : 1);
     this.level.resetToys();
 
-    this.checkpointState = null;
+    this.reviveUsedThisRun = false;
+    this.equippedPerks = [];
     this.activePerks = [];
+    this.pendingSwapCard = null;
     this.perkDraftChoices = [];
     this.vampiricKillCounter = 0;
     this.kegKillCounter = 0;
@@ -3200,104 +4176,49 @@ export class GameApp {
     this.isGameOver = false;
     this.lastFeathersShown = -1;
 
-    this.player.resetForRespawn(new THREE.Vector3(0, 0, 7.5));
+    this.player.resetForRespawn(this.getPlayerSafeSpawnPos());
+    if (this.prismUnlocked) {
+      this.player.unlockedBottles.add('prism');
+    }
     this.player.yaw = 0;
     this.player.pitch = 0;
     this.hud.hideDeathScreen();
     this.hud.resetStats();
+    this.hud.updatePerkSlots([]);
+    this.hud.updateWeaponStance(
+      this.player.weaponSlot,
+      this.player.quickShivReady,
+      this.player.unlockedBottles
+    );
     this.syncHudFeathers();
     this.startWave(initialWave, true);
     this.enterGame();
   }
 
-  private retryFromCheckpoint(): void {
-    if (!this.checkpointState || this.gameMode !== 'survival') {
-      this.instantRestart(1);
-      return;
-    }
-
-    const cp = this.checkpointState;
-    this.clearArenaEntities();
-    this.level.resetToys();
-
-    this.activePerks = [...cp.activePerks];
-    this.perkDraftChoices = [];
-    this.vampiricKillCounter = 0;
-    this.kegKillCounter = 0;
-    this.perimeterEdgeCursor = 0;
-    this.styleHeat = 0;
-    this.styleMultiplier = 1;
-    this.hitStopTimer = 0;
-    this.lastFocusTimeScale = 1.0;
-    this.isGameOver = false;
-    this.lastFeathersShown = -1;
-
-    this.player.resetForRespawn(new THREE.Vector3(0, 0, 7.5));
+  private syncActivePerksFromEquipped(): void {
+    this.activePerks = this.equippedPerks.map((p) => p.id);
     this.player.setPerks(this.activePerks);
-    this.player.applyWeaponUpgrade(cp.weaponUpgrades);
-    this.player.yaw = 0;
-    this.player.pitch = 0;
-
-    this.score = cp.score;
-    this.hud.hideDeathScreen();
-    this.hud.resetStats();
-    this.hud.updateScore(this.score);
-    this.syncHudFeathers();
-
-    this.startWave(cp.wave + 1, true, GameConfig.bots.waveStartGraceSec);
-    this.enterGame();
+    this.hud.updatePerkSlots(this.equippedPerks);
   }
 
-  private startPerkDraft(): void {
-    const pool = FIZZ_PERK_CATALOG.filter((card) => !this.activePerks.includes(card.id));
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = pool[i];
-      pool[i] = pool[j];
-      pool[j] = tmp;
-    }
-    this.perkDraftChoices = pool.slice(0, 3);
-    if (this.perkDraftChoices.length > 0) {
-      this.hud.showPerkDraft(this.perkDraftChoices, this.activePerks);
-    }
-  }
-
-  private showPerkSelectedBanner(title: string): void {
-    const bannerEl = document.getElementById('wave-banner');
-    if (!bannerEl) return;
-    if (this.perkBannerTimeoutId !== null) {
-      window.clearTimeout(this.perkBannerTimeoutId);
-    }
-    bannerEl.textContent = `PERK // ${title}`;
-    bannerEl.classList.remove('show');
-    void bannerEl.offsetWidth;
-    bannerEl.classList.add('show');
-    this.perkBannerTimeoutId = window.setTimeout(() => {
-      bannerEl.classList.remove('show');
-      this.perkBannerTimeoutId = null;
-    }, 1600);
-  }
-
-  private selectPerk(index: number): void {
-    if (this.perkDraftChoices.length === 0) return;
-    const card = this.perkDraftChoices[index] ?? this.perkDraftChoices[0];
-    if (!card) return;
-
+  private applyPerkStatOnAcquire(id: FizzPerkId, rank: 1 | 2): void {
     const upgrades = this.player.weaponUpgrades;
-    switch (card.id) {
+    switch (id) {
       case 'double_tap_uncork':
         this.player.applyWeaponUpgrade({
-          snapPopSpreadCount: Math.max(2, upgrades.snapPopSpreadCount + 1),
-          snapPopBonusBounces: upgrades.snapPopBonusBounces + 2,
+          snapPopSpreadCount: Math.max(rank === 2 ? 3 : 2, upgrades.snapPopSpreadCount + 1),
+          snapPopBonusBounces: upgrades.snapPopBonusBounces + (rank === 2 ? 3 : 2),
         });
         break;
-      case 'express_coolers':
+      case 'express_coolers': {
+        const cap = rank === 2 ? 2.5 : 4.0;
         for (const cooler of this.level.fizzCoolers) {
-          if (!cooler.alive && cooler.respawnTimer > 4.0) {
-            cooler.respawnTimer = 4.0;
+          if (!cooler.alive && cooler.respawnTimer > cap) {
+            cooler.respawnTimer = cap;
           }
         }
         break;
+      }
       case 'split_cork':
         this.player.applyWeaponUpgrade({
           snapPopSpreadCount: upgrades.snapPopSpreadCount + 1,
@@ -3328,28 +4249,151 @@ export class GameApp {
         });
         break;
     }
+  }
 
-    if (!this.activePerks.includes(card.id)) {
-      this.activePerks.push(card.id);
+  private recomputeWeaponUpgradesFromEquippedPerks(): void {
+    this.player.resetWeaponUpgrades();
+    for (const perk of this.equippedPerks) {
+      this.applyPerkStatOnAcquire(perk.id, perk.rank);
     }
-    this.player.setPerks(this.activePerks);
+  }
 
-    if (this.checkpointState && this.checkpointState.wave === this.wave) {
-      this.checkpointState.activePerks = [...this.activePerks];
-      this.checkpointState.weaponUpgrades = { ...this.player.weaponUpgrades };
+  private shuffleArray<T>(items: T[]): void {
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = items[i];
+      items[i] = items[j];
+      items[j] = tmp;
+    }
+  }
+
+  private startPerkDraft(): void {
+    this.pendingSwapCard = null;
+    const unownedPool: DraftCardView[] = FIZZ_PERK_CATALOG.filter(
+      (card) => this.getPerkRank(card.id) === 0
+    ).map((card) => ({ ...card }));
+
+    const awakenPool: DraftCardView[] = [];
+    for (const eq of this.equippedPerks) {
+      if (eq.rank !== 1) continue;
+      const meta = FIZZ_PERK_CATALOG.find((c) => c.id === eq.id);
+      if (!meta) continue;
+      awakenPool.push({
+        ...meta,
+        isAwaken: true,
+        currentRank: 1,
+        badge: 'RANK II ★',
+      });
     }
 
+    this.shuffleArray(unownedPool);
+    this.shuffleArray(awakenPool);
+
+    const waveInWorld = this.getWaveInWorld(this.wave);
+    let choices: DraftCardView[];
+    if (waveInWorld === 6 && awakenPool.length > 0) {
+      const guaranteedAwaken = awakenPool.shift()!;
+      const rest = [...unownedPool, ...awakenPool];
+      this.shuffleArray(rest);
+      choices = [guaranteedAwaken, ...rest.slice(0, 2)];
+      this.shuffleArray(choices);
+    } else {
+      const combined = [...unownedPool, ...awakenPool];
+      this.shuffleArray(combined);
+      choices = combined.slice(0, 3);
+    }
+
+    this.perkDraftChoices = choices;
+    if (this.perkDraftChoices.length > 0) {
+      this.hud.showPerkDraft(this.perkDraftChoices, this.equippedPerks);
+    }
+  }
+
+  private showStatusBanner(text: string, durationMs: number = 1600): void {
+    const bannerEl = document.getElementById('wave-banner');
+    if (!bannerEl) return;
+    if (this.perkBannerTimeoutId !== null) {
+      window.clearTimeout(this.perkBannerTimeoutId);
+    }
+    bannerEl.textContent = text;
+    bannerEl.classList.remove('show');
+    void bannerEl.offsetWidth;
+    bannerEl.classList.add('show');
+    this.perkBannerTimeoutId = window.setTimeout(() => {
+      bannerEl.classList.remove('show');
+      this.perkBannerTimeoutId = null;
+    }, durationMs);
+  }
+
+  private showPerkSelectedBanner(title: string): void {
+    this.showStatusBanner(`PERK // ${title}`);
+  }
+
+  private completePerkDraftSelection(bannerTitle: string): void {
     const wasAwaiting = this.isAwaitingPerkPick;
     this.isAwaitingPerkPick = false;
+    this.pendingSwapCard = null;
     this.perkDraftChoices = [];
     this.hud.hidePerkDraft();
     this.hud.showHitmarker('parry');
     audioSynth.playPerkSelect();
-    this.showPerkSelectedBanner(card.title);
+    this.showPerkSelectedBanner(bannerTitle);
 
     if (wasAwaiting) {
       this.startWave(this.wave + 1, true, GameConfig.bots.waveStartGraceSec);
     }
+  }
+
+  private confirmPerkSwap(slotIdx: number): void {
+    if (!this.pendingSwapCard) return;
+    if (slotIdx < 0 || slotIdx >= this.equippedPerks.length) return;
+
+    const card = this.pendingSwapCard;
+    this.equippedPerks[slotIdx] = { id: card.id, rank: 1 };
+    this.recomputeWeaponUpgradesFromEquippedPerks();
+    this.syncActivePerksFromEquipped();
+    this.completePerkDraftSelection(card.title);
+  }
+
+  private cancelPerkSwap(): void {
+    if (!this.pendingSwapCard) return;
+    this.pendingSwapCard = null;
+    this.hud.showPerkDraft(this.perkDraftChoices, this.equippedPerks);
+  }
+
+  private selectPerk(index: number): void {
+    if (this.perkDraftChoices.length === 0 || this.pendingSwapCard !== null) return;
+    const card = this.perkDraftChoices[index] ?? this.perkDraftChoices[0];
+    if (!card) return;
+
+    if (card.isAwaken) {
+      const existing = this.equippedPerks.find((p) => p.id === card.id);
+      if (existing) {
+        existing.rank = 2;
+      } else if (this.equippedPerks.length < GameConfig.waves.perkSlotCap) {
+        this.equippedPerks.push({ id: card.id, rank: 2 });
+      }
+      this.applyPerkStatOnAcquire(card.id, 2);
+      this.syncActivePerksFromEquipped();
+      this.completePerkDraftSelection(`${card.title} ★ II`);
+      return;
+    }
+
+    if (this.equippedPerks.length < GameConfig.waves.perkSlotCap) {
+      this.equippedPerks.push({ id: card.id, rank: 1 });
+      this.applyPerkStatOnAcquire(card.id, 1);
+      this.syncActivePerksFromEquipped();
+      this.completePerkDraftSelection(card.title);
+      return;
+    }
+
+    this.pendingSwapCard = card;
+    this.hud.showPerkSwapSelector(
+      card,
+      this.equippedPerks,
+      (slotIdx) => this.confirmPerkSwap(slotIdx),
+      () => this.cancelPerkSwap()
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -3421,6 +4465,22 @@ export class GameApp {
     // 1. Player Movement, Wing-Glide & Focus Slow-Mo (unscaled dt keeps look & input snappy)
     this.player.update(dt, colliders);
 
+    const pHz = this.level.queryHazardAt(this.player.position);
+    if (pHz?.kind === 'metro_updraft') {
+      this.player.velocity.y = Math.max(
+        this.player.velocity.y,
+        pHz.updraftVelY ?? 16.5
+      );
+    } else if (pHz?.kind === 'rooftop_abyss' && this.player.position.y < -1.2) {
+      this.player.position.y = 2.8;
+      this.player.position.x *= 0.85;
+      this.player.position.z *= 0.85;
+      this.player.velocity.y = 14.0;
+      if (this.player.invulnTimer <= 0 && this.player.feathers > 1) {
+        this.damagePlayer(GameConfig.combat.directDamage, false, false);
+      }
+    }
+
     const focusTimeScale = this.player.getWorldTimeScale();
     this.lastFocusTimeScale = focusTimeScale;
     let timeScale = focusTimeScale;
@@ -3438,7 +4498,7 @@ export class GameApp {
       this.syncStyleMultiplier();
     }
 
-    // 3. Bots (Role-coded AI + Attack Tokens + Anti-Camp Mortar + Stun & Decoys)
+    // 3. Bots (Role-coded AI + Attack Tokens + Anti-Camp Mortar + Stun, Knockback & Hazards)
     const botDt = isTouch ? worldDt * GameConfig.mobile.enemySpeedMul : worldDt;
     this.collectLiveBotPositions();
     for (const bot of this.bots) {
@@ -3454,30 +4514,97 @@ export class GameApp {
           this.stunnedBots.set(bot.id, stunTimer);
           bot.setDecoyTarget(bot.position);
           bot.update(botDt * 0.15, this.player.position, colliders, undefined, undefined, _botPositions);
-          continue;
         }
+      } else {
+        bot.update(
+          botDt,
+          this.player.position,
+          colliders,
+          (origin, dir, isMortar, modeOverride, isPrimary) =>
+            this.spawnBotCork(bot, origin, dir, isMortar, modeOverride, isPrimary),
+          (damage) => this.damagePlayer(damage, false, true),
+          _botPositions,
+          {
+            requestAttackToken: this.requestAttackToken,
+            releaseAttackToken: this.releaseAttackToken,
+            playerElevatedCampTimer: this.player.elevatedCampTimer,
+            isClassicMode: this.gameMode === 'classic',
+            playerVelocity: this.player.velocity,
+            onEnforcerSlam: (origin, isBoss) => this.spawnEnforcerFizzWave(origin, isBoss),
+          }
+        );
       }
 
-      bot.update(
-        botDt,
-        this.player.position,
-        colliders,
-        (origin, dir, isMortar, modeOverride, isPrimary) =>
-          this.spawnBotCork(bot, origin, dir, isMortar, modeOverride, isPrimary),
-        (damage) => this.damagePlayer(damage, false, true),
-        _botPositions,
-        {
-          requestAttackToken: this.requestAttackToken,
-          releaseAttackToken: this.releaseAttackToken,
-          playerElevatedCampTimer: this.player.elevatedCampTimer,
-          isClassicMode: this.gameMode === 'classic',
-          playerVelocity: this.player.velocity,
-          onEnforcerSlam: (origin, isBoss) => this.spawnEnforcerFizzWave(origin, isBoss),
+      if (!bot.isDead) {
+        const kv = this.botKnockbackVels.get(bot.id);
+        if (kv) {
+          bot.position.x += kv.x * worldDt;
+          bot.position.z += kv.z * worldDt;
+          bot.mesh.position.copy(bot.position);
+          kv.multiplyScalar(Math.exp(-5.0 * worldDt));
+          if (kv.lengthSq() < 0.25) {
+            this.botKnockbackVels.delete(bot.id);
+          }
         }
-      );
+
+        const hz = this.level.queryHazardAt(bot.position);
+        if (hz && (hz.kind === 'canal_water' || hz.kind === 'rooftop_abyss')) {
+          const killPos = bot.position.clone();
+          const label = hz.kind === 'canal_water' ? 'CANAL SPLASH' : 'ROOFTOP DROP';
+          this.particles.emitFeatherBurst(
+            killPos,
+            18,
+            hz.kind === 'canal_water' ? 0x38bdf8 : 0xe2e8f0
+          );
+          this.particles.emitBreadcrumbBurst(killPos, 10);
+          this.player.refundFizz(25);
+          this.addStyleHeat(22);
+
+          const envMeta = { mode: 'railgun' as const, pierceArmor: true };
+          const target = bot.getProjectileTarget();
+          while (!bot.isDead) {
+            target.onHit(true, bot.position, 1, envMeta);
+          }
+
+          const pts = 175 * this.styleMultiplier;
+          this.score += pts;
+          this.kills += 1;
+          this.hud.updateScore(this.score);
+          this.hud.showKillNotification(`${label} +${pts}`, 'cooler');
+          this.hud.showHitmarker('bank_kill');
+          audioSynth.playHitmarker(false);
+          this.player.onKillFocusGain();
+          this.botKnockbackVels.delete(bot.id);
+        } else if (hz && hz.kind === 'metro_updraft') {
+          bot.launchUpward(hz.updraftVelY ?? 14.5);
+        }
+      }
     }
 
-    // 4. Projectiles, Decoys, Vortices & Ground Fizz-Waves (combine bots + Fizz Coolers + Mini Kegs)
+    // 3b. Phase 5 Rare-Pigeon Bosses
+    if (this.waveStartGraceTimer <= 0) {
+      for (let i = 0; i < this.activeBosses.length; i++) {
+        const boss = this.activeBosses[i];
+        if (boss.isDead) continue;
+        boss.getTargetCenter(_botCenter);
+        const distToPlayer = _botCenter.distanceTo(this.player.position);
+        const hasLoS = this.hasLineOfSight(_botCenter, this.player.position, distToPlayer);
+        boss.update(
+          botDt,
+          this.player.position,
+          colliders,
+          {
+            onSpawnProjectile: (p) => this.spawnBossProjectile(p.origin, p.direction, p.mode),
+            onGroundWave: (ev) => this.handleBossGroundWave(boss, ev),
+            onMeleeHitPlayer: (damage) => this.damagePlayer(damage, false, true),
+          },
+          hasLoS,
+          _botPositions
+        );
+      }
+    }
+
+    // 4. Projectiles, Decoys, Vortices & Ground Fizz-Waves (combine bots + bosses + Fizz Coolers + Mini Kegs)
     this.updateBaguetteDecoys(worldDt);
     this.updateFizzVortices(worldDt);
     this.updateHomingCorks(worldDt);
@@ -3485,6 +4612,11 @@ export class GameApp {
     _combinedTargets.length = 0;
     for (let i = 0; i < this.botTargets.length; i++) {
       _combinedTargets.push(this.botTargets[i]);
+    }
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      if (this.activeBosses[i].isAlive()) {
+        _combinedTargets.push(this.activeBosses[i]);
+      }
     }
     for (let i = 0; i < this.coolerTargets.length; i++) {
       if (this.coolerTargets[i].isAlive()) {
@@ -3523,18 +4655,60 @@ export class GameApp {
       this.warmupBankMarker.scale.setScalar(pulse);
     }
     this.pruneDeadBots();
+    this.pruneDeadBosses();
     this.updateWaveTrickleSpawner(worldDt);
 
+    if (this.activeBosses.length > 0) {
+      let anyStaggered = false;
+      let anyPhase2 = false;
+      let anyShield = false;
+      let totalHp = 0;
+      for (let i = 0; i < this.activeBosses.length; i++) {
+        const boss = this.activeBosses[i];
+        if (boss.isDead) continue;
+        totalHp += boss.hp;
+        if (boss.isStaggered) anyStaggered = true;
+        if (boss.phase === 2) anyPhase2 = true;
+        if (boss.prismShieldActive) anyShield = true;
+      }
+      const leadBoss = this.activeBosses[0];
+      const bossName =
+        leadBoss.breed === 'twin_roller' && this.activeBosses.length > 1
+          ? 'TWIN ROLLER ELITES'
+          : leadBoss.title;
+      const phaseLabel = anyStaggered
+        ? 'STAGGERED!'
+        : anyPhase2
+          ? 'PHASE II'
+          : anyShield
+            ? 'PRISM SHIELD'
+            : 'PHASE I';
+      const hpRatio =
+        this.waveBossTotalMaxHp > 0 ? totalHp / this.waveBossTotalMaxHp : 0;
+      this.hud.updateBossHud(true, bossName, leadBoss.subtitle, hpRatio, phaseLabel);
+    } else {
+      this.hud.updateBossHud(false);
+    }
+
     const unspawned = Math.max(0, this.waveTotalToSpawn - this.waveSpawnedCount);
-    const remaining = unspawned + this.bots.length;
+    const aliveBossCount = this.getAliveBossCount();
+    const remaining = unspawned + this.bots.length + aliveBossCount;
+    const totalWaveEntities = this.waveTotalToSpawn + this.waveBossInitialCount;
+    const currentWaveInWorld = this.getWaveInWorld(this.wave);
     this.hud.updateWaveProgress(
       this.wave,
       remaining,
-      this.waveTotalToSpawn,
-      this.gameMode === 'survival' && this.wave > 0 && this.wave % 5 === 0
+      totalWaveEntities,
+      this.gameMode === 'survival' &&
+        this.wave > 0 &&
+        (this.wave % 5 === 0 || currentWaveInWorld === 12)
     );
 
-    if (this.waveSpawnedCount >= this.waveTotalToSpawn && this.bots.length === 0) {
+    if (
+      this.waveSpawnedCount >= this.waveTotalToSpawn &&
+      this.bots.length === 0 &&
+      this.activeBosses.length === 0
+    ) {
       if (this.wave === 0) {
         this.warmupBankMarker.visible = false;
         this.player.reloadInstant();
@@ -3555,9 +4729,9 @@ export class GameApp {
           }
         }
 
-        // Heal feathers (full heal after 5th Frenzy wave, +1 otherwise, preserving 4/3 overheal)
+        // Heal feathers (full heal after 5th/12th Frenzy wave, +1 otherwise, preserving overheal)
         const maxFeathers = this.getPlayerMaxFeathers();
-        if (this.wave > 0 && this.wave % 5 === 0) {
+        if (this.wave > 0 && (this.wave % 5 === 0 || currentWaveInWorld === 12)) {
           this.player.feathers = Math.max(this.player.feathers, maxFeathers);
         } else if (this.player.feathers < maxFeathers) {
           this.player.feathers = Math.min(maxFeathers, this.player.feathers + 1);
@@ -3565,13 +4739,74 @@ export class GameApp {
         this.syncHudFeathers();
         this.player.reloadInstant();
 
-        if (this.gameMode === 'survival' && this.wave >= 2 && this.wave % 2 === 0) {
-          this.checkpointState = {
-            wave: this.wave,
-            activePerks: [...this.activePerks],
-            weaponUpgrades: { ...this.player.weaponUpgrades },
-            score: this.score,
-          };
+        if (this.gameMode === 'survival') {
+          if (this.wave === 12) {
+            if (!this.unlockedWorlds.includes('paris')) {
+              this.unlockedWorlds.push('paris');
+            }
+            this.metaCrowns += 1;
+            this.saveMetaProgress();
+            this.syncMetaHud();
+            this.showStatusBanner('PARIS UNLOCKED // +1 CROWN', 2400);
+          } else if (this.wave === 24) {
+            if (!this.unlockedWorlds.includes('cathedral')) {
+              this.unlockedWorlds.push('cathedral');
+            }
+            if (!this.prismUnlocked) {
+              this.prismUnlocked = true;
+              this.player.unlockedBottles.add('prism');
+              this.player.selectWeaponSlot('prism');
+              this.hud.updateWeaponStance(
+                this.player.weaponSlot,
+                this.player.quickShivReady,
+                this.player.unlockedBottles
+              );
+            }
+            this.metaCrowns += 1;
+            this.saveMetaProgress();
+            this.syncMetaHud();
+            this.showStatusBanner(
+              'CATHEDRAL + [3] PRISM ROYALE CUVÉE UNLOCKED! // +1 CROWN',
+              2800
+            );
+          } else if (this.wave === 36) {
+            if (!this.unlockedWorlds.includes('venice')) {
+              this.unlockedWorlds.push('venice');
+            }
+            if (!this.unlockedWorlds.includes('paris')) {
+              this.unlockedWorlds.push('paris');
+            }
+            if (!this.unlockedWorlds.includes('cathedral')) {
+              this.unlockedWorlds.push('cathedral');
+            }
+            const firstArchangelClear = !this.archangelBeaten;
+            this.archangelBeaten = true;
+            this.metaCrowns += 3;
+            this.metaBreadcrumbs += 250;
+            if (firstArchangelClear) {
+              this.wardrobeFinish = 'oro';
+              this.player.setWardrobeFinish('oro');
+              this.level.setDioramaFinish('oro');
+              this.writeStorage(WARDROBE_STORAGE_KEY, 'oro');
+              document.querySelectorAll<HTMLButtonElement>('.wardrobe-item').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.finish === 'oro');
+              });
+            }
+            this.saveMetaProgress();
+            this.syncMetaHud();
+            this.showStatusBanner(
+              'EUROPA UNCORKED! // ARCHANGEL DEFEATED — ENDLESS HEAT UNLOCKED',
+              3200
+            );
+          }
+        }
+
+        const draftDue =
+          this.gameMode === 'survival' &&
+          (currentWaveInWorld === 3 ||
+            currentWaveInWorld === 6 ||
+            currentWaveInWorld === 9);
+        if (draftDue) {
           this.startPerkDraft();
           if (this.perkDraftChoices.length > 0) {
             this.isAwaitingPerkPick = true;
@@ -3579,7 +4814,7 @@ export class GameApp {
             this.waveIntermissionTimer = 1.8;
           }
         } else {
-          this.waveIntermissionTimer = 1.8;
+          this.waveIntermissionTimer = this.wave === 36 ? 3.2 : 1.8;
         }
       } else if (!this.isAwaitingPerkPick && this.waveIntermissionTimer > 0) {
         this.waveIntermissionTimer -= worldDt;
@@ -3618,13 +4853,20 @@ export class GameApp {
     );
 
     const quickShivReady = this.player.quickShivReady;
+    const unlockedBottleCount = this.player.unlockedBottles.size;
     if (
       this.player.weaponSlot !== this.lastWeaponSlot ||
-      quickShivReady !== this.lastQuickShivReady
+      quickShivReady !== this.lastQuickShivReady ||
+      unlockedBottleCount !== this.lastUnlockedBottleCount
     ) {
       this.lastWeaponSlot = this.player.weaponSlot;
       this.lastQuickShivReady = quickShivReady;
-      this.hud.updateWeaponStance(this.player.weaponSlot, quickShivReady);
+      this.lastUnlockedBottleCount = unlockedBottleCount;
+      this.hud.updateWeaponStance(
+        this.player.weaponSlot,
+        quickShivReady,
+        this.player.unlockedBottles
+      );
     }
 
     if (this.player.feathers !== this.lastFeathersShown) {
@@ -3697,6 +4939,9 @@ export class GameApp {
     for (let i = 0; i < this.bots.length; i++) {
       this.bots[i].setThermalHighlight('none');
     }
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      this.activeBosses[i].applyThermalHighlight('none');
+    }
     for (let i = 0; i < this.botCorks.length; i++) {
       this.botCorks[i].setThermalHighlight('none');
     }
@@ -3728,6 +4973,18 @@ export class GameApp {
             ? 'infrared'
             : 'none';
       bot.setThermalHighlight(state);
+    }
+
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      const boss = this.activeBosses[i];
+      if (boss.isDead) continue;
+      const state: ThermalHighlightState =
+        isRailgunPreview && hitTargetIds.has(boss.id)
+          ? 'locked'
+          : irActive
+            ? 'infrared'
+            : 'none';
+      boss.applyThermalHighlight(state);
     }
 
     for (let i = 0; i < this.botCorks.length; i++) {
@@ -3774,25 +5031,36 @@ export class GameApp {
       return;
     }
 
-    const previewMode: 'railgun' | 'classic' | 'snap' =
+    const previewMode: 'railgun' | 'classic' | 'snap' | 'prism_beam' =
       this.gameMode === 'classic'
         ? 'classic'
         : this.player.isChargingRailgun
           ? 'railgun'
-          : 'snap';
+          : this.player.weaponSlot === 'prism'
+            ? 'prism_beam'
+            : 'snap';
     const maxWallBounces =
       previewMode === 'railgun'
         ? this.hasPerk('pinball_wizard')
           ? 8
           : GameConfig.combat.railgunMaxBounces
-        : previewMode === 'classic'
-          ? 2
-          : 0;
+        : previewMode === 'prism_beam'
+          ? this.hasPerk('pinball_wizard')
+            ? 8
+            : 3
+          : previewMode === 'classic'
+            ? 2
+            : 0;
 
     _combinedTargets.length = 0;
     for (let i = 0; i < this.botTargets.length; i++) {
       if (this.botTargets[i].isAlive()) {
         _combinedTargets.push(this.botTargets[i]);
+      }
+    }
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      if (this.activeBosses[i].isAlive()) {
+        _combinedTargets.push(this.activeBosses[i]);
       }
     }
     for (let i = 0; i < this.coolerTargets.length; i++) {
@@ -3811,7 +5079,9 @@ export class GameApp {
     _segStart.copy(cam.position).addScaledVector(_camDir, 0.4);
 
     const bonusWallBounces =
-      previewMode === 'snap' ? this.player.weaponUpgrades.snapPopBonusBounces : 0;
+      previewMode === 'snap' || previewMode === 'prism_beam'
+        ? this.player.weaponUpgrades.snapPopBonusBounces
+        : 0;
     const sim = CorkProjectile.previewTrajectory(
       _segStart,
       _camDir,
@@ -3948,7 +5218,7 @@ export class GameApp {
       _threatIntensities.push(1.0 - dist / 20);
     }
 
-    // 2. Close behind-the-back Runners / Enforcers within 8.5m
+    // 2. Close behind-the-back Runners / Enforcers / Bosses within 8.5m
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i];
       if (bot.isDead) continue;
@@ -3961,6 +5231,20 @@ export class GameApp {
         const angle = Math.atan2(dx * rightX + dz * rightZ, dx * fwdX + dz * fwdZ);
         _threatAngles.push(angle);
         _threatIntensities.push(0.9 - dist / 12);
+      }
+    }
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      const boss = this.activeBosses[i];
+      if (boss.isDead) continue;
+      const dx = boss.position.x - this.player.position.x;
+      const dz = boss.position.z - this.player.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 10.5 || dist < 0.2) continue;
+      const dotFwd = (dx * fwdX + dz * fwdZ) / dist;
+      if (dotFwd < 0.35) {
+        const angle = Math.atan2(dx * rightX + dz * rightZ, dx * fwdX + dz * fwdZ);
+        _threatAngles.push(angle);
+        _threatIntensities.push(0.95 - dist / 14);
       }
     }
 
@@ -3989,7 +5273,9 @@ export class GameApp {
     const p = this.player;
     const cam = this.renderer.camera;
     const remaining =
-      Math.max(0, this.waveTotalToSpawn - this.waveSpawnedCount) + this.bots.length;
+      Math.max(0, this.waveTotalToSpawn - this.waveSpawnedCount) +
+      this.bots.length +
+      this.getAliveBossCount();
     return {
       active: this.input.isActive() && this.screen === 'playing',
       pointerLocked: this.input.isPointerLocked(),
@@ -4046,8 +5332,12 @@ export class GameApp {
       perkDraftActive: this.perkDraftChoices.length > 0,
       activePerks: [...this.activePerks],
       weaponSlot: p.weaponSlot,
-      checkpointWave: this.checkpointState?.wave ?? 0,
+      checkpointWave: 0,
       isIntermission: this.isIntermission,
+      worldId: this.currentWorldId,
+      perkRanks: Object.fromEntries(this.equippedPerks.map((ep) => [ep.id, ep.rank])),
+      reviveAvailable: !this.reviveUsedThisRun && this.gameMode === 'survival',
+      breadcrumbs: this.metaBreadcrumbs,
       audio: audioSynth.getDiagnostics(),
     };
   }

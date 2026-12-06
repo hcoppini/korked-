@@ -1,0 +1,1244 @@
+import * as THREE from 'three';
+import { BotSteering } from '../ai/BotSteering.js';
+import type {
+  BotRole,
+  CorkMode,
+  DamageResult,
+  HitMeta,
+  ProjectileTarget,
+} from '../types/CombatTypes.js';
+import type { IParticleSystem } from '../types/EffectsTypes.js';
+import type { ColliderSet } from '../types/WorldTypes.js';
+
+export type BossBreedId =
+  | 'english_pouter'
+  | 'nicobar_prism'
+  | 'twin_roller'
+  | 'archangel';
+
+export interface BossProjectileSpawn {
+  origin: THREE.Vector3;
+  direction: THREE.Vector3;
+  mode: CorkMode;
+}
+
+export interface BossShockwaveEvent {
+  origin: THREE.Vector3;
+  radius: number;
+  isPlayerFriendly?: boolean;
+}
+
+export interface BossUpdateCallbacks {
+  onSpawnProjectile: (p: BossProjectileSpawn) => void;
+  onGroundWave: (ev: BossShockwaveEvent) => void;
+  onMeleeHitPlayer: (damage: number) => void;
+  onSummonDecoys?: (positions: THREE.Vector3[]) => void;
+}
+
+export interface BossBotOptions {
+  id?: string;
+  particles?: IParticleSystem;
+  twinIndex?: number;
+}
+
+interface BossConfig {
+  title: string;
+  subtitle: string;
+  maxHp: number;
+  scale: number;
+  walkSpeed: number;
+  preferredRangeMin: number;
+  preferredRangeMax: number;
+  centerOffsetY: number;
+  role: BotRole;
+}
+
+interface MaterialRecord {
+  material: THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
+  baseColor: number;
+  baseEmissive: number;
+  baseEmissiveIntensity: number;
+}
+
+const BOSS_CONFIGS: Record<BossBreedId, BossConfig> = {
+  english_pouter: {
+    title: 'THE ENGLISH POUTER',
+    subtitle: 'Wave 18 Mini-Boss',
+    maxHp: 900,
+    scale: 1.65,
+    walkSpeed: 3.1,
+    preferredRangeMin: 7.0,
+    preferredRangeMax: 13.0,
+    centerOffsetY: 1.15,
+    role: 'enforcer',
+  },
+  nicobar_prism: {
+    title: 'THE NICOBAR',
+    subtitle: 'Wave 24 World Boss',
+    maxHp: 1500,
+    scale: 1.8,
+    walkSpeed: 3.6,
+    preferredRangeMin: 12.0,
+    preferredRangeMax: 20.0,
+    centerOffsetY: 1.15,
+    role: 'sniper',
+  },
+  twin_roller: {
+    title: 'TWIN ROLLER ELITE',
+    subtitle: 'Wave 30 Mini-Boss',
+    maxHp: 650,
+    scale: 1.35,
+    walkSpeed: 6.4,
+    preferredRangeMin: 5.5,
+    preferredRangeMax: 11.5,
+    centerOffsetY: 0.85,
+    role: 'runner',
+  },
+  archangel: {
+    title: 'THE ARCHANGEL',
+    subtitle: 'Wave 36 Final Boss',
+    maxHp: 2400,
+    scale: 2.0,
+    walkSpeed: 4.2,
+    preferredRangeMin: 10.0,
+    preferredRangeMax: 18.0,
+    centerOffsetY: 1.35,
+    role: 'enforcer',
+  },
+};
+
+const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
+const DEG_TO_RAD = Math.PI / 180;
+const GRAVITY = 24.0;
+const BOSS_MELEE_RANGE = 2.6;
+const POUTER_INHALE_DURATION = 2.2;
+const POUTER_POP_THRESHOLD = 0.55;
+const POUTER_POP_WAVE_RADIUS = 11.0;
+const POUTER_EXHALE_WAVE_RADIUS = 10.5;
+const ROLLER_DODGE_COOLDOWN = 2.8;
+const ROLLER_BACKFLIP_DURATION = 0.65;
+const ARCHANGEL_WAVE_RADIUS = 15.0;
+const ARCHANGEL_PARRY_BONUS = 420;
+const ARCHANGEL_STAGGER_DURATION = 3.2;
+
+let _nextBossId = 1;
+
+// Scratch objects for zero-allocation update & hit logic
+const _tmpToPlayer = new THREE.Vector3();
+const _tmpAimDir = new THREE.Vector3();
+const _tmpRotatedDir = new THREE.Vector3();
+const _tmpOrigin = new THREE.Vector3();
+const _tmpYAxis = new THREE.Vector3(0, 1, 0);
+
+function getBaseHitDamage(
+  isRicochet: boolean,
+  bounceCount: number,
+  meta?: HitMeta
+): number {
+  const extDamage = (meta as (HitMeta & { damage?: number }) | undefined)
+    ?.damage;
+  if (typeof extDamage === 'number' && Number.isFinite(extDamage)) {
+    return extDamage;
+  }
+
+  const banked = isRicochet || bounceCount > 0;
+  const mode = meta?.mode;
+  if (mode === 'prism_beam') {
+    return banked ? 175 : 135;
+  }
+  if (mode === 'railgun') {
+    return banked ? 250 : 180;
+  }
+  if (mode === 'thrown_shiv') {
+    return 110;
+  }
+  if (mode === 'shrapnel') {
+    return 65;
+  }
+  if (meta?.isParried) {
+    return 180;
+  }
+  return banked ? 150 : 100;
+}
+
+/**
+ * Phase 5 rare-pigeon Boss entity supporting English Pouter, Nicobar Prism,
+ * Twin Roller Elite, and The Archangel.
+ */
+export class BossBot implements ProjectileTarget {
+  public readonly id: string;
+  public readonly breed: BossBreedId;
+  public readonly title: string;
+  public readonly subtitle: string;
+  public readonly mesh: THREE.Group;
+  public readonly role: BotRole;
+  public position: THREE.Vector3;
+  public velocity: THREE.Vector3;
+  public hp: number;
+  public maxHp: number;
+  public phase: 1 | 2 = 1;
+  public isDead: boolean = false;
+  public isStaggered: boolean = false;
+
+  // Exposed state for HUD / tests
+  public inhaleProgress: number = 0;
+  public prismShieldActive: boolean = false;
+  public dodgeCooldown: number = 0;
+  public haloFlare: number = 0;
+
+  private readonly scene: THREE.Scene;
+  private readonly cfg: BossConfig;
+  private readonly particles: IParticleSystem | undefined;
+  private readonly steering: BotSteering;
+  private readonly visualRoot: THREE.Group;
+  private readonly instanceGeometries: THREE.BufferGeometry[] = [];
+  private readonly materialRecords: MaterialRecord[] = [];
+  private readonly groundY: number;
+
+  // Breed-specific animated parts
+  private chestMesh: THREE.Mesh | null = null;
+  private chestMat: THREE.MeshLambertMaterial | null = null;
+  private prismShieldMesh: THREE.Mesh | null = null;
+  private prismShieldMat: THREE.MeshBasicMaterial | null = null;
+  private haloMesh: THREE.Mesh | null = null;
+  private haloMat: THREE.MeshLambertMaterial | null = null;
+  private readonly leftWings: THREE.Group[] = [];
+  private readonly rightWings: THREE.Group[] = [];
+  private readonly ribbonStreamers: THREE.Mesh[] = [];
+
+  // Runtime combat timers
+  private animTime: number = 0;
+  private attackTimer: number = 1.6;
+  private meleeCooldown: number = 0;
+  private staggerTimer: number = 0;
+  private hitFlashTimer: number = 0;
+  private thermalState: 'none' | 'infrared' | 'locked' = 'none';
+  private lastCallbacks: BossUpdateCallbacks | null = null;
+  private pendingFriendlyWaves: number = 0;
+
+  // Breed-specific AI state
+  private isInhaling: boolean = false;
+  private shieldStage: number = 0;
+  private nicobarVolleyCount: number = 0;
+  private backflipTimer: number = 0;
+  private dodgeSign: number = 1;
+  private archangelCycleIndex: number = 0;
+  private orbitalPhase: 'none' | 'ascend' | 'slam' = 'none';
+  private orbitalTimer: number = 0;
+  private spearVolleyRemaining: number = 0;
+  private spearShotTimer: number = 0;
+
+  constructor(
+    scene: THREE.Scene,
+    breed: BossBreedId,
+    spawnPos: THREE.Vector3,
+    idOrOptions?: string | BossBotOptions,
+    particles?: IParticleSystem
+  ) {
+    this.scene = scene;
+    this.breed = breed;
+    this.cfg = BOSS_CONFIGS[breed];
+
+    const opts =
+      typeof idOrOptions === 'string'
+        ? { id: idOrOptions }
+        : (idOrOptions ?? {});
+    this.id = opts.id ?? `boss_${breed}_${_nextBossId++}`;
+    this.particles = opts.particles ?? particles;
+    this.dodgeSign = (opts.twinIndex ?? 0) % 2 === 0 ? 1 : -1;
+
+    this.title = this.cfg.title;
+    this.subtitle = this.cfg.subtitle;
+    this.role = this.cfg.role;
+    this.maxHp = this.cfg.maxHp;
+    this.hp = this.cfg.maxHp;
+
+    this.position = spawnPos.clone();
+    this.groundY = Number.isFinite(spawnPos.y) ? spawnPos.y : 0;
+    this.velocity = new THREE.Vector3();
+    this.steering = new BotSteering();
+    this.steering.resetAnchor(this.position);
+
+    this.mesh = new THREE.Group();
+    this.mesh.position.copy(this.position);
+    this.mesh.userData = {
+      targetId: this.id,
+      bossBreed: this.breed,
+    };
+
+    this.visualRoot = new THREE.Group();
+    this.visualRoot.scale.setScalar(this.cfg.scale);
+    this.mesh.add(this.visualRoot);
+
+    this.buildBreedMesh(opts.twinIndex ?? 0);
+    this.scene.add(this.mesh);
+  }
+
+  public getTargetCenter(out: THREE.Vector3): THREE.Vector3 {
+    out.set(
+      this.position.x,
+      this.position.y + this.cfg.centerOffsetY,
+      this.position.z
+    );
+    return out;
+  }
+
+  public isAlive(): boolean {
+    return !this.isDead;
+  }
+
+  public onHit(
+    isRicochet: boolean,
+    hitPoint: THREE.Vector3,
+    bounceCount: number,
+    meta?: HitMeta
+  ): DamageResult {
+    if (this.isDead) {
+      return { killed: false, armorBroken: false };
+    }
+
+    const banked = isRicochet || bounceCount > 0;
+
+    // Twin Roller: Mid-air 360° backflip dodge on unbanked Snap-Pop shots
+    if (
+      this.breed === 'twin_roller' &&
+      this.dodgeCooldown <= 0 &&
+      !banked &&
+      meta?.mode === 'snap'
+    ) {
+      this.triggerRollerBackflip(meta.direction);
+      return { killed: false, armorBroken: false, armorClanged: true };
+    }
+
+    let damage = getBaseHitDamage(isRicochet, bounceCount, meta);
+    let armorBroken = false;
+    let armorClanged = false;
+
+    // English Pouter: hitting swollen pressurized chest pops it for 2.2x + friendly blast
+    if (
+      this.breed === 'english_pouter' &&
+      this.isInhaling &&
+      this.inhaleProgress > POUTER_POP_THRESHOLD
+    ) {
+      damage *= 2.2;
+      armorBroken = true;
+      this.isInhaling = false;
+      this.inhaleProgress = 0;
+      this.isStaggered = true;
+      this.staggerTimer = 1.6;
+      this.attackTimer = this.phase === 2 ? 2.2 : 3.2;
+      this.syncChestVisual();
+
+      if (this.lastCallbacks) {
+        this.lastCallbacks.onGroundWave({
+          origin: this.position.clone(),
+          radius: POUTER_POP_WAVE_RADIUS,
+          isPlayerFriendly: true,
+        });
+      } else {
+        this.pendingFriendlyWaves++;
+      }
+      this.particles?.emitBounceSpark(
+        hitPoint,
+        new THREE.Vector3(0, 1, 0),
+        2
+      );
+    }
+
+    // Nicobar Prism: shimmering shield reduces direct hits to 0.35x, shatters on bank/parry
+    if (this.breed === 'nicobar_prism' && this.prismShieldActive) {
+      if (banked || meta?.isParried) {
+        this.prismShieldActive = false;
+        if (this.prismShieldMesh) {
+          this.prismShieldMesh.visible = false;
+        }
+        damage = damage * 1.5 + 220;
+        this.isStaggered = true;
+        this.staggerTimer = 2.5;
+        armorBroken = true;
+        this.particles?.emitBounceSpark(
+          hitPoint,
+          new THREE.Vector3(0, 1, 0),
+          3
+        );
+      } else {
+        damage *= 0.35;
+        armorClanged = true;
+      }
+    }
+
+    // Archangel: staggered bonus & parry Halo crack
+    if (this.breed === 'archangel') {
+      if (this.isStaggered) {
+        damage *= 1.75;
+      }
+      if (meta?.isParried) {
+        damage += ARCHANGEL_PARRY_BONUS;
+        this.isStaggered = true;
+        this.staggerTimer = ARCHANGEL_STAGGER_DURATION;
+        this.orbitalPhase = 'none';
+        this.spearVolleyRemaining = 0;
+        this.haloFlare = 0;
+        armorBroken = true;
+        this.particles?.emitBounceSpark(
+          hitPoint,
+          new THREE.Vector3(0, 1, 0),
+          4
+        );
+      }
+    }
+
+    this.hp = Math.max(0, this.hp - damage);
+    this.hitFlashTimer = 0.12;
+    this.particles?.emitFeatherBurst(hitPoint, armorBroken ? 16 : 7, 0xffd32a);
+
+    this.evaluatePhaseAndShieldThresholds();
+
+    if (this.hp <= 0) {
+      this.isDead = true;
+      this.isStaggered = false;
+      this.prismShieldActive = false;
+      if (this.prismShieldMesh) {
+        this.prismShieldMesh.visible = false;
+      }
+      this.particles?.emitFeatherBurst(hitPoint, 24, 0xffd32a);
+      this.scene.remove(this.mesh);
+      return { killed: true, armorBroken, armorClanged };
+    }
+
+    return { killed: false, armorBroken, armorClanged };
+  }
+
+  public update(
+    dt: number,
+    playerPos: THREE.Vector3,
+    colliders: ColliderSet | THREE.Object3D[],
+    callbacks: BossUpdateCallbacks,
+    hasLineOfSight: boolean = true,
+    otherPositions?: readonly THREE.Vector3[]
+  ): void {
+    this.lastCallbacks = callbacks;
+    while (this.pendingFriendlyWaves > 0) {
+      this.pendingFriendlyWaves--;
+      callbacks.onGroundWave({
+        origin: this.position.clone(),
+        radius: POUTER_POP_WAVE_RADIUS,
+        isPlayerFriendly: true,
+      });
+    }
+
+    if (this.isDead || !Number.isFinite(dt) || dt <= 0) {
+      return;
+    }
+
+    const stepDt = Math.min(dt, 0.05);
+    this.animTime += stepDt;
+    if (this.meleeCooldown > 0) this.meleeCooldown = Math.max(0, this.meleeCooldown - stepDt);
+    if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - stepDt);
+    if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - stepDt);
+    if (this.haloFlare > 0 && this.spearVolleyRemaining <= 0) {
+      this.haloFlare = Math.max(0, this.haloFlare - stepDt * 1.8);
+    }
+
+    // Face player horizontally unless mid-backflip
+    const dx = playerPos.x - this.position.x;
+    const dz = playerPos.z - this.position.z;
+    const horizDistSq = dx * dx + dz * dz;
+    if (horizDistSq > 1e-4 && this.backflipTimer <= 0) {
+      const targetYaw = Math.atan2(dx, dz);
+      this.visualRoot.rotation.y = targetYaw;
+    }
+
+    // Stagger state: halt attacks and settle to ground
+    if (this.isStaggered) {
+      this.staggerTimer -= stepDt;
+      this.velocity.x = 0;
+      this.velocity.z = 0;
+      this.integrateVerticalGravity(stepDt);
+      if (this.staggerTimer <= 0) {
+        this.isStaggered = false;
+        this.staggerTimer = 0;
+        this.visualRoot.rotation.z = 0;
+        this.visualRoot.rotation.x = 0;
+      } else {
+        this.visualRoot.rotation.z = Math.sin(this.animTime * 14) * 0.16;
+      }
+      this.updateBreedVisualAnimations(stepDt);
+      this.mesh.position.copy(this.position);
+      return;
+    }
+
+    // Movement integration (preserving vertical physics over BotSteering)
+    if (this.breed === 'twin_roller' && this.backflipTimer > 0) {
+      this.updateBackflipMotion(stepDt, colliders);
+    } else if (this.breed === 'archangel' && this.orbitalPhase !== 'none') {
+      this.updateArchangelOrbitalDive(stepDt, callbacks);
+    } else {
+      const savedY = this.position.y;
+      const savedVy = this.velocity.y;
+      const speedMult = this.phase === 2 ? 1.22 : 1.0;
+
+      this.steering.update({
+        pos: this.position,
+        velocity: this.velocity,
+        playerPos,
+        colliders,
+        dt: stepDt,
+        isRushing: this.phase === 2,
+        hasLineOfSight,
+        otherBotPositions: otherPositions,
+        walkSpeed: this.cfg.walkSpeed * speedMult,
+        preferredRangeMin: this.cfg.preferredRangeMin,
+        preferredRangeMax: this.cfg.preferredRangeMax,
+      });
+
+      this.position.y = savedY;
+      this.velocity.y = savedVy;
+      this.integrateVerticalGravity(stepDt);
+    }
+
+    // Melee strike when close and grounded
+    if (
+      this.orbitalPhase === 'none' &&
+      this.meleeCooldown <= 0 &&
+      horizDistSq <= BOSS_MELEE_RANGE * BOSS_MELEE_RANGE &&
+      Math.abs(playerPos.y - this.position.y) <= 2.4
+    ) {
+      this.meleeCooldown = this.phase === 2 ? 0.95 : 1.3;
+      callbacks.onMeleeHitPlayer(1);
+    }
+
+    // Breed-specific attack logic
+    this.updateBreedAttacks(stepDt, playerPos, callbacks);
+    this.updateBreedVisualAnimations(stepDt);
+    this.mesh.position.copy(this.position);
+  }
+
+  public applyThermalHighlight(state: 'none' | 'infrared' | 'locked'): void {
+    if (this.thermalState === state) return;
+    this.thermalState = state;
+
+    for (let i = 0; i < this.materialRecords.length; i++) {
+      const rec = this.materialRecords[i];
+      const mat = rec.material;
+      if (state === 'none') {
+        mat.color.setHex(rec.baseColor);
+        if (mat instanceof THREE.MeshLambertMaterial) {
+          mat.emissive.setHex(rec.baseEmissive);
+          mat.emissiveIntensity = rec.baseEmissiveIntensity;
+        }
+      } else if (state === 'infrared') {
+        mat.color.setHex(0xff3b6b);
+        if (mat instanceof THREE.MeshLambertMaterial) {
+          mat.emissive.setHex(0xff1e56);
+          mat.emissiveIntensity = 0.75;
+        }
+      } else {
+        mat.color.setHex(0xffd32a);
+        if (mat instanceof THREE.MeshLambertMaterial) {
+          mat.emissive.setHex(0xff471a);
+          mat.emissiveIntensity = 0.95;
+        }
+      }
+    }
+  }
+
+  public dispose(): void {
+    this.scene.remove(this.mesh);
+    for (let i = 0; i < this.instanceGeometries.length; i++) {
+      this.instanceGeometries[i].dispose();
+    }
+    this.instanceGeometries.length = 0;
+    for (let i = 0; i < this.materialRecords.length; i++) {
+      this.materialRecords[i].material.dispose();
+    }
+    this.materialRecords.length = 0;
+    this.prismShieldMat?.dispose();
+    this.prismShieldMat = null;
+  }
+
+  private evaluatePhaseAndShieldThresholds(): void {
+    if (this.breed === 'nicobar_prism') {
+      if (this.shieldStage < 1 && this.hp <= this.maxHp * 0.7) {
+        this.shieldStage = 1;
+        this.activatePrismShield();
+      }
+      if (this.shieldStage < 2 && this.hp <= this.maxHp * 0.35) {
+        this.shieldStage = 2;
+        this.phase = 2;
+        this.activatePrismShield();
+      }
+      return;
+    }
+
+    if (this.hp <= this.maxHp * 0.5) {
+      this.phase = 2;
+    }
+  }
+
+  private activatePrismShield(): void {
+    this.prismShieldActive = true;
+    if (this.prismShieldMesh) {
+      this.prismShieldMesh.visible = true;
+    }
+  }
+
+  private triggerRollerBackflip(shotDir?: THREE.Vector3): void {
+    this.dodgeCooldown = ROLLER_DODGE_COOLDOWN;
+    this.backflipTimer = ROLLER_BACKFLIP_DURATION;
+    this.velocity.y = 9.5;
+    if (this.position.y <= this.groundY + 0.01) {
+      this.position.y = this.groundY + 0.05;
+    }
+
+    if (shotDir && shotDir.lengthSq() > 1e-6) {
+      // Lateral dash perpendicular to incoming Snap-Pop trajectory
+      const perpX = -shotDir.z * this.dodgeSign;
+      const perpZ = shotDir.x * this.dodgeSign;
+      const len = Math.hypot(perpX, perpZ) || 1;
+      this.velocity.x = (perpX / len) * 11.5;
+      this.velocity.z = (perpZ / len) * 11.5;
+    } else {
+      this.velocity.x = this.dodgeSign * 10.5;
+      this.velocity.z = 0;
+    }
+    this.dodgeSign *= -1;
+    this.particles?.emitFeatherBurst(
+      this.getTargetCenter(_tmpOrigin),
+      8,
+      0xe11d48
+    );
+  }
+
+  private integrateVerticalGravity(stepDt: number): void {
+    if (this.position.y > this.groundY || this.velocity.y > 0) {
+      this.velocity.y -= GRAVITY * stepDt;
+      this.position.y += this.velocity.y * stepDt;
+      if (this.position.y <= this.groundY) {
+        this.position.y = this.groundY;
+        this.velocity.y = 0;
+      }
+    } else {
+      this.position.y = this.groundY;
+      this.velocity.y = 0;
+    }
+  }
+
+  private updateBackflipMotion(
+    stepDt: number,
+    colliders: ColliderSet | THREE.Object3D[]
+  ): void {
+    this.position.x += this.velocity.x * stepDt;
+    this.position.z += this.velocity.z * stepDt;
+    const savedY = this.position.y;
+    const savedVy = this.velocity.y;
+    this.steering.resolveCollisions(this.position, this.velocity, colliders);
+    this.position.y = savedY;
+    this.velocity.y = savedVy;
+    this.integrateVerticalGravity(stepDt);
+
+    this.backflipTimer = Math.max(0, this.backflipTimer - stepDt);
+    const progress =
+      1 - this.backflipTimer / ROLLER_BACKFLIP_DURATION;
+    this.visualRoot.rotation.x = -progress * Math.PI * 2;
+    if (this.backflipTimer <= 0) {
+      this.visualRoot.rotation.x = 0;
+    }
+  }
+
+  private updateArchangelOrbitalDive(
+    stepDt: number,
+    callbacks: BossUpdateCallbacks
+  ): void {
+    if (this.orbitalPhase === 'ascend') {
+      this.orbitalTimer -= stepDt;
+      const targetHoverY = this.groundY + 2.8;
+      this.position.y += (targetHoverY - this.position.y) * Math.min(1, stepDt * 6);
+      this.velocity.set(0, 0, 0);
+      if (this.orbitalTimer <= 0) {
+        this.orbitalPhase = 'slam';
+        this.velocity.y = -20.0;
+      }
+      return;
+    }
+
+    // Slam down
+    this.velocity.y -= GRAVITY * 1.4 * stepDt;
+    this.position.y += this.velocity.y * stepDt;
+    if (this.position.y <= this.groundY) {
+      this.position.y = this.groundY;
+      this.velocity.y = 0;
+      this.orbitalPhase = 'none';
+      callbacks.onGroundWave({
+        origin: this.position.clone(),
+        radius: ARCHANGEL_WAVE_RADIUS,
+        isPlayerFriendly: false,
+      });
+      this.particles?.emitBounceSpark(
+        this.position,
+        new THREE.Vector3(0, 1, 0),
+        3
+      );
+    }
+  }
+
+  private updateBreedAttacks(
+    stepDt: number,
+    playerPos: THREE.Vector3,
+    callbacks: BossUpdateCallbacks
+  ): void {
+    if (this.breed === 'english_pouter') {
+      if (this.isInhaling) {
+        const inhaleRate = this.phase === 2 ? 1.25 : 1.0;
+        this.inhaleProgress = Math.min(
+          1,
+          this.inhaleProgress + (stepDt * inhaleRate) / POUTER_INHALE_DURATION
+        );
+        if (this.inhaleProgress >= 1) {
+          this.isInhaling = false;
+          this.inhaleProgress = 0;
+          this.attackTimer = this.phase === 2 ? 2.1 : 3.0;
+          this.emitSpreadVolley(
+            playerPos,
+            callbacks,
+            'enemy_orb',
+            [-24, -12, 0, 12, 24]
+          );
+          callbacks.onGroundWave({
+            origin: this.position.clone(),
+            radius: POUTER_EXHALE_WAVE_RADIUS,
+            isPlayerFriendly: false,
+          });
+        }
+      } else {
+        this.attackTimer -= stepDt;
+        if (this.attackTimer <= 0) {
+          this.isInhaling = true;
+          this.inhaleProgress = 0;
+        }
+      }
+      return;
+    }
+
+    if (this.breed === 'nicobar_prism') {
+      this.attackTimer -= stepDt;
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.phase === 2 ? 1.85 : 2.6;
+        this.nicobarVolleyCount++;
+        const usePrismMix =
+          this.phase === 2 && this.nicobarVolleyCount % 2 === 0;
+        if (usePrismMix) {
+          this.emitSpreadVolley(playerPos, callbacks, 'prism_beam', [-16, 16]);
+          this.emitSpreadVolley(playerPos, callbacks, 'sniper_bolt', [0]);
+        } else {
+          this.emitSpreadVolley(
+            playerPos,
+            callbacks,
+            'sniper_bolt',
+            [-14, 0, 14]
+          );
+        }
+      }
+      return;
+    }
+
+    if (this.breed === 'twin_roller') {
+      if (this.backflipTimer > 0) return;
+      this.attackTimer -= stepDt;
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.phase === 2 ? 1.35 : 2.0;
+        this.emitSpreadVolley(playerPos, callbacks, 'enemy_orb', [-7, 7]);
+      }
+      return;
+    }
+
+    // Archangel: 3-attack holy cycle
+    if (this.spearVolleyRemaining > 0) {
+      this.haloFlare = 1.0;
+      this.spearShotTimer -= stepDt;
+      if (this.spearShotTimer <= 0) {
+        this.spearShotTimer = this.phase === 2 ? 0.17 : 0.22;
+        this.spearVolleyRemaining--;
+        this.emitSpreadVolley(playerPos, callbacks, 'boss_spear', [0]);
+      }
+      return;
+    }
+
+    if (this.orbitalPhase !== 'none') {
+      return;
+    }
+
+    this.attackTimer -= stepDt;
+    if (this.attackTimer <= 0) {
+      const cycle = this.archangelCycleIndex;
+      this.archangelCycleIndex = (this.archangelCycleIndex + 1) % 3;
+      this.attackTimer = this.phase === 2 ? 1.55 : 2.4;
+
+      if (cycle === 0) {
+        // Attack A: Sweeping Orbital Light Wave
+        this.orbitalPhase = 'ascend';
+        this.orbitalTimer = 0.85;
+      } else if (cycle === 1) {
+        // Attack B: Spinning Golden Halo Chakrams (2 ricocheting chakrams)
+        this.emitSpreadVolley(playerPos, callbacks, 'boss_chakram', [-16, 16]);
+      } else {
+        // Attack C: Golden Spear Volley (3-spear parry window!)
+        this.spearVolleyRemaining = 3;
+        this.spearShotTimer = 0;
+        this.haloFlare = 1.0;
+      }
+    }
+  }
+
+  private emitSpreadVolley(
+    playerPos: THREE.Vector3,
+    callbacks: BossUpdateCallbacks,
+    mode: CorkMode,
+    anglesDeg: readonly number[]
+  ): void {
+    this.getTargetCenter(_tmpOrigin);
+    _tmpToPlayer.set(
+      playerPos.x - _tmpOrigin.x,
+      playerPos.y + 0.9 - _tmpOrigin.y,
+      playerPos.z - _tmpOrigin.z
+    );
+    if (_tmpToPlayer.lengthSq() > 1e-6) {
+      _tmpAimDir.copy(_tmpToPlayer).normalize();
+    } else {
+      _tmpAimDir.set(0, 0, 1);
+    }
+
+    const spawnOriginBase = _tmpOrigin.clone().addScaledVector(_tmpAimDir, 0.9);
+    for (let i = 0; i < anglesDeg.length; i++) {
+      _tmpRotatedDir
+        .copy(_tmpAimDir)
+        .applyAxisAngle(_tmpYAxis, anglesDeg[i] * DEG_TO_RAD)
+        .normalize();
+      callbacks.onSpawnProjectile({
+        origin: spawnOriginBase.clone(),
+        direction: _tmpRotatedDir.clone(),
+        mode,
+      });
+    }
+  }
+
+  private syncChestVisual(): void {
+    if (!this.chestMesh || !this.chestMat) return;
+    const scale = 1.0 + 1.2 * this.inhaleProgress;
+    this.chestMesh.scale.setScalar(scale);
+    if (this.thermalState === 'none') {
+      this.chestMat.emissive.setHex(0xf59e0b);
+      this.chestMat.emissiveIntensity = 0.12 + this.inhaleProgress * 1.25;
+    }
+  }
+
+  private updateBreedVisualAnimations(stepDt: number): void {
+    const speedSq =
+      this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z;
+    const flapSpeed = this.orbitalPhase !== 'none' ? 14 : speedSq > 1 ? 8.5 : 3.5;
+    const flapAmp = this.orbitalPhase !== 'none' ? 0.55 : 0.25;
+    const flapAngle = Math.sin(this.animTime * flapSpeed) * flapAmp;
+
+    for (let i = 0; i < this.leftWings.length; i++) {
+      const staggerDroop = this.isStaggered ? -0.45 : 0;
+      const spreadOffset = i * 0.18;
+      this.leftWings[i].rotation.z = 0.25 + spreadOffset + flapAngle + staggerDroop;
+    }
+    for (let i = 0; i < this.rightWings.length; i++) {
+      const staggerDroop = this.isStaggered ? 0.45 : 0;
+      const spreadOffset = -i * 0.18;
+      this.rightWings[i].rotation.z =
+        -0.25 + spreadOffset - flapAngle + staggerDroop;
+    }
+
+    if (this.breed === 'english_pouter') {
+      this.syncChestVisual();
+    }
+
+    if (this.prismShieldMesh && this.prismShieldMat) {
+      this.prismShieldMesh.visible = this.prismShieldActive;
+      if (this.prismShieldActive) {
+        this.prismShieldMesh.rotation.y += stepDt * 1.6;
+        this.prismShieldMesh.rotation.x += stepDt * 0.7;
+        this.prismShieldMat.opacity =
+          0.26 + 0.12 * Math.sin(this.animTime * 6.0);
+      }
+    }
+
+    for (let i = 0; i < this.ribbonStreamers.length; i++) {
+      const ribbon = this.ribbonStreamers[i];
+      const sign = i % 2 === 0 ? 1 : -1;
+      ribbon.rotation.x =
+        0.25 + Math.sin(this.animTime * 11 + i) * 0.35;
+      ribbon.rotation.z =
+        sign * (0.15 + Math.cos(this.animTime * 9 + i) * 0.22);
+    }
+
+    if (this.haloMesh && this.haloMat) {
+      this.haloMesh.rotation.z += stepDt * (1.5 + this.haloFlare * 5.0);
+      if (this.isStaggered) {
+        this.haloMesh.rotation.x = Math.PI / 2 + 0.42;
+        this.haloMesh.position.y = 1.32;
+        if (this.thermalState === 'none') {
+          this.haloMat.color.setHex(0x78350f);
+          this.haloMat.emissiveIntensity = 0.1;
+        }
+      } else {
+        this.haloMesh.rotation.x = Math.PI / 2;
+        this.haloMesh.position.y =
+          1.48 + Math.sin(this.animTime * 3.5) * 0.05;
+        const flareScale = 1.0 + this.haloFlare * 0.35;
+        this.haloMesh.scale.setScalar(flareScale);
+        if (this.thermalState === 'none') {
+          this.haloMat.color.setHex(
+            this.haloFlare > 0.2 ? 0xfef08a : 0xffd32a
+          );
+          this.haloMat.emissiveIntensity = 0.75 + this.haloFlare * 1.4;
+        }
+      }
+    }
+
+    // Subtle white hit flash
+    if (this.thermalState === 'none' && this.hitFlashTimer > 0) {
+      const ratio = this.hitFlashTimer / 0.12;
+      for (let i = 0; i < this.materialRecords.length; i++) {
+        const mat = this.materialRecords[i].material;
+        if (mat instanceof THREE.MeshLambertMaterial) {
+          mat.emissive.setHex(0xffffff);
+          mat.emissiveIntensity = ratio * 0.65;
+        }
+      }
+    } else if (this.thermalState === 'none' && this.hitFlashTimer <= 0) {
+      for (let i = 0; i < this.materialRecords.length; i++) {
+        const rec = this.materialRecords[i];
+        if (rec.material === this.chestMat || rec.material === this.haloMat) {
+          continue;
+        }
+        if (rec.material instanceof THREE.MeshLambertMaterial) {
+          rec.material.emissive.setHex(rec.baseEmissive);
+          rec.material.emissiveIntensity = rec.baseEmissiveIntensity;
+        }
+      }
+    }
+  }
+
+  private trackGeometry<T extends THREE.BufferGeometry>(geo: T): T {
+    this.instanceGeometries.push(geo);
+    return geo;
+  }
+
+  private createLambertMat(
+    color: number,
+    emissive: number = 0x000000,
+    emissiveIntensity: number = 0.2
+  ): THREE.MeshLambertMaterial {
+    const material = new THREE.MeshLambertMaterial({
+      color,
+      emissive,
+      emissiveIntensity,
+    });
+    this.materialRecords.push({
+      material,
+      baseColor: color,
+      baseEmissive: emissive,
+      baseEmissiveIntensity: emissiveIntensity,
+    });
+    return material;
+  }
+
+  private addBodyPart(
+    parent: THREE.Object3D,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    noRaycast: boolean = false
+  ): THREE.Mesh {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    if (noRaycast) {
+      mesh.raycast = NOOP_RAYCAST;
+    }
+    parent.add(mesh);
+    return mesh;
+  }
+
+  private buildBreedMesh(twinIndex: number): void {
+    const beakMat = this.createLambertMat(0xf59e0b, 0x78350f, 0.25);
+    const eyeMat = this.createLambertMat(0x111827, 0xffd32a, 0.35);
+    const legMat = this.createLambertMat(0xbe123c, 0x4c0519, 0.2);
+
+    const legGeo = this.trackGeometry(new THREE.CylinderGeometry(0.032, 0.028, 0.42, 6));
+    const beakGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.16, 6));
+    beakGeo.rotateX(Math.PI / 2);
+    const eyeGeo = this.trackGeometry(new THREE.SphereGeometry(0.032, 6, 6));
+
+    if (this.breed === 'english_pouter') {
+      const bodyMat = this.createLambertMat(0x1e293b, 0x0f172a, 0.2);
+      const collarMat = this.createLambertMat(0xf8fafc, 0x334155, 0.15);
+      const cropMat = this.createLambertMat(0xfefce8, 0xf59e0b, 0.12);
+      this.chestMat = cropMat;
+
+      // Upright Victorian Pouter legs & tall torso
+      const tallLegGeo = this.trackGeometry(new THREE.CylinderGeometry(0.034, 0.028, 0.56, 6));
+      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, -0.11, 0.28, 0);
+      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, 0.11, 0.28, 0);
+
+      const torsoGeo = this.trackGeometry(new THREE.CylinderGeometry(0.24, 0.18, 0.72, 10));
+      const torso = this.addBodyPart(this.visualRoot, torsoGeo, bodyMat, 0, 0.76, -0.04);
+      torso.rotation.x = 0.24;
+
+      // Huge inflatable pressurized crop sphere
+      const cropGeo = this.trackGeometry(new THREE.SphereGeometry(0.32, 14, 12));
+      this.chestMesh = this.addBodyPart(
+        this.visualRoot,
+        cropGeo,
+        cropMat,
+        0,
+        0.78,
+        0.24
+      );
+
+      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
+      this.addBodyPart(this.visualRoot, headGeo, bodyMat, 0, 1.18, 0.1);
+      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 1.16, 0.26);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 1.21, 0.21);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 1.21, 0.21);
+
+      // Monocle ring & aristocratic crest
+      const monocleGeo = this.trackGeometry(new THREE.TorusGeometry(0.048, 0.01, 6, 12));
+      this.addBodyPart(this.visualRoot, monocleGeo, beakMat, 0.1, 1.21, 0.23, true);
+      const crestGeo = this.trackGeometry(new THREE.ConeGeometry(0.06, 0.22, 6));
+      this.addBodyPart(this.visualRoot, crestGeo, collarMat, 0, 1.38, 0.06, true);
+
+      // Tail & folded wings
+      const tailGeo = this.trackGeometry(new THREE.BoxGeometry(0.28, 0.05, 0.45));
+      const tail = this.addBodyPart(this.visualRoot, tailGeo, collarMat, 0, 0.45, -0.34);
+      tail.rotation.x = 0.45;
+      this.buildStandardWingPair(bodyMat, collarMat, 0.78);
+      return;
+    }
+
+    if (this.breed === 'nicobar_prism') {
+      const darkTealMat = this.createLambertMat(0x0f3d3e, 0x064e3b, 0.35);
+      const emeraldMat = this.createLambertMat(0x10b981, 0x059669, 0.4);
+      const violetMat = this.createLambertMat(0x8b5cf6, 0x6d28d9, 0.45);
+      const copperMat = this.createLambertMat(0xd97706, 0xb45309, 0.4);
+      const cyanCrystalMat = this.createLambertMat(0x38bdf8, 0x0284c7, 0.6);
+
+      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.11, 0.21, 0);
+      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.11, 0.21, 0);
+
+      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.3, 12, 10));
+      torsoGeo.scale(0.92, 0.85, 1.38);
+      this.addBodyPart(this.visualRoot, torsoGeo, darkTealMat, 0, 0.62, 0);
+
+      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
+      this.addBodyPart(this.visualRoot, headGeo, violetMat, 0, 0.96, 0.28);
+      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 0.95, 0.44);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 0.99, 0.38);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 0.99, 0.38);
+
+      // Iridescent hackle collar feathers
+      const hackleGeo = this.trackGeometry(new THREE.ConeGeometry(0.075, 0.34, 5));
+      const hackleMats = [emeraldMat, violetMat, copperMat];
+      for (let i = 0; i < 8; i++) {
+        const angle = (i / 8) * Math.PI * 2;
+        const spike = this.addBodyPart(
+          this.visualRoot,
+          hackleGeo,
+          hackleMats[i % hackleMats.length],
+          Math.sin(angle) * 0.22,
+          0.78,
+          0.16 + Math.cos(angle) * 0.18,
+          true
+        );
+        spike.rotation.z = -Math.sin(angle) * 0.8;
+        spike.rotation.x = Math.cos(angle) * 0.7;
+      }
+
+      // Crystalline prism tail crest
+      const shardGeo = this.trackGeometry(new THREE.ConeGeometry(0.08, 0.62, 4));
+      const shardMats = [cyanCrystalMat, violetMat, copperMat, violetMat, cyanCrystalMat];
+      for (let i = 0; i < 5; i++) {
+        const fan = (i - 2) * 0.28;
+        const shard = this.addBodyPart(
+          this.visualRoot,
+          shardGeo,
+          shardMats[i],
+          Math.sin(fan) * 0.24,
+          0.74,
+          -0.46,
+          true
+        );
+        shard.rotation.x = -0.95;
+        shard.rotation.z = -fan;
+      }
+
+      this.buildStandardWingPair(emeraldMat, copperMat, 0.66);
+
+      // Shimmering Prism Shield sphere (hidden until 70% / 35% thresholds)
+      const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.95, 1));
+      this.prismShieldMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.32,
+        wireframe: true,
+      });
+      this.prismShieldMesh = this.addBodyPart(
+        this.visualRoot,
+        shieldGeo,
+        this.prismShieldMat,
+        0,
+        0.68,
+        0,
+        true
+      );
+      this.prismShieldMesh.visible = false;
+      return;
+    }
+
+    if (this.breed === 'twin_roller') {
+      const pearlMat = this.createLambertMat(0xf8fafc, 0x94a3b8, 0.2);
+      const rubyMat = this.createLambertMat(
+        twinIndex % 2 === 0 ? 0xe11d48 : 0xf43f5e,
+        0x881337,
+        0.35
+      );
+
+      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.09, 0.21, 0);
+      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.09, 0.21, 0);
+
+      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.24, 10, 8));
+      torsoGeo.scale(0.88, 0.88, 1.35);
+      this.addBodyPart(this.visualRoot, torsoGeo, pearlMat, 0, 0.56, 0);
+
+      const breastGeo = this.trackGeometry(new THREE.SphereGeometry(0.18, 10, 8));
+      this.addBodyPart(this.visualRoot, breastGeo, rubyMat, 0, 0.58, 0.16);
+
+      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.14, 10, 8));
+      this.addBodyPart(this.visualRoot, headGeo, pearlMat, 0, 0.84, 0.22);
+      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 0.83, 0.36);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.07, 0.86, 0.31);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.07, 0.86, 0.31);
+
+      this.buildStandardWingPair(pearlMat, rubyMat, 0.58);
+
+      // Acrobat ribbon streamers
+      const ribbonGeo = this.trackGeometry(new THREE.BoxGeometry(0.05, 0.018, 0.68));
+      const leftRibbon = this.addBodyPart(
+        this.visualRoot,
+        ribbonGeo,
+        rubyMat,
+        -0.38,
+        0.58,
+        -0.32,
+        true
+      );
+      const rightRibbon = this.addBodyPart(
+        this.visualRoot,
+        ribbonGeo,
+        rubyMat,
+        0.38,
+        0.58,
+        -0.32,
+        true
+      );
+      this.ribbonStreamers.push(leftRibbon, rightRibbon);
+      return;
+    }
+
+    // THE ARCHANGEL (Wave 36 Final Boss)
+    const bronzeMat = this.createLambertMat(0x5c3a21, 0x29170a, 0.25);
+    const copperMat = this.createLambertMat(0xb45309, 0x78350f, 0.35);
+    const holyGoldMat = this.createLambertMat(0xffd32a, 0xf59e0b, 0.75);
+    this.haloMat = holyGoldMat;
+
+    this.addBodyPart(this.visualRoot, legGeo, legMat, -0.12, 0.22, 0);
+    this.addBodyPart(this.visualRoot, legGeo, legMat, 0.12, 0.22, 0);
+
+    const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.32, 12, 10));
+    torsoGeo.scale(0.95, 1.0, 1.35);
+    this.addBodyPart(this.visualRoot, torsoGeo, bronzeMat, 0, 0.68, 0);
+
+    const chestPlateGeo = this.trackGeometry(new THREE.SphereGeometry(0.24, 10, 8));
+    this.addBodyPart(this.visualRoot, chestPlateGeo, copperMat, 0, 0.72, 0.18);
+
+    const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.17, 10, 8));
+    this.addBodyPart(this.visualRoot, headGeo, bronzeMat, 0, 1.08, 0.22);
+    this.addBodyPart(this.visualRoot, beakGeo, holyGoldMat, 0, 1.06, 0.38);
+    this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 1.1, 0.32);
+    this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 1.1, 0.32);
+
+    // Floating Golden Halo above head
+    const haloGeo = this.trackGeometry(new THREE.TorusGeometry(0.34, 0.038, 8, 22));
+    this.haloMesh = this.addBodyPart(
+      this.visualRoot,
+      haloGeo,
+      holyGoldMat,
+      0,
+      1.48,
+      0.16,
+      true
+    );
+    this.haloMesh.rotation.x = Math.PI / 2;
+
+    // 6-Wing Golden Light Extensions (3 articulated light-blades per side)
+    const lightWingMat = this.createLambertMat(0xfde047, 0xffd32a, 0.9);
+    const bladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.76, 0.032, 0.18));
+    for (let i = 0; i < 3; i++) {
+      const yPos = 0.88 - i * 0.16;
+      const zPos = -0.06 - i * 0.1;
+
+      const leftPivot = new THREE.Group();
+      leftPivot.position.set(-0.24, yPos, zPos);
+      const lBlade = new THREE.Mesh(bladeGeo, lightWingMat);
+      lBlade.position.x = -0.38;
+      lBlade.raycast = NOOP_RAYCAST;
+      leftPivot.add(lBlade);
+      this.visualRoot.add(leftPivot);
+      this.leftWings.push(leftPivot);
+
+      const rightPivot = new THREE.Group();
+      rightPivot.position.set(0.24, yPos, zPos);
+      const rBlade = new THREE.Mesh(bladeGeo, lightWingMat);
+      rBlade.position.x = 0.38;
+      rBlade.raycast = NOOP_RAYCAST;
+      rightPivot.add(rBlade);
+      this.visualRoot.add(rightPivot);
+      this.rightWings.push(rightPivot);
+    }
+  }
+
+  private buildStandardWingPair(
+    primaryMat: THREE.Material,
+    tipMat: THREE.Material,
+    yPos: number
+  ): void {
+    const wingGeo = this.trackGeometry(new THREE.BoxGeometry(0.52, 0.045, 0.28));
+    const tipGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.038, 0.22));
+
+    const leftPivot = new THREE.Group();
+    leftPivot.position.set(-0.22, yPos, 0);
+    const lMain = new THREE.Mesh(wingGeo, primaryMat);
+    lMain.position.x = -0.26;
+    const lTip = new THREE.Mesh(tipGeo, tipMat);
+    lTip.position.x = -0.54;
+    leftPivot.add(lMain, lTip);
+    this.visualRoot.add(leftPivot);
+    this.leftWings.push(leftPivot);
+
+    const rightPivot = new THREE.Group();
+    rightPivot.position.set(0.22, yPos, 0);
+    const rMain = new THREE.Mesh(wingGeo, primaryMat);
+    rMain.position.x = 0.26;
+    const rTip = new THREE.Mesh(tipGeo, tipMat);
+    rTip.position.x = 0.54;
+    rightPivot.add(rMain, rTip);
+    this.visualRoot.add(rightPivot);
+    this.rightWings.push(rightPivot);
+  }
+}
