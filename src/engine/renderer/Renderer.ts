@@ -94,17 +94,17 @@ export class Renderer {
     );
     this.scene.add(this.hemiLight);
 
-    // Primary warm directional sunlight with full 50x50 shadow coverage
+    // Primary warm directional sunlight with full arena shadow coverage
     this.sunLight = new THREE.DirectionalLight(GameConfig.colors.romeSun, 1.25);
-    this.sunLight.position.set(22, 36, 16);
+    this.sunLight.position.set(28, 46, 22);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 90;
-    this.sunLight.shadow.camera.left = -36;
-    this.sunLight.shadow.camera.right = 36;
-    this.sunLight.shadow.camera.top = 36;
-    this.sunLight.shadow.camera.bottom = -36;
+    this.sunLight.shadow.camera.far = 120;
+    this.sunLight.shadow.camera.left = -56;
+    this.sunLight.shadow.camera.right = 56;
+    this.sunLight.shadow.camera.top = 56;
+    this.sunLight.shadow.camera.bottom = -56;
     this.sunLight.shadow.bias = -0.0008;
     this.sunLight.shadow.normalBias = 0.02;
     this.scene.add(this.sunLight);

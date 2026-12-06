@@ -135,13 +135,9 @@ export class Player {
   private lastFloorCheckColliderSet: ColliderSet | null = null;
   private lastFloorCheckBankLen: number = -1;
   private lastFloorCheckMoveLen: number = -1;
+  private floorBoxes: THREE.Box3[] = [];
   private hasFloorBounds: boolean = false;
-  private floorMinX: number = -Infinity;
-  private floorMaxX: number = Infinity;
-  private floorMinZ: number = -Infinity;
-  private floorMaxZ: number = Infinity;
   private floorTopY: number = 0;
-  private readonly tmpFloorBox: THREE.Box3 = new THREE.Box3();
 
   // Pre-allocated Scratch Objects (zero hot-loop allocations)
   private static readonly MOBILE_AIM_ASSIST_CONE_RAD = THREE.MathUtils.degToRad(
@@ -614,30 +610,30 @@ export class Player {
     this.lastFloorCheckColliderSet = colliderSet;
     this.lastFloorCheckBankLen = bankWalls.length;
     this.lastFloorCheckMoveLen = moveColliders.length;
+    this.floorBoxes.length = 0;
     this.hasFloorBounds = false;
+    this.floorTopY = 0;
 
-    const findFloorIn = (list: THREE.Object3D[]): boolean => {
+    const seen = new Set<THREE.Object3D>();
+    const collectFloorsIn = (list: THREE.Object3D[]): void => {
       for (let i = 0; i < list.length; i++) {
         const obj = list[i];
-        if (!obj.userData?.isFloor) continue;
+        if (!obj.userData?.isFloor || seen.has(obj)) continue;
+        seen.add(obj);
         obj.updateWorldMatrix(true, true);
-        this.tmpFloorBox.setFromObject(obj);
-        if (!this.tmpFloorBox.isEmpty()) {
-          this.floorMinX = this.tmpFloorBox.min.x;
-          this.floorMaxX = this.tmpFloorBox.max.x;
-          this.floorMinZ = this.tmpFloorBox.min.z;
-          this.floorMaxZ = this.tmpFloorBox.max.z;
-          this.floorTopY = this.tmpFloorBox.max.y;
+        const box = new THREE.Box3().setFromObject(obj);
+        if (!box.isEmpty()) {
+          this.floorBoxes.push(box);
+          if (!this.hasFloorBounds || box.max.y > this.floorTopY) {
+            this.floorTopY = box.max.y;
+          }
           this.hasFloorBounds = true;
         }
-        return true;
       }
-      return false;
     };
 
-    if (!findFloorIn(bankWalls)) {
-      findFloorIn(moveColliders);
-    }
+    collectFloorsIn(bankWalls);
+    collectFloorsIn(moveColliders);
   }
 
   private handleAltFireStart(): void {
@@ -1834,7 +1830,7 @@ export class Player {
 
     const prevFootY = this.position.y - cameraHeight;
     const prevHeadY = prevFootY + bodyHeight;
-    const stepUpHeight = 0.2;
+    const stepUpHeight = 0.28;
 
     let curX = this.position.x;
     let curZ = this.position.z;
@@ -1847,16 +1843,19 @@ export class Player {
     const stepDx = totalDx / subSteps;
     const stepDz = totalDz / subSteps;
 
+    const boundLimit = Math.max(1, GameConfig.arena.halfSize - radius);
+
     // Horizontal sub-stepped cylinder-vs-AABB sliding collision
     for (let s = 0; s < subSteps; s++) {
       curX += stepDx;
       curZ += stepDz;
 
-      for (let iter = 0; iter < 3; iter++) {
+      for (let iter = 0; iter < 4; iter++) {
         for (let i = 0; i < boxes.length; i++) {
           const arenaBox = boxes[i];
           const box = arenaBox.box;
-          const stepMargin = arenaBox.isLowProp ? stepUpHeight : 0;
+          const stepMargin =
+            arenaBox.isLowProp || arenaBox.isWalkable ? stepUpHeight : 0;
           if (box.max.y <= prevFootY + stepMargin || box.min.y >= prevHeadY) {
             continue;
           }
@@ -1882,6 +1881,9 @@ export class Player {
             curX += nx * penetration;
             curZ += nz * penetration;
           } else {
+            if (arenaBox.isFloor) {
+              continue;
+            }
             // Inside-box nearest-face fallback
             const dLeft = Math.abs(curX - box.min.x);
             const dRight = Math.abs(box.max.x - curX);
@@ -1914,6 +1916,22 @@ export class Player {
             this.velocity.z -= vn * nz;
           }
         }
+
+        // Hard arena perimeter containment clamp
+        if (curX < -boundLimit) {
+          curX = -boundLimit;
+          if (this.velocity.x < 0) this.velocity.x = 0;
+        } else if (curX > boundLimit) {
+          curX = boundLimit;
+          if (this.velocity.x > 0) this.velocity.x = 0;
+        }
+        if (curZ < -boundLimit) {
+          curZ = -boundLimit;
+          if (this.velocity.z < 0) this.velocity.z = 0;
+        } else if (curZ > boundLimit) {
+          curZ = boundLimit;
+          if (this.velocity.z > 0) this.velocity.z = 0;
+        }
       }
     }
 
@@ -1925,7 +1943,9 @@ export class Player {
 
     if (this.velocity.y > 0) {
       for (let i = 0; i < boxes.length; i++) {
-        const box = boxes[i].box;
+        const arenaBox = boxes[i];
+        if (arenaBox.isFloor) continue;
+        const box = arenaBox.box;
         const cx = Math.max(box.min.x, Math.min(curX, box.max.x));
         const cz = Math.max(box.min.z, Math.min(curZ, box.max.z));
         const dx = curX - cx;
@@ -1941,17 +1961,36 @@ export class Player {
       this.isGrounded = false;
     } else {
       const groundEpsilon = 1e-4;
+      const stepDownHeight = 0.24;
       this.updateFloorBounds(colliderSet);
       let supportY = -Infinity;
+      let stepDownSupportY = -Infinity;
+      let fallbackFloorY = -Infinity;
       if (!this.hasFloorBounds) {
         supportY = 0;
+        stepDownSupportY = 0;
       } else {
-        const floorCx = Math.max(this.floorMinX, Math.min(curX, this.floorMaxX));
-        const floorCz = Math.max(this.floorMinZ, Math.min(curZ, this.floorMaxZ));
-        const floorDx = curX - floorCx;
-        const floorDz = curZ - floorCz;
-        if (floorDx * floorDx + floorDz * floorDz < vertSkinRadiusSq) {
-          supportY = this.floorTopY;
+        for (let i = 0; i < this.floorBoxes.length; i++) {
+          const fBox = this.floorBoxes[i];
+          const floorCx = Math.max(fBox.min.x, Math.min(curX, fBox.max.x));
+          const floorCz = Math.max(fBox.min.z, Math.min(curZ, fBox.max.z));
+          const floorDx = curX - floorCx;
+          const floorDz = curZ - floorCz;
+          if (floorDx * floorDx + floorDz * floorDz < vertSkinRadiusSq) {
+            if (fBox.max.y > fallbackFloorY) {
+              fallbackFloorY = fBox.max.y;
+            }
+            if (prevFootY >= fBox.max.y - stepUpHeight && fBox.max.y > supportY) {
+              supportY = fBox.max.y;
+            }
+            if (
+              fBox.max.y <= prevFootY + groundEpsilon &&
+              nextFootY - fBox.max.y <= stepDownHeight &&
+              fBox.max.y > stepDownSupportY
+            ) {
+              stepDownSupportY = fBox.max.y;
+            }
+          }
         }
       }
 
@@ -1962,7 +2001,8 @@ export class Player {
           !arenaBox.isLowProp &&
           !arenaBox.isWalkable &&
           !arenaBox.isBouncePad &&
-          !arenaBox.isWire
+          !arenaBox.isWire &&
+          !arenaBox.isFloor
         ) {
           continue;
         }
@@ -1981,6 +2021,19 @@ export class Player {
             landedBox = arenaBox;
           }
         }
+        if (
+          !arenaBox.isBouncePad &&
+          !arenaBox.isWire &&
+          box.max.y <= prevFootY + groundEpsilon &&
+          nextFootY - box.max.y <= stepDownHeight &&
+          box.max.y > stepDownSupportY
+        ) {
+          stepDownSupportY = box.max.y;
+        }
+      }
+
+      if (supportY === -Infinity && fallbackFloorY > -Infinity && nextFootY <= fallbackFloorY + groundEpsilon) {
+        supportY = fallbackFloorY;
       }
 
       if (nextFootY <= supportY + groundEpsilon) {
@@ -2031,12 +2084,21 @@ export class Player {
             this.isDiveBombing = false;
           }
         }
+      } else if (
+        this.isGrounded &&
+        this.velocity.y <= 0 &&
+        stepDownSupportY > -Infinity
+      ) {
+        nextFootY = stepDownSupportY;
+        this.velocity.y = 0;
+        this.isGrounded = true;
+        this.isDiveBombing = false;
       } else {
         this.isGrounded = false;
-        if (this.hasFloorBounds && nextFootY < -10) {
+        if (nextFootY < -18) {
           curX = 0;
-          curZ = 0;
-          nextFootY = this.floorTopY;
+          curZ = 2.5;
+          nextFootY = Math.max(this.floorTopY, 1.6);
           this.velocity.set(0, 0, 0);
           this.isGrounded = true;
           this.isDiveBombing = false;
@@ -2046,48 +2108,7 @@ export class Player {
       }
     }
 
-    // Tiber canal / riverbank breezy updraft gust when jumping out over the East water edge
-    if (
-      this.hasFloorBounds &&
-      (curX >= GameConfig.arena.canalUpdraftTriggerX ||
-        (curX > GameConfig.arena.canalEdgeX && nextFootY < -0.15))
-    ) {
-      curX = Math.min(curX, GameConfig.arena.canalUpdraftMaxX);
-      curZ = Math.max(this.floorMinZ + radius, Math.min(this.floorMaxZ - radius, curZ));
-      this.velocity.x = Math.min(this.velocity.x, GameConfig.arena.canalUpdraftPushX);
-      this.velocity.y = Math.max(this.velocity.y, GameConfig.arena.canalUpdraftLiftY);
-      this.isGrounded = false;
-      this.isSliding = false;
-      this.isDiveBombing = false;
-      this.airFlapsRemaining = this.getMaxAirFlaps();
-      this.airDodgesRemaining = 1;
-      this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
-      if (this.canalUpdraftCooldown <= 0) {
-        this.canalUpdraftCooldown = 0.35;
-        this.events?.onFlap?.();
-      }
-    }
-
-    // Grand Canal / Pit Safety Recovery: emergency wing-splash updraft if dipping into water/pit
-    const nextPosY = nextFootY + cameraHeight;
-    if (nextPosY < -0.55) {
-      this.velocity.y = Math.max(this.velocity.y, 13.5);
-      if (Math.abs(curX) < 6.2) {
-        this.velocity.x = curX < 0 ? -6 : 6;
-      }
-      this.isGrounded = false;
-      this.isSliding = false;
-      this.isDiveBombing = false;
-      this.airFlapsRemaining = this.getMaxAirFlaps();
-      this.airDodgesRemaining = 1;
-      this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
-      if (this.canalUpdraftCooldown <= 0) {
-        this.canalUpdraftCooldown = 0.35;
-        this.events?.onFlap?.();
-      }
-    }
-
-    this.position.set(curX, nextPosY, curZ);
+    this.position.set(curX, nextFootY + cameraHeight, curZ);
   }
 
   public dispose(): void {

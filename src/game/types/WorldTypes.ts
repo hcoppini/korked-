@@ -19,11 +19,17 @@ export type GridTileCode =
   | 'CAMPO_FLOOR'
   | 'CALLE_WALL'
   | 'CANAL'
+  | 'CANAL_STEP'
   | 'RIALTO_BRIDGE'
   | 'GONDOLA_PAD'
   | 'BARGE_BRIDGE'
   | 'MARKET_AWNING'
   | 'LOGGIA_BALCONY'
+  | 'ROOF_TERRACE'
+  | 'STAIR_N'
+  | 'STAIR_S'
+  | 'STAIR_E'
+  | 'STAIR_W'
   | 'ARCH_CHANDELIER'
   | 'WELLHEAD'
   | 'METRO_PIT'
@@ -94,6 +100,7 @@ export interface ArenaBox {
   isBankWall: boolean;
   isLowProp: boolean;
   height: number;
+  isFloor?: boolean;
   isWalkable?: boolean;
   isBouncePad?: boolean;
   bounceVelocity?: number;
@@ -201,6 +208,7 @@ export function toColliderSet(input: ColliderSet | THREE.Object3D[]): ColliderSe
       isBankWall,
       isLowProp,
       height,
+      isFloor: userData?.isFloor,
       isWalkable: userData?.isWalkable,
       isBouncePad: userData?.isBouncePad,
       bounceVelocity: userData?.bounceVelocity,

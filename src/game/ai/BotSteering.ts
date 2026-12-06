@@ -84,7 +84,7 @@ const MAX_SUBSTEP_DT = 0.05;
 const MAX_FRAME_DT = 0.5;
 
 function isWalkableCurb(arenaBox: ArenaBox): boolean {
-  return Boolean(arenaBox.isWalkable && arenaBox.height <= 0.25);
+  return Boolean(arenaBox.isWalkable && arenaBox.height <= 0.28);
 }
 
 export class BotSteering {
@@ -202,6 +202,9 @@ export class BotSteering {
             }
           }
         } else if (distSq <= 1e-8) {
+          if (arenaBox.isFloor) {
+            continue;
+          }
           const dLeft = pos.x - box.min.x;
           const dRight = box.max.x - pos.x;
           const dBack = pos.z - box.min.z;

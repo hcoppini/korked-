@@ -941,6 +941,9 @@ export class GameApp {
   }
 
   private getPlayerSafeSpawnPos(): THREE.Vector3 {
+    if (this.currentWorldId === 'venice') {
+      return new THREE.Vector3(0, 1.6, 4.8);
+    }
     const deckY = this.currentWorldId === 'cathedral' ? 0.4 : 1.45;
     return new THREE.Vector3(0, deckY, 2.5);
   }
@@ -4431,18 +4434,18 @@ export class GameApp {
     this.dioramaAngle += dt * 0.22;
     this.level.update(dt);
 
-    // Gentle camera orbit framing the Hero Pigeon perched on North Arch looking over the fountain piazza
+    // Gentle camera orbit framing the Hero Pigeon perched on Rialto overlooking the Grand Canal
     const cam = this.renderer.camera;
-    const radius = 8.2;
+    const radius = 9.5;
     const targetX = 0;
-    const targetY = 5.4;
-    const targetZ = -11.5;
+    const targetY = 5.2;
+    const targetZ = -9.5;
     cam.position.set(
       targetX + Math.sin(this.dioramaAngle) * radius,
-      targetY + 1.5 + Math.sin(this.dioramaAngle * 0.7) * 0.35,
+      targetY + 1.4 + Math.sin(this.dioramaAngle * 0.7) * 0.35,
       targetZ + Math.cos(this.dioramaAngle) * radius
     );
-    cam.lookAt(0, 3.6, -5.5);
+    cam.lookAt(0, 3.0, -3.5);
 
     _botPositions.length = 0;
     for (const bot of this.bots) {
@@ -4548,14 +4551,9 @@ export class GameApp {
         }
 
         const hz = this.level.queryHazardAt(bot.position);
-        if (hz && (hz.kind === 'canal_water' || hz.kind === 'rooftop_abyss')) {
+        if (hz && hz.kind === 'rooftop_abyss') {
           const killPos = bot.position.clone();
-          const label = hz.kind === 'canal_water' ? 'CANAL SPLASH' : 'ROOFTOP DROP';
-          this.particles.emitFeatherBurst(
-            killPos,
-            18,
-            hz.kind === 'canal_water' ? 0x38bdf8 : 0xe2e8f0
-          );
+          this.particles.emitFeatherBurst(killPos, 18, 0xe2e8f0);
           this.particles.emitBreadcrumbBurst(killPos, 10);
           this.player.refundFizz(25);
           this.addStyleHeat(22);
@@ -4570,7 +4568,7 @@ export class GameApp {
           this.score += pts;
           this.kills += 1;
           this.hud.updateScore(this.score);
-          this.hud.showKillNotification(`${label} +${pts}`, 'cooler');
+          this.hud.showKillNotification(`ROOFTOP DROP +${pts}`, 'cooler');
           this.hud.showHitmarker('bank_kill');
           audioSynth.playHitmarker(false);
           this.player.onKillFocusGain();

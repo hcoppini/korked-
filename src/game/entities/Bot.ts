@@ -1833,11 +1833,13 @@ export class Bot {
   }
 
   private resolveSupportY(x: number, z: number, prevY: number, colliderSet: ColliderSet): number {
-    let supportY = 0;
+    let supportY = -Infinity;
     const boxes = colliderSet.arenaBoxes;
     for (let i = 0; i < boxes.length; i++) {
-      const box = boxes[i].box;
-      if (box.max.y <= 0.05 || box.max.y > prevY + 0.45) continue;
+      const arenaBox = boxes[i];
+      if (!arenaBox.isWalkable && arenaBox.box.max.y <= 0.05) continue;
+      const box = arenaBox.box;
+      if (box.max.y > prevY + 0.45) continue;
       if (
         x >= box.min.x - 0.22 &&
         x <= box.max.x + 0.22 &&
@@ -1849,7 +1851,7 @@ export class Bot {
         }
       }
     }
-    return supportY;
+    return supportY === -Infinity ? 0 : supportY;
   }
 
   public update(
