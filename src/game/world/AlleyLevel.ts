@@ -22,6 +22,15 @@ import type {
 } from '../types/WorldTypes.js';
 import { createAlleyTextures, type AlleyTextureSet } from './AlleyTextures.js';
 import { VENICE_MAP_BLUEPRINT, validateVeniceBlueprint } from './VeniceMapBlueprint.js';
+import {
+  buildArchedBridge,
+  buildCanalQuay,
+  buildMarketAwning,
+  buildPalazzoWall,
+  buildRicochetPillar,
+  buildStairFlight,
+  type VenicePrefabContext,
+} from './VenicePrefabs.js';
 
 interface ColliderRegisterOptions {
   isBankWall: boolean;
@@ -217,6 +226,8 @@ export class AlleyLevel {
 
   private animClock: number = 0;
   private disposed = false;
+  private debugOverlayGroup: THREE.Group | null = null;
+  private debugKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(scene: THREE.Scene, blueprint: WorldGridBlueprint = VENICE_MAP_BLUEPRINT) {
     this.scene = scene;
@@ -239,6 +250,14 @@ export class AlleyLevel {
     this.textures = createAlleyTextures(4);
     this.loadWorld(blueprint);
     this.scene.add(this.rootGroup);
+
+    this.debugKeyHandler = (e: KeyboardEvent): void => {
+      if (e.code === 'F2' && this.debugOverlayGroup) {
+        e.preventDefault();
+        this.debugOverlayGroup.visible = !this.debugOverlayGroup.visible;
+      }
+    };
+    window.addEventListener('keydown', this.debugKeyHandler);
   }
 
   public loadWorld(blueprint: WorldGridBlueprint): void {
@@ -865,6 +884,63 @@ export class AlleyLevel {
     return 'plaza';
   }
 
+  private createVenicePrefabContext(
+    bp: WorldGridBlueprint,
+    mat: WorldMaterials
+  ): VenicePrefabContext {
+    return {
+      rootGroup: this.rootGroup,
+      tileSize: bp.tileSize,
+      tileCenterX: (gx: number) => this.tileCenterX(bp, gx),
+      tileCenterZ: (gz: number) => this.tileCenterZ(bp, gz),
+      getBoxGeo: (w: number, h: number, d: number) => this.getBoxGeo(w, h, d),
+      trackGeo: <T extends THREE.BufferGeometry>(geo: T) => this.trackGeo(geo),
+      addBoxCollider: (id, x, yBottom, z, w, h, d, m, opts) =>
+        this.addBoxCollider(id, x, yBottom, z, w, h, d, m, opts),
+      materials: {
+        istrian: mat.istrian,
+        plasterGold: mat.plasterGold,
+        plasterTerracotta: mat.plasterTerracotta,
+        plasterOchre: mat.plasterOchre,
+        plasterCream: mat.plasterCream,
+        roofTile: mat.roofTile,
+        windowGlass: mat.windowGlass,
+        shutter: mat.shutter,
+        woodCrate: mat.woodCrate,
+        iron: mat.iron,
+        awningRed: mat.awningRed,
+        awningOlive: mat.awningOlive,
+        proxy: mat.proxy,
+      },
+    };
+  }
+
+  private buildDebugOverlay(bp: WorldGridBlueprint): void {
+    const group = new THREE.Group();
+    group.name = 'debug_grid_overlay';
+    group.visible = false;
+
+    const grid = new THREE.GridHelper(bp.halfSize * 2, bp.gridSize, 0x38bdf8, 0x334155);
+    grid.position.y = 0.06;
+    group.add(grid);
+
+    const wireMat = this.trackMat(
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true })
+    );
+    for (const wall of this.colliderSet.bankWalls) {
+      if (wall instanceof THREE.Mesh && wall.geometry) {
+        const wire = new THREE.Mesh(wall.geometry, wireMat);
+        wire.position.copy(wall.position);
+        wire.rotation.copy(wall.rotation);
+        wire.scale.copy(wall.scale);
+        group.add(wire);
+      }
+    }
+
+    this.debugOverlayGroup = group;
+    this.rootGroup.add(group);
+  }
+
   private buildFromBlueprint(bp: WorldGridBlueprint): void {
     const mat = this.createMaterials();
 
@@ -875,6 +951,7 @@ export class AlleyLevel {
     this.buildPerimeterAndBackdrop(bp, mat);
     this.buildDistrictsAndSpawns(bp);
     this.buildDioramaHeroPigeon(bp, mat);
+    this.buildDebugOverlay(bp);
   }
 
   private buildFloorsAndHazards(bp: WorldGridBlueprint, mat: WorldMaterials): void {
@@ -1211,8 +1288,24 @@ export class AlleyLevel {
     const wallColHeight = isVenice ? 4.4 : 8.2;
 
     // 1. Merged smooth butter-wall colliders for CALLE_WALL & MANSARD_WALL
-    // In Venice, human-scale 4.4m palazzi keep the sky open and let players stand on rooftops!
-    const wallRects = this.mergeRects(bp, (c) => WALL_TILES.has(c));
+    // In Venice, use deterministic VenicePrefabs (plinth + facade + cornice + roof + collider)
+    if (isVenice) {
+      const vCtx = this.createVenicePrefabContext(bp, mat);
+      for (let gz = 0; gz < bp.gridSize; gz++) {
+        for (let gx = 0; gx < bp.gridSize; gx++) {
+          const code = this.getTile(bp, gx, gz);
+          if (WALL_TILES.has(code)) {
+            buildPalazzoWall(vCtx, gx, gz, wallColHeight, this.inferDistrict(bp, gx, gz, code));
+          } else if (code === 'CORNER_PILLAR') {
+            buildRicochetPillar(vCtx, gx, gz, wallColHeight, this.inferDistrict(bp, gx, gz, code));
+          } else if (STAIR_TILES.has(code)) {
+            const dir = code === 'STAIR_N' ? 'N' : code === 'STAIR_S' ? 'S' : code === 'STAIR_E' ? 'E' : 'W';
+            buildStairFlight(vCtx, gx, gz, dir, 2.8);
+          }
+        }
+      }
+    } else {
+      const wallRects = this.mergeRects(bp, (c) => WALL_TILES.has(c));
     for (let i = 0; i < wallRects.length; i++) {
       const r = wallRects[i];
       const w = r.gw * ts;
@@ -1291,8 +1384,10 @@ export class AlleyLevel {
         }
       }
     }
+    }
 
-    // 1b. Solid Istrian stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets
+    // 1b. Solid Istrian stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets (non-Venice fallback)
+    if (!isVenice) {
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         if (this.getTile(bp, gx, gz) !== 'CORNER_PILLAR') continue;
@@ -1308,6 +1403,7 @@ export class AlleyLevel {
         cap.position.set(cx, wallColHeight + 0.14, cz);
         this.rootGroup.add(cap);
       }
+    }
     }
 
     // 2. LOGGIA_BALCONY & ROOF_TERRACE: Open ground colonnade + walkable 2.8m rooftop terraces
@@ -1357,6 +1453,7 @@ export class AlleyLevel {
     }
 
     // 2b. Walkable Istrian stone staircases (STAIR_N / STAIR_S / STAIR_E / STAIR_W) rising 0 -> 2.8m
+    if (!isVenice) {
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         const code = this.getTile(bp, gx, gz);
@@ -1387,6 +1484,7 @@ export class AlleyLevel {
           });
         }
       }
+    }
     }
 
     // 3. FLYING_BUTTRESS & BELL_TOWER (World 3 Cathedral tiles)
@@ -1466,8 +1564,17 @@ export class AlleyLevel {
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
 
-      // Smooth ~0.85m steps rising 0.0 -> 1.6m (step height <= 0.14m -> silky smooth walking)
-      const stepCount = Math.max(8, Math.round(spanLen * 1.15));
+      if (bp.id === 'venice') {
+        buildArchedBridge(
+          this.createVenicePrefabContext(bp, mat),
+          r.gx0,
+          r.gz0,
+          r.gx0 + r.gw - 1,
+          r.gz0 + r.gd - 1
+        );
+      } else {
+        // Smooth ~0.85m steps rising 0.0 -> 1.6m (step height <= 0.14m -> silky smooth walking)
+        const stepCount = Math.max(8, Math.round(spanLen * 1.15));
       const stepWidth = spanLen / stepCount;
       const peakSteps = stepCount * 0.5;
       for (let s = 0; s < stepCount; s++) {
@@ -1490,6 +1597,7 @@ export class AlleyLevel {
           district: 'canal',
           castShadow: false,
         });
+      }
       }
 
       // Side arcade pillars + high open portico roof beams (y = 5.45m -> zero jump/flap bonk!)
@@ -1633,13 +1741,17 @@ export class AlleyLevel {
         if (code === 'GONDOLA_PAD') {
           this.buildGondolaPad(`gondola_${gx}_${gz}`, cx, cz, (gx + gz) * 0.8, mat);
         } else if (code === 'MARKET_AWNING' || code === 'CREPE_CART') {
-          const isCrepe = code === 'CREPE_CART';
-          const awningMat = isCrepe
-            ? mat.awningTeal
-            : (gx + gz) % 2 === 0
-              ? mat.awningRed
-              : mat.awningOlive;
-          this.buildMarketAwning(`awning_${gx}_${gz}`, cx, cz, awningMat, mat, isCrepe);
+          if (bp.id === 'venice' && code === 'MARKET_AWNING') {
+            buildMarketAwning(this.createVenicePrefabContext(bp, mat), gx, gz, 0);
+          } else {
+            const isCrepe = code === 'CREPE_CART';
+            const awningMat = isCrepe
+              ? mat.awningTeal
+              : (gx + gz) % 2 === 0
+                ? mat.awningRed
+                : mat.awningOlive;
+            this.buildMarketAwning(`awning_${gx}_${gz}`, cx, cz, awningMat, mat, isCrepe);
+          }
         }
       }
     }
