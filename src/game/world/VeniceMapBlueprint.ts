@@ -138,3 +138,83 @@ export const VENICE_MAP_BLUEPRINT: WorldGridBlueprint = {
     hemiGround: 0xa17c5b,
   },
 };
+
+export function validateVeniceBlueprint(
+  bp: WorldGridBlueprint = VENICE_MAP_BLUEPRINT
+): string[] {
+  const warnings: string[] = [];
+  if (bp.tiles.length !== bp.gridSize) {
+    warnings.push(`Expected ${bp.gridSize} rows, got ${bp.tiles.length}`);
+  }
+  for (let gz = 0; gz < bp.tiles.length; gz++) {
+    if (bp.tiles[gz].length !== bp.gridSize) {
+      warnings.push(`Row ${gz} has ${bp.tiles[gz].length} cols (expected ${bp.gridSize})`);
+    }
+  }
+
+  const isStairOrAwning = (c: GridTileCode | undefined): boolean =>
+    c === 'STAIR_N' ||
+    c === 'STAIR_S' ||
+    c === 'STAIR_E' ||
+    c === 'STAIR_W' ||
+    c === 'MARKET_AWNING';
+
+  // Verify every elevated terrace cluster has at least one adjacent stair or bounce awning
+  const visited = new Set<string>();
+  for (let gz = 0; gz < bp.gridSize; gz++) {
+    for (let gx = 0; gx < bp.gridSize; gx++) {
+      const code = bp.tiles[gz]?.[gx];
+      if (code !== 'LOGGIA_BALCONY' && code !== 'ROOF_TERRACE') continue;
+      const key = `${gx},${gz}`;
+      if (visited.has(key)) continue;
+
+      const queue: Array<[number, number]> = [[gx, gz]];
+      visited.add(key);
+      let hasAccess = false;
+
+      while (queue.length > 0) {
+        const [cx, cz] = queue.shift()!;
+        const dirs = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ];
+        for (const [dx, dz] of dirs) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          const nb = bp.tiles[nz]?.[nx];
+          if (isStairOrAwning(nb)) {
+            hasAccess = true;
+          } else if (nb === 'LOGGIA_BALCONY' || nb === 'ROOF_TERRACE') {
+            const nKey = `${nx},${nz}`;
+            if (!visited.has(nKey)) {
+              visited.add(nKey);
+              queue.push([nx, nz]);
+            }
+          }
+        }
+      }
+
+      if (!hasAccess) {
+        warnings.push(`Elevated terrace cluster at (${gx},${gz}) lacks adjacent stair or awning`);
+      }
+    }
+  }
+
+  // Verify no prop spawns inside a solid wall or over deep canal water
+  for (const p of bp.props) {
+    const tile = bp.tiles[p.gz]?.[p.gx];
+    if (tile === 'CALLE_WALL' || tile === 'CORNER_PILLAR') {
+      warnings.push(`Prop ${p.id} at (${p.gx},${p.gz}) is inside a solid wall (${tile})`);
+    }
+    if (tile === 'DEEP_CANAL') {
+      warnings.push(`Prop ${p.id} at (${p.gx},${p.gz}) is over DEEP_CANAL`);
+    }
+  }
+
+  if (warnings.length > 0) {
+    console.warn('[VeniceBlueprintValidation]', warnings.join('; '));
+  }
+  return warnings;
+}

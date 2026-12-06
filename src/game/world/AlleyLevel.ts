@@ -21,7 +21,7 @@ import type {
   WorldPropPlacement,
 } from '../types/WorldTypes.js';
 import { createAlleyTextures, type AlleyTextureSet } from './AlleyTextures.js';
-import { VENICE_MAP_BLUEPRINT } from './VeniceMapBlueprint.js';
+import { VENICE_MAP_BLUEPRINT, validateVeniceBlueprint } from './VeniceMapBlueprint.js';
 
 interface ColliderRegisterOptions {
   isBankWall: boolean;
@@ -247,6 +247,9 @@ export class AlleyLevel {
     this.rootGroup.name = `corked_world_${blueprint.id}`;
     this.colliderSet.worldId = blueprint.id;
     this.colliderSet.halfSize = blueprint.halfSize;
+    if (blueprint.id === 'venice') {
+      validateVeniceBlueprint(blueprint);
+    }
 
     this.buildFromBlueprint(blueprint);
 
@@ -683,7 +686,11 @@ export class AlleyLevel {
       );
 
     return {
-      campoFloor: lambert(0x3f454c, this.textures.masegniStone),
+      campoFloor: this.trackMat(
+        this.textures.masegniStone
+          ? new THREE.MeshLambertMaterial({ color: 0xb8b2a8, map: this.textures.masegniStone })
+          : new THREE.MeshLambertMaterial({ color: 0x5c5852 })
+      ),
       bistroFloor: lambert(0xb5553b, this.textures.herringboneBrick),
       marbleFloor: lambert(0xe5e0d4, this.textures.marbleCheckerboard),
       istrian: lambert(0xf0ebe0, this.textures.istrianTrim),
