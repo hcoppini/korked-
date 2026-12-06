@@ -14,6 +14,7 @@ export type CorkMode =
   | 'sniper_bolt'
   | 'thrown_shiv'
   | 'shrapnel'
+  | 'glacier_cryo'
   | 'prism_beam'
   | 'boss_spear'
   | 'boss_chakram';

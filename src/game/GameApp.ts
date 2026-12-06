@@ -132,6 +132,7 @@ interface MetaProgress {
   breadcrumbs: number;
   crowns: number;
   unlockedWorlds: WorldId[];
+  glacierUnlocked?: boolean;
   prismUnlocked?: boolean;
   archangelBeaten?: boolean;
 }
@@ -293,6 +294,7 @@ export class GameApp {
   private metaBreadcrumbs = 0;
   private metaCrowns = 0;
   private unlockedWorlds: WorldId[] = ['venice'];
+  private glacierUnlocked = false;
   private prismUnlocked = false;
   private archangelBeaten = false;
   private reviveUsedThisRun = false;
@@ -312,6 +314,7 @@ export class GameApp {
   private readonly fizzVortices: FizzVortex[] = [];
   private readonly miniKegs: MiniKeg[] = [];
   private readonly stunnedBots = new Map<string, number>();
+  private readonly frozenBots = new Map<string, number>();
   private readonly homingCorks = new Set<CorkProjectile>();
   private readonly chainPoppedBotIds = new Set<string>();
   private chainPopDepth = 0;
@@ -983,6 +986,7 @@ export class GameApp {
     let breadcrumbs = 0;
     let crowns = 0;
     const unlocked = new Set<WorldId>(['venice']);
+    let glacierUnlocked = false;
     let prismUnlocked = false;
     let archangelBeaten = false;
 
@@ -1002,6 +1006,9 @@ export class GameApp {
             }
           }
         }
+        if (parsed.glacierUnlocked === true) {
+          glacierUnlocked = true;
+        }
         if (parsed.prismUnlocked === true) {
           prismUnlocked = true;
         }
@@ -1017,8 +1024,15 @@ export class GameApp {
 
     this.metaBreadcrumbs = breadcrumbs;
     this.metaCrowns = crowns;
+    this.glacierUnlocked = glacierUnlocked;
     this.prismUnlocked = prismUnlocked;
     this.archangelBeaten = archangelBeaten;
+    if (this.glacierUnlocked) {
+      this.player.unlockedBottles.add('glacier');
+    }
+    if (this.glacierUnlocked) {
+      this.player.unlockedBottles.add('glacier');
+    }
     if (this.prismUnlocked) {
       this.player.unlockedBottles.add('prism');
     }
@@ -1033,6 +1047,7 @@ export class GameApp {
       breadcrumbs: this.metaBreadcrumbs,
       crowns: this.metaCrowns,
       unlockedWorlds: this.unlockedWorlds,
+      glacierUnlocked: this.glacierUnlocked,
       prismUnlocked: this.prismUnlocked,
       archangelBeaten: this.archangelBeaten,
     };
@@ -1647,7 +1662,15 @@ export class GameApp {
     let bossBannerText: string | null = null;
     if (this.gameMode === 'survival') {
       const avoid: THREE.Vector3[] = [this.player.position];
-      if (this.wave === 18) {
+      if (this.wave === 6) {
+        this.waveTotalToSpawn = Math.min(this.waveTotalToSpawn, 8);
+        this.spawnBoss('jacobin', avoid);
+        bossBannerText = 'MINI-BOSS // THE JACOBIN ("IL CAPO")';
+      } else if (this.wave === 12) {
+        this.waveTotalToSpawn = 0;
+        this.spawnBoss('ice_pigeon', avoid);
+        bossBannerText = 'BOSS // THE ICE PIGEON';
+      } else if (this.wave === 18) {
         this.waveTotalToSpawn = Math.min(this.waveTotalToSpawn, 8);
         this.spawnBoss('english_pouter', avoid);
         bossBannerText = 'MINI-BOSS // THE ENGLISH POUTER';
@@ -2000,6 +2023,7 @@ export class GameApp {
         this.activeAttackTokens.delete(bot.id);
         this.currentPackBotIds.delete(bot.id);
         this.stunnedBots.delete(bot.id);
+        this.frozenBots.delete(bot.id);
         this.botKnockbackVels.delete(bot.id);
         bot.dispose();
         this.bots.splice(i, 1);
@@ -2026,7 +2050,21 @@ export class GameApp {
     this.particles.emitFeatherBurst(at, 28, 0xffd32a);
     this.particles.emitBreadcrumbBurst(at, 18);
 
-    if (boss.breed === 'nicobar_prism') {
+    if (boss.breed === 'ice_pigeon') {
+      if (!this.glacierUnlocked) {
+        this.glacierUnlocked = true;
+        this.saveMetaProgress();
+      }
+      this.player.unlockedBottles.add('glacier');
+      this.player.selectWeaponSlot('glacier');
+      this.hud.updateWeaponStance(
+        this.player.weaponSlot,
+        this.player.quickShivReady,
+        this.player.unlockedBottles
+      );
+      audioSynth.playSignJackpotDing();
+      this.showStatusBanner('[2] GLACIER CUVÉE UNLOCKED!', 2600);
+    } else if (boss.breed === 'nicobar_prism') {
       if (!this.prismUnlocked) {
         this.prismUnlocked = true;
         this.saveMetaProgress();
@@ -2083,6 +2121,26 @@ export class GameApp {
       audioSynth.playRailgunFire();
     }
 
+    if (this.player.weaponSlot === 'glacier') {
+      if (mode === 'snap') {
+        this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'glacier_cryo', false);
+        return;
+      }
+
+      if (mode === 'railgun') {
+        this.spawnSinglePlayerCork(origin, direction, 'railgun', false);
+        const cryoAnglesDeg = [-7, 7];
+        for (let i = 0; i < cryoAnglesDeg.length; i++) {
+          const cryoDir = direction
+            .clone()
+            .applyAxisAngle(_yAxis, THREE.MathUtils.degToRad(cryoAnglesDeg[i]))
+            .normalize();
+          this.spawnSinglePlayerCork(origin.clone(), cryoDir, 'glacier_cryo', false);
+        }
+        return;
+      }
+    }
+
     if (this.player.weaponSlot === 'prism') {
       if (mode === 'snap') {
         const fanAnglesDeg = [-5.5, 0, 5.5];
@@ -2118,14 +2176,14 @@ export class GameApp {
   private spawnSinglePlayerCork(
     origin: THREE.Vector3,
     direction: THREE.Vector3,
-    mode: 'snap' | 'railgun' | 'classic' | 'prism_beam',
+    mode: 'snap' | 'railgun' | 'classic' | 'glacier_cryo' | 'prism_beam',
     isHoming: boolean
   ): void {
     // Player.tryShoot already fans snapPopSpreadCount calls to onFireCork without extra Fizz cost.
     const snapMaxBounces =
       mode === 'snap'
         ? GameConfig.combat.snapPopMaxBounces + this.player.weaponUpgrades.snapPopBonusBounces
-        : mode === 'prism_beam'
+        : mode === 'glacier_cryo' || mode === 'prism_beam'
           ? (this.hasPerk('pinball_wizard') ? 8 : 3 + this.player.weaponUpgrades.snapPopBonusBounces)
           : undefined;
     const hasPinball = this.hasPerk('pinball_wizard');
@@ -3310,6 +3368,80 @@ export class GameApp {
   // Combat Resolution, Style Multiplier & Parry
   // ---------------------------------------------------------------------------
 
+  private triggerGlacierCryoSplash(hitPoint: THREE.Vector3): void {
+    const splashRadius = 4.5;
+    const splashRadiusSq = splashRadius * splashRadius;
+    this.spawnVisualRing(hitPoint, splashRadius, 24.0, 0x38bdf8);
+    this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, 1, 0), 3);
+
+    for (let i = 0; i < this.bots.length; i++) {
+      const bot = this.bots[i];
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      if (_botCenter.distanceToSquared(hitPoint) <= splashRadiusSq) {
+        this.frozenBots.set(bot.id, 3.5);
+        this.stunBot(bot, 3.5);
+        bot.setThermalHighlight('infrared');
+        this.particles.emitFeatherBurst(_botCenter, 5, 0x7dd3fc);
+      }
+    }
+  }
+
+  private triggerGlacierShatter(bot: Bot, hitPoint: THREE.Vector3): void {
+    if (!this.frozenBots.has(bot.id)) return;
+    this.frozenBots.delete(bot.id);
+    this.stunnedBots.delete(bot.id);
+
+    audioSynth.playChainPop();
+    this.spawnVisualRing(hitPoint, 5.0, 30.0, 0xe0f2fe);
+    this.particles.emitFeatherBurst(hitPoint, 14, 0x7dd3fc);
+
+    if (!bot.isDead) {
+      const shatterRes = bot.applyDamage(120, true);
+      if (shatterRes.killed) {
+        this.registerKill('ricochet', hitPoint, false);
+        if (this.hasPerk('contagious_carbonation')) {
+          this.triggerChainPop(hitPoint, bot.id);
+        }
+      }
+    }
+
+    // Burst 4 ricocheting ice shrapnel shards radially
+    const shardDirs = [
+      new THREE.Vector3(1, 0.08, 0).normalize(),
+      new THREE.Vector3(-1, 0.08, 0).normalize(),
+      new THREE.Vector3(0, 0.08, 1).normalize(),
+      new THREE.Vector3(0, 0.08, -1).normalize(),
+    ];
+    for (let i = 0; i < shardDirs.length; i++) {
+      let shard!: CorkProjectile;
+      shard = new CorkProjectile(
+        this.renderer.scene,
+        hitPoint.clone(),
+        shardDirs[i],
+        true,
+        this.particles,
+        {
+          mode: 'shrapnel',
+          isShrapnel: true,
+          maxBounces: 3,
+          enableMagnetism: true,
+          onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
+            this.handlePlayerCorkHit(
+              isRicochet,
+              hitPt,
+              res,
+              meta?.mode ?? 'shrapnel',
+              bounceCount,
+              shard,
+              targetObj
+            ),
+        }
+      );
+      this.playerCorks.push(shard);
+    }
+  }
+
   private triggerPrismChainArc(
     hitPoint: THREE.Vector3,
     excludedTargetId?: string
@@ -3418,6 +3550,16 @@ export class GameApp {
       (mode === 'snap' || mode === 'thrown_shiv' || !result.killed)
     ) {
       hitBot.isCarbonated = true;
+    }
+
+    if (mode === 'glacier_cryo' && !cork?.isParried) {
+      this.triggerGlacierCryoSplash(hitPoint);
+    } else if (
+      hitBot &&
+      this.frozenBots.has(hitBot.id) &&
+      (mode === 'snap' || mode === 'railgun' || mode === 'thrown_shiv' || mode === 'prism_beam')
+    ) {
+      this.triggerGlacierShatter(hitBot, hitPoint);
     }
 
     if (mode === 'prism_beam' && !cork?.isParried) {
@@ -3771,6 +3913,9 @@ export class GameApp {
       targetBot.getProjectileTarget().getTargetCenter(_botCenter);
       const hitCenter = _botCenter.clone();
       const result = targetBot.applyDamage(GameConfig.combat.toothpickDamage, false);
+      if (this.frozenBots.has(targetBot.id)) {
+        this.triggerGlacierShatter(targetBot, hitCenter);
+      }
       this.particles.emitBreadcrumbBurst(hitCenter, 8);
       if (hasCarbonation && !result.killed && !targetBot.isDead) {
         targetBot.isCarbonated = true;
@@ -4123,6 +4268,7 @@ export class GameApp {
     }
     this.miniKegs.length = 0;
     this.stunnedBots.clear();
+    this.frozenBots.clear();
     this.botKnockbackVels.clear();
     this.chainPoppedBotIds.clear();
     this.chainPopDepth = 0;
@@ -4180,6 +4326,9 @@ export class GameApp {
     this.lastFeathersShown = -1;
 
     this.player.resetForRespawn(this.getPlayerSafeSpawnPos());
+    if (this.glacierUnlocked) {
+      this.player.unlockedBottles.add('glacier');
+    }
     if (this.prismUnlocked) {
       this.player.unlockedBottles.add('prism');
     }
@@ -4474,6 +4623,15 @@ export class GameApp {
         this.player.velocity.y,
         pHz.updraftVelY ?? 16.5
       );
+    } else if (pHz?.kind === 'canal_water' && this.player.position.y < 1.85) {
+      if (
+        this.player.applyCanalUpdraft(
+          GameConfig.arena.canalUpdraftPushX,
+          GameConfig.arena.canalUpdraftLiftY
+        )
+      ) {
+        this.particles.emitFeatherBurst(this.player.position, 10, 0x7dd3fc);
+      }
     } else if (pHz?.kind === 'rooftop_abyss' && this.player.position.y < -1.2) {
       this.player.position.y = 2.8;
       this.player.position.x *= 0.85;
@@ -4505,11 +4663,21 @@ export class GameApp {
     const botDt = isTouch ? worldDt * GameConfig.mobile.enemySpeedMul : worldDt;
     this.collectLiveBotPositions();
     for (const bot of this.bots) {
+      const freezeTimer = this.frozenBots.get(bot.id);
+      if (freezeTimer !== undefined) {
+        const nextFreeze = freezeTimer - worldDt;
+        if (nextFreeze <= 0) {
+          this.frozenBots.delete(bot.id);
+        } else {
+          this.frozenBots.set(bot.id, nextFreeze);
+        }
+      }
       let stunTimer = this.stunnedBots.get(bot.id) ?? 0;
       if (stunTimer > 0) {
         stunTimer -= worldDt;
         if (stunTimer <= 0) {
           this.stunnedBots.delete(bot.id);
+        this.frozenBots.delete(bot.id);
           if (this.baguetteDecoys.length === 0 && this.fizzVortices.length === 0) {
             bot.setDecoyTarget(null);
           }
@@ -4551,9 +4719,13 @@ export class GameApp {
         }
 
         const hz = this.level.queryHazardAt(bot.position);
-        if (hz && hz.kind === 'rooftop_abyss') {
+        if (
+          (hz && hz.kind === 'rooftop_abyss') ||
+          (hz && hz.kind === 'canal_water' && bot.position.y < 0.25)
+        ) {
+          const isCanal = hz.kind === 'canal_water';
           const killPos = bot.position.clone();
-          this.particles.emitFeatherBurst(killPos, 18, 0xe2e8f0);
+          this.particles.emitFeatherBurst(killPos, 18, isCanal ? 0x7dd3fc : 0xe2e8f0);
           this.particles.emitBreadcrumbBurst(killPos, 10);
           this.player.refundFizz(25);
           this.addStyleHeat(22);
@@ -4568,7 +4740,10 @@ export class GameApp {
           this.score += pts;
           this.kills += 1;
           this.hud.updateScore(this.score);
-          this.hud.showKillNotification(`ROOFTOP DROP +${pts}`, 'cooler');
+          this.hud.showKillNotification(
+            isCanal ? `CANAL DUNK +${pts}` : `ROOFTOP DROP +${pts}`,
+            'cooler'
+          );
           this.hud.showHitmarker('bank_kill');
           audioSynth.playHitmarker(false);
           this.player.onKillFocusGain();
@@ -4679,7 +4854,9 @@ export class GameApp {
         : anyPhase2
           ? 'PHASE II'
           : anyShield
-            ? 'PRISM SHIELD'
+            ? leadBoss.breed === 'ice_pigeon'
+              ? 'FROST MANTLE'
+              : 'PRISM SHIELD'
             : 'PHASE I';
       const hpRatio =
         this.waveBossTotalMaxHp > 0 ? totalHp / this.waveBossTotalMaxHp : 0;
@@ -4742,10 +4919,23 @@ export class GameApp {
             if (!this.unlockedWorlds.includes('paris')) {
               this.unlockedWorlds.push('paris');
             }
+            if (!this.glacierUnlocked) {
+              this.glacierUnlocked = true;
+              this.player.unlockedBottles.add('glacier');
+              this.player.selectWeaponSlot('glacier');
+              this.hud.updateWeaponStance(
+                this.player.weaponSlot,
+                this.player.quickShivReady,
+                this.player.unlockedBottles
+              );
+            }
             this.metaCrowns += 1;
             this.saveMetaProgress();
             this.syncMetaHud();
-            this.showStatusBanner('PARIS UNLOCKED // +1 CROWN', 2400);
+            this.showStatusBanner(
+              'PARIS + [2] GLACIER CUVÉE UNLOCKED! // +1 CROWN',
+              2600
+            );
           } else if (this.wave === 24) {
             if (!this.unlockedWorlds.includes('cathedral')) {
               this.unlockedWorlds.push('cathedral');
@@ -5029,20 +5219,22 @@ export class GameApp {
       return;
     }
 
-    const previewMode: 'railgun' | 'classic' | 'snap' | 'prism_beam' =
+    const previewMode: 'railgun' | 'classic' | 'snap' | 'glacier_cryo' | 'prism_beam' =
       this.gameMode === 'classic'
         ? 'classic'
         : this.player.isChargingRailgun
           ? 'railgun'
-          : this.player.weaponSlot === 'prism'
-            ? 'prism_beam'
-            : 'snap';
+          : this.player.weaponSlot === 'glacier'
+            ? 'glacier_cryo'
+            : this.player.weaponSlot === 'prism'
+              ? 'prism_beam'
+              : 'snap';
     const maxWallBounces =
       previewMode === 'railgun'
         ? this.hasPerk('pinball_wizard')
           ? 8
           : GameConfig.combat.railgunMaxBounces
-        : previewMode === 'prism_beam'
+        : previewMode === 'glacier_cryo' || previewMode === 'prism_beam'
           ? this.hasPerk('pinball_wizard')
             ? 8
             : 3

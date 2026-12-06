@@ -109,6 +109,7 @@ export class Player {
   private shivChargeCooldownTimer: number = 0;
   private shivChargeLungeTimer: number = 0;
   private isDiveBombing: boolean = false;
+  private isOnBridge: boolean = false;
   private canalUpdraftCooldown: number = 0;
 
   // Core Refs & Callbacks
@@ -1040,6 +1041,7 @@ export class Player {
     this.airDodgeTilt = 0;
     this.shivChargeCooldownTimer = 0;
     this.shivChargeLungeTimer = 0;
+    this.isOnBridge = false;
     this.canalUpdraftCooldown = 0;
     this.isStabbing = false;
     this.stabProgress = 0;
@@ -1448,6 +1450,12 @@ export class Player {
         }
       }
       this.velocity.y = GameConfig.player.jumpForce;
+      if (this.isOnBridge) {
+        // Jumping from Ponte di Rialto propels the player across the canal onto the mainland
+        this.velocity.y = Math.max(this.velocity.y, 13.0);
+        this.velocity.x = Math.min(this.velocity.x, -22.0);
+        this.isOnBridge = false;
+      }
       this.isGrounded = false;
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
@@ -1843,7 +1851,7 @@ export class Player {
     const stepDx = totalDx / subSteps;
     const stepDz = totalDz / subSteps;
 
-    const boundLimit = Math.max(1, GameConfig.arena.halfSize - radius);
+    const boundLimit = Math.max(1, (colliderSet.halfSize ?? GameConfig.arena.halfSize) - radius);
 
     // Horizontal sub-stepped cylinder-vs-AABB sliding collision
     for (let s = 0; s < subSteps; s++) {
@@ -1965,6 +1973,7 @@ export class Player {
       this.updateFloorBounds(colliderSet);
       let supportY = -Infinity;
       let stepDownSupportY = -Infinity;
+      let stepDownSupportBox: ArenaBox | null = null;
       let fallbackFloorY = -Infinity;
       if (!this.hasFloorBounds) {
         supportY = 0;
@@ -2029,6 +2038,7 @@ export class Player {
           box.max.y > stepDownSupportY
         ) {
           stepDownSupportY = box.max.y;
+          stepDownSupportBox = arenaBox;
         }
       }
 
@@ -2061,6 +2071,7 @@ export class Player {
           nextFootY = supportY;
           this.velocity.y = 0;
           this.isGrounded = true;
+          this.isOnBridge = Boolean(landedBox?.isBridge);
           this.consecutiveAwningBounces = 0;
 
           if (!wasGrounded) {
@@ -2092,9 +2103,11 @@ export class Player {
         nextFootY = stepDownSupportY;
         this.velocity.y = 0;
         this.isGrounded = true;
+        this.isOnBridge = Boolean(stepDownSupportBox?.isBridge);
         this.isDiveBombing = false;
       } else {
         this.isGrounded = false;
+        this.isOnBridge = false;
         if (nextFootY < -18) {
           curX = 0;
           curZ = 2.5;
@@ -2109,6 +2122,18 @@ export class Player {
     }
 
     this.position.set(curX, nextFootY + cameraHeight, curZ);
+  }
+
+  public applyCanalUpdraft(pushX: number, liftY: number): boolean {
+    if (this.canalUpdraftCooldown > 0) return false;
+    this.canalUpdraftCooldown = 0.65;
+    this.velocity.y = Math.max(this.velocity.y, liftY);
+    this.velocity.x = Math.min(this.velocity.x, pushX);
+    this.isGrounded = false;
+    this.isDiveBombing = false;
+    this.airFlapsRemaining = this.getMaxAirFlaps();
+    this.events?.onJump?.();
+    return true;
   }
 
   public dispose(): void {

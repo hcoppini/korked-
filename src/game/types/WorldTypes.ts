@@ -19,7 +19,10 @@ export type GridTileCode =
   | 'CAMPO_FLOOR'
   | 'CALLE_WALL'
   | 'CANAL'
+  | 'DEEP_CANAL'
+  | 'WADING_QUAY'
   | 'CANAL_STEP'
+  | 'CORNER_PILLAR'
   | 'RIALTO_BRIDGE'
   | 'GONDOLA_PAD'
   | 'BARGE_BRIDGE'
@@ -102,6 +105,7 @@ export interface ArenaBox {
   height: number;
   isFloor?: boolean;
   isWalkable?: boolean;
+  isBridge?: boolean;
   isBouncePad?: boolean;
   bounceVelocity?: number;
   isWire?: boolean;
@@ -127,6 +131,8 @@ export interface ColliderSet {
   hazardZones?: HazardZone[];
   /** World identifier for the active modular level */
   worldId?: WorldId;
+  /** World half-size in meters for boundary clamping */
+  halfSize?: number;
 }
 
 export interface LevelBlueprint {
@@ -142,6 +148,7 @@ export interface ColliderUserData {
   isFloor?: boolean;
   colliderId?: string;
   isWalkable?: boolean;
+  isBridge?: boolean;
   isBouncePad?: boolean;
   bounceVelocity?: number;
   isWire?: boolean;

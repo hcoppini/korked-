@@ -29,6 +29,7 @@ interface ColliderRegisterOptions {
   isFloor: boolean;
   colliderId: string;
   isWalkable?: boolean;
+  isBridge?: boolean;
   isBouncePad?: boolean;
   bounceVelocity?: number;
   isWire?: boolean;
@@ -157,6 +158,7 @@ const LAND_FLOOR_TILES: ReadonlySet<GridTileCode> = new Set<GridTileCode>([
   'BISTRO_TERRACE',
   'MARBLE_PLAZA',
   'ALTAR_DAIS',
+  'CORNER_PILLAR',
 ]);
 
 const WALKABLE_SPAWN_TILES: ReadonlySet<GridTileCode> = new Set<GridTileCode>([
@@ -164,6 +166,7 @@ const WALKABLE_SPAWN_TILES: ReadonlySet<GridTileCode> = new Set<GridTileCode>([
   'BISTRO_TERRACE',
   'MARBLE_PLAZA',
   'ALTAR_DAIS',
+  'CORNER_PILLAR',
 ]);
 
 const STAIR_TILES: ReadonlySet<GridTileCode> = new Set<GridTileCode>([
@@ -180,6 +183,8 @@ const WALL_TILES: ReadonlySet<GridTileCode> = new Set<GridTileCode>([
 
 const CANAL_OPEN_WATER_TILES: ReadonlySet<GridTileCode> = new Set<GridTileCode>([
   'CANAL',
+  'DEEP_CANAL',
+  'WADING_QUAY',
   'GONDOLA_PAD',
 ]);
 
@@ -228,6 +233,7 @@ export class AlleyLevel {
       perimeterGates: [],
       hazardZones: [],
       worldId: blueprint.id,
+      halfSize: blueprint.halfSize,
     };
 
     this.textures = createAlleyTextures(4);
@@ -240,6 +246,7 @@ export class AlleyLevel {
     this.clearWorld();
     this.rootGroup.name = `corked_world_${blueprint.id}`;
     this.colliderSet.worldId = blueprint.id;
+    this.colliderSet.halfSize = blueprint.halfSize;
 
     this.buildFromBlueprint(blueprint);
 
@@ -574,6 +581,7 @@ export class AlleyLevel {
       isFloor: options.isFloor,
       colliderId: options.colliderId,
       isWalkable: options.isWalkable,
+      isBridge: options.isBridge,
       isBouncePad: options.isBouncePad,
       bounceVelocity: options.bounceVelocity,
       isWire: options.isWire,
@@ -607,6 +615,7 @@ export class AlleyLevel {
       height: size.y,
       isFloor: options.isFloor,
       isWalkable: options.isWalkable,
+      isBridge: options.isBridge,
       isBouncePad: options.isBouncePad,
       bounceVelocity: options.bounceVelocity,
       isWire: options.isWire,
@@ -632,6 +641,7 @@ export class AlleyLevel {
       isBankWall: boolean;
       isLowProp: boolean;
       isWalkable: boolean;
+      isBridge?: boolean;
       isFloor?: boolean;
       registerArenaBox?: boolean;
       district?: DistrictId;
@@ -654,6 +664,7 @@ export class AlleyLevel {
       isBankWall: opts.isBankWall,
       isLowProp: opts.isLowProp,
       isWalkable: opts.isWalkable,
+      isBridge: opts.isBridge,
       isBouncePad: opts.isBouncePad,
       bounceVelocity: opts.bounceVelocity,
       district: opts.district,
@@ -823,14 +834,20 @@ export class AlleyLevel {
     const mid = Math.floor(bp.gridSize / 2);
     if (
       code === 'CANAL' ||
+      code === 'DEEP_CANAL' ||
+      code === 'WADING_QUAY' ||
       code === 'CANAL_STEP' ||
       code === 'RIALTO_BRIDGE' ||
       code === 'ARCH_CHANDELIER' ||
       code === 'GONDOLA_PAD' ||
       code === 'BARGE_BRIDGE' ||
-      (bp.id === 'venice' && Math.abs(gx - mid) <= 2)
+      (bp.id === 'venice' && gx >= 22)
     ) {
       return 'canal';
+    }
+    if (bp.id === 'venice') {
+      if (gx < 11) return 'market';
+      return 'plaza';
     }
     if (gx < mid) {
       return 'market';
@@ -939,12 +956,23 @@ export class AlleyLevel {
       });
     }
 
-    // 2. Canal riverbed & shallow walkable emerald water (y = -0.38m bed, -0.16m water)
-    const canalBedY = isVenice ? -0.38 : -1.2;
+    // 2. Canal riverbed & water:
+    //    - Wading Quay (WADING_QUAY / CANAL_STEP / GONDOLA_PAD): shallow walkable water (-0.38m bed)
+    //    - Deep Canal (DEEP_CANAL / CANAL): deep water (-1.6m bed in Venice) with canal_water HazardZone
+    const shallowBedY = isVenice ? -0.38 : -1.2;
+    const deepBedY = isVenice ? -1.6 : -1.2;
     const canalWaterY = isVenice ? -0.16 : -1.16;
 
-    const isCanalBedTile = (code: GridTileCode, gx: number, gz: number): boolean => {
-      if (CANAL_OPEN_WATER_TILES.has(code) || code === 'BARGE_BRIDGE' || code === 'CANAL_STEP') {
+    const isShallowWaterTile = (code: GridTileCode, _gx: number, _gz: number): boolean => {
+      if (code === 'WADING_QUAY' || code === 'CANAL_STEP' || code === 'GONDOLA_PAD') {
+        return true;
+      }
+      if (!isVenice && code === 'CANAL') return true;
+      return false;
+    };
+
+    const isDeepWaterTile = (code: GridTileCode, gx: number, gz: number): boolean => {
+      if (code === 'DEEP_CANAL' || (isVenice && code === 'CANAL')) {
         return true;
       }
       if (code === 'RIALTO_BRIDGE' || code === 'ARCH_CHANDELIER') {
@@ -955,38 +983,62 @@ export class AlleyLevel {
         return (
           CANAL_OPEN_WATER_TILES.has(n) ||
           CANAL_OPEN_WATER_TILES.has(s) ||
-          (this.getTile(bp, gx, gz - 2) === 'CANAL' && this.getTile(bp, gx, gz + 2) === 'CANAL') ||
           (CANAL_OPEN_WATER_TILES.has(w) && CANAL_OPEN_WATER_TILES.has(e))
         );
       }
       return false;
     };
 
-    const canalBedRects = this.mergeRects(bp, isCanalBedTile);
-    for (let i = 0; i < canalBedRects.length; i++) {
-      const r = canalBedRects[i];
-      const w = r.gw * ts;
-      const d = r.gd * ts;
-      const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
-      const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
+    const isCanalBedTile = (code: GridTileCode, gx: number, gz: number): boolean =>
+      isShallowWaterTile(code, gx, gz) || isDeepWaterTile(code, gx, gz) || code === 'BARGE_BRIDGE';
 
-      this.addBoxCollider(`canal_bed_${i}`, cx, canalBedY - 0.3, cz, w + 0.4, 0.3, d + 0.4, mat.campoFloor, {
-        isBankWall: false,
-        isLowProp: false,
-        isWalkable: true,
-        isFloor: true,
-        registerArenaBox: true,
-        district: 'canal',
-        castShadow: false,
-      });
+    const buildWaterRects = (
+      rects: GridRect[],
+      bedY: number,
+      waterMat: THREE.Material,
+      prefix: string
+    ): void => {
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const w = r.gw * ts;
+        const d = r.gd * ts;
+        const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
+        const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
 
-      const waterGeo = this.trackGeo(new THREE.PlaneGeometry(w, d));
-      waterGeo.rotateX(-Math.PI / 2);
-      const waterMesh = new THREE.Mesh(waterGeo, mat.canalWater);
-      waterMesh.position.set(cx, canalWaterY, cz);
-      this.rootGroup.add(waterMesh);
-      this.waterMeshes.push({ mesh: waterMesh, baseY: canalWaterY, speed: 2.0, amp: 0.02 });
-    }
+        this.addBoxCollider(`${prefix}_bed_${i}`, cx, bedY - 0.3, cz, w + 0.4, 0.3, d + 0.4, mat.campoFloor, {
+          isBankWall: false,
+          isLowProp: false,
+          isWalkable: true,
+          isFloor: true,
+          registerArenaBox: true,
+          district: 'canal',
+          castShadow: false,
+        });
+
+        const waterGeo = this.trackGeo(new THREE.PlaneGeometry(w, d));
+        waterGeo.rotateX(-Math.PI / 2);
+        const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+        waterMesh.position.set(cx, canalWaterY, cz);
+        this.rootGroup.add(waterMesh);
+        this.waterMeshes.push({ mesh: waterMesh, baseY: canalWaterY, speed: 2.0, amp: 0.02 });
+      }
+    };
+
+    const deepWaterMat = isVenice
+      ? this.trackMat(
+          new THREE.MeshBasicMaterial({
+            color: 0x0b4f6c,
+            transparent: true,
+            opacity: 0.86,
+          })
+        )
+      : mat.canalWater;
+
+    const shallowRects = this.mergeRects(bp, (c, gx, gz) => isShallowWaterTile(c, gx, gz) || c === 'BARGE_BRIDGE');
+    buildWaterRects(shallowRects, shallowBedY, mat.canalWater, 'wading_quay');
+
+    const deepRects = this.mergeRects(bp, isDeepWaterTile);
+    buildWaterRects(deepRects, deepBedY, deepWaterMat, 'deep_canal');
 
     // Istrian stone wading steps (CANAL_STEP) descending smoothly from bank (0.0m) into shallow canal (-0.38m)
     for (let gz = 0; gz < bp.gridSize; gz++) {
@@ -994,8 +1046,8 @@ export class AlleyLevel {
         if (this.getTile(bp, gx, gz) !== 'CANAL_STEP') continue;
         const cx = this.tileCenterX(bp, gx);
         const cz = this.tileCenterZ(bp, gz);
-        const canalEast = this.getTile(bp, gx + 1, gz) === 'CANAL';
-        const canalWest = this.getTile(bp, gx - 1, gz) === 'CANAL';
+        const canalEast = CANAL_OPEN_WATER_TILES.has(this.getTile(bp, gx + 1, gz));
+        const canalWest = CANAL_OPEN_WATER_TILES.has(this.getTile(bp, gx - 1, gz));
         const dirSign = canalEast ? 1 : canalWest ? -1 : 1;
 
         // Upper step on bank half (top = -0.18m), lower step on canal half (top = -0.30m)
@@ -1017,8 +1069,8 @@ export class AlleyLevel {
       }
     }
 
-    // Canal HazardZones ONLY on open CANAL tiles (non-lethal in Venice shallow water)
-    const canalHazardRects = this.mergeRects(bp, (c) => c === 'CANAL');
+    // Canal HazardZones ONLY on DEEP_CANAL (or CANAL) tiles (Wading Quay is safe shallow water)
+    const canalHazardRects = this.mergeRects(bp, (c) => c === 'DEEP_CANAL' || c === 'CANAL');
     for (let i = 0; i < canalHazardRects.length; i++) {
       const r = canalHazardRects[i];
       const minX = origin + r.gx0 * ts;
@@ -1233,6 +1285,24 @@ export class AlleyLevel {
       }
     }
 
+    // 1b. Solid Istrian stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets
+    for (let gz = 0; gz < bp.gridSize; gz++) {
+      for (let gx = 0; gx < bp.gridSize; gx++) {
+        if (this.getTile(bp, gx, gz) !== 'CORNER_PILLAR') continue;
+        const cx = this.tileCenterX(bp, gx);
+        const cz = this.tileCenterZ(bp, gz);
+        this.addBoxCollider(`corner_pillar_${gx}_${gz}`, cx, 0, cz, 1.5, wallColHeight, 1.5, mat.istrian, {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: isVenice,
+          district: this.inferDistrict(bp, gx, gz, 'CORNER_PILLAR'),
+        });
+        const cap = new THREE.Mesh(this.getBoxGeo(1.82, 0.28, 1.82), mat.plasterCream);
+        cap.position.set(cx, wallColHeight + 0.14, cz);
+        this.rootGroup.add(cap);
+      }
+    }
+
     // 2. LOGGIA_BALCONY & ROOF_TERRACE: Open ground colonnade + walkable 2.8m rooftop terraces
     const terraceRects = this.mergeRects(bp, (c) => c === 'LOGGIA_BALCONY' || c === 'ROOF_TERRACE');
     for (let i = 0; i < terraceRects.length; i++) {
@@ -1409,6 +1479,7 @@ export class AlleyLevel {
           isBankWall: true,
           isLowProp: true,
           isWalkable: true,
+          isBridge: true,
           district: 'canal',
           castShadow: false,
         });
@@ -1494,7 +1565,7 @@ export class AlleyLevel {
         0.7,
         railD,
         mat.istrian,
-        { isBankWall: false, isLowProp: true, isWalkable: true, district: 'canal' }
+        { isBankWall: false, isLowProp: true, isWalkable: true, isBridge: true, district: 'canal' }
       );
       this.addBoxCollider(
         `rialto_parapet_b_${i}`,
@@ -1505,7 +1576,7 @@ export class AlleyLevel {
         0.7,
         railD,
         mat.istrian,
-        { isBankWall: false, isLowProp: true, isWalkable: true, district: 'canal' }
+        { isBankWall: false, isLowProp: true, isWalkable: true, isBridge: true, district: 'canal' }
       );
 
       // Decorative Rialto center stone plinth under the Murano Chandelier (walkable low perch)
@@ -1514,6 +1585,7 @@ export class AlleyLevel {
           isBankWall: false,
           isLowProp: true,
           isWalkable: true,
+          isBridge: true,
           district: 'canal',
         });
       }
@@ -2063,7 +2135,8 @@ export class AlleyLevel {
     });
 
     // Wrought-iron low canal/street balustrades on open border edges for clean visual framing
-    const borderWaterGeo = this.trackGeo(new THREE.PlaneGeometry(240, 240));
+    const lagoonSpan = Math.max(240, half * 3.5);
+    const borderWaterGeo = this.trackGeo(new THREE.PlaneGeometry(lagoonSpan, lagoonSpan));
     borderWaterGeo.rotateX(-Math.PI / 2);
     const outerLagoon = new THREE.Mesh(borderWaterGeo, mat.canalWater);
     outerLagoon.position.set(0, bp.id === 'venice' ? -0.34 : -1.35, 0);

@@ -11,6 +11,8 @@ import type { IParticleSystem } from '../types/EffectsTypes.js';
 import type { ColliderSet } from '../types/WorldTypes.js';
 
 export type BossBreedId =
+  | 'jacobin'
+  | 'ice_pigeon'
   | 'english_pouter'
   | 'nicobar_prism'
   | 'twin_roller'
@@ -61,6 +63,28 @@ interface MaterialRecord {
 }
 
 const BOSS_CONFIGS: Record<BossBreedId, BossConfig> = {
+  jacobin: {
+    title: 'THE JACOBIN ("IL CAPO")',
+    subtitle: 'Wave 6 Mini-Boss',
+    maxHp: 750,
+    scale: 1.55,
+    walkSpeed: 3.4,
+    preferredRangeMin: 6.5,
+    preferredRangeMax: 13.0,
+    centerOffsetY: 1.05,
+    role: 'enforcer',
+  },
+  ice_pigeon: {
+    title: 'THE ICE PIGEON',
+    subtitle: 'Wave 12 World Boss',
+    maxHp: 1350,
+    scale: 1.75,
+    walkSpeed: 3.8,
+    preferredRangeMin: 10.0,
+    preferredRangeMax: 18.0,
+    centerOffsetY: 1.15,
+    role: 'sniper',
+  },
   english_pouter: {
     title: 'THE ENGLISH POUTER',
     subtitle: 'Wave 18 Mini-Boss',
@@ -314,6 +338,58 @@ export class BossBot implements ProjectileTarget {
     let armorBroken = false;
     let armorClanged = false;
 
+    // Jacobin ("Il Capo"): tall feathered mob-boss hood blocks frontal unbanked Snap shots
+    if (this.breed === 'jacobin') {
+      const fromAbove = hitPoint.y > this.position.y + 1.65;
+      const forwardX = Math.sin(this.visualRoot.rotation.y);
+      const forwardZ = Math.cos(this.visualRoot.rotation.y);
+      const hx = hitPoint.x - this.position.x;
+      const hz = hitPoint.z - this.position.z;
+      const hLen = Math.hypot(hx, hz) || 1;
+      const frontalDot = (hx / hLen) * forwardX + (hz / hLen) * forwardZ;
+      const bypassesHood =
+        banked ||
+        fromAbove ||
+        Boolean(meta?.isParried) ||
+        meta?.mode === 'railgun' ||
+        meta?.mode === 'thrown_shiv' ||
+        meta?.mode === 'glacier_cryo';
+      if (!bypassesHood && frontalDot > 0.2) {
+        damage *= 0.22;
+        armorClanged = true;
+      } else {
+        damage *= 1.45;
+        armorBroken = true;
+        this.particles?.emitBounceSpark(
+          hitPoint,
+          new THREE.Vector3(0, 1, 0),
+          2
+        );
+      }
+    }
+
+    // Ice Pigeon: frost mirror mantle resists direct Snap fire; shatters on bank/railgun/parry
+    if (this.breed === 'ice_pigeon' && this.prismShieldActive) {
+      if (banked || meta?.isParried || meta?.mode === 'railgun') {
+        this.prismShieldActive = false;
+        if (this.prismShieldMesh) {
+          this.prismShieldMesh.visible = false;
+        }
+        damage = damage * 1.5 + 180;
+        this.isStaggered = true;
+        this.staggerTimer = 2.0;
+        armorBroken = true;
+        this.particles?.emitBounceSpark(
+          hitPoint,
+          new THREE.Vector3(0, 1, 0),
+          3
+        );
+      } else {
+        damage *= 0.45;
+        armorClanged = true;
+      }
+    }
+
     // English Pouter: hitting swollen pressurized chest pops it for 2.2x + friendly blast
     if (
       this.breed === 'english_pouter' &&
@@ -558,6 +634,24 @@ export class BossBot implements ProjectileTarget {
   }
 
   private evaluatePhaseAndShieldThresholds(): void {
+    if (this.breed === 'ice_pigeon') {
+      if (this.shieldStage < 1 && this.hp <= this.maxHp * 0.75) {
+        this.shieldStage = 1;
+        this.activatePrismShield();
+      }
+      if (this.shieldStage < 2 && this.hp <= this.maxHp * 0.4) {
+        this.shieldStage = 2;
+        this.phase = 2;
+        this.activatePrismShield();
+        this.lastCallbacks?.onGroundWave({
+          origin: this.position.clone(),
+          radius: 12.0,
+          isPlayerFriendly: false,
+        });
+      }
+      return;
+    }
+
     if (this.breed === 'nicobar_prism') {
       if (this.shieldStage < 1 && this.hp <= this.maxHp * 0.7) {
         this.shieldStage = 1;
@@ -687,6 +781,39 @@ export class BossBot implements ProjectileTarget {
     playerPos: THREE.Vector3,
     callbacks: BossUpdateCallbacks
   ): void {
+    if (this.breed === 'jacobin') {
+      this.attackTimer -= stepDt;
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.phase === 2 ? 1.5 : 2.3;
+        this.emitSpreadVolley(
+          playerPos,
+          callbacks,
+          'enemy_orb',
+          this.phase === 2 ? [-18, -6, 6, 18] : [-14, 0, 14]
+        );
+      }
+      return;
+    }
+
+    if (this.breed === 'ice_pigeon') {
+      this.attackTimer -= stepDt;
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.phase === 2 ? 1.75 : 2.5;
+        this.nicobarVolleyCount++;
+        const angles =
+          this.phase === 2 ? [-22, -11, 0, 11, 22] : [-16, 0, 16];
+        this.emitSpreadVolley(playerPos, callbacks, 'enemy_orb', angles);
+        if (this.phase === 2 && this.nicobarVolleyCount % 2 === 0) {
+          callbacks.onGroundWave({
+            origin: this.position.clone(),
+            radius: 10.5,
+            isPlayerFriendly: false,
+          });
+        }
+      }
+      return;
+    }
+
     if (this.breed === 'english_pouter') {
       if (this.isInhaling) {
         const inhaleRate = this.phase === 2 ? 1.25 : 1.0;
@@ -975,6 +1102,89 @@ export class BossBot implements ProjectileTarget {
     const beakGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.16, 6));
     beakGeo.rotateX(Math.PI / 2);
     const eyeGeo = this.trackGeometry(new THREE.SphereGeometry(0.032, 6, 6));
+
+    if (this.breed === 'jacobin') {
+      const capoMat = this.createLambertMat(0x1f2937, 0x111827, 0.25);
+      const hoodMat = this.createLambertMat(0xf8fafc, 0x94a3b8, 0.2);
+      const goldChainMat = this.createLambertMat(0xfacc15, 0xca8a04, 0.45);
+
+      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.1, 0.22, 0);
+      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.1, 0.22, 0);
+
+      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.28, 10, 8));
+      torsoGeo.scale(0.95, 1.0, 1.3);
+      this.addBodyPart(this.visualRoot, torsoGeo, capoMat, 0, 0.6, 0);
+
+      // Gold Capo chain across chest
+      const chainGeo = this.trackGeometry(new THREE.TorusGeometry(0.21, 0.025, 6, 14));
+      const chainMesh = this.addBodyPart(this.visualRoot, chainGeo, goldChainMat, 0, 0.68, 0.14);
+      chainMesh.rotation.x = Math.PI * 0.35;
+
+      // Iconic white feathered mob-boss hood ruff framing head
+      const hoodRuffGeo = this.trackGeometry(
+        new THREE.CylinderGeometry(0.32, 0.24, 0.42, 12, 1, true)
+      );
+      this.addBodyPart(this.visualRoot, hoodRuffGeo, hoodMat, 0, 0.96, 0.04);
+
+      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.14, 10, 8));
+      this.addBodyPart(this.visualRoot, headGeo, capoMat, 0, 0.98, 0.14);
+      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 0.96, 0.28);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.07, 1.0, 0.24);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.07, 1.0, 0.24);
+
+      this.buildStandardWingPair(capoMat, hoodMat, 0.62);
+      return;
+    }
+
+    if (this.breed === 'ice_pigeon') {
+      const glacierWhiteMat = this.createLambertMat(0xe0f2fe, 0x38bdf8, 0.28);
+      const cryoNavyMat = this.createLambertMat(0x0c4a6e, 0x0284c7, 0.32);
+      const iceCrownMat = this.createLambertMat(0x7dd3fc, 0x38bdf8, 0.65);
+
+      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.11, 0.22, 0);
+      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.11, 0.22, 0);
+
+      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.3, 12, 10));
+      torsoGeo.scale(0.95, 1.0, 1.32);
+      this.addBodyPart(this.visualRoot, torsoGeo, glacierWhiteMat, 0, 0.64, 0);
+
+      const mantleGeo = this.trackGeometry(new THREE.SphereGeometry(0.24, 10, 8));
+      this.addBodyPart(this.visualRoot, mantleGeo, cryoNavyMat, 0, 0.72, 0.14);
+
+      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
+      this.addBodyPart(this.visualRoot, headGeo, glacierWhiteMat, 0, 1.0, 0.2);
+      this.addBodyPart(this.visualRoot, beakGeo, iceCrownMat, 0, 0.98, 0.35);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.08, 1.02, 0.3);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.08, 1.02, 0.3);
+
+      // Crystalline ice crown spikes
+      const spikeGeo = this.trackGeometry(new THREE.ConeGeometry(0.045, 0.22, 5));
+      this.addBodyPart(this.visualRoot, spikeGeo, iceCrownMat, 0, 1.22, 0.18, true);
+      this.addBodyPart(this.visualRoot, spikeGeo, iceCrownMat, -0.09, 1.18, 0.16, true);
+      this.addBodyPart(this.visualRoot, spikeGeo, iceCrownMat, 0.09, 1.18, 0.16, true);
+
+      this.buildStandardWingPair(glacierWhiteMat, cryoNavyMat, 0.66);
+
+      // Frost-Mirror Mantle Sphere (visible when frost armor active)
+      const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.82, 1));
+      this.prismShieldMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.45,
+      });
+      this.prismShieldMesh = this.addBodyPart(
+        this.visualRoot,
+        shieldGeo,
+        this.prismShieldMat,
+        0,
+        0.68,
+        0.04,
+        true
+      );
+      this.prismShieldMesh.visible = false;
+      return;
+    }
 
     if (this.breed === 'english_pouter') {
       const bodyMat = this.createLambertMat(0x1e293b, 0x0f172a, 0.2);

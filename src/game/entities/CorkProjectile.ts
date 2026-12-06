@@ -92,6 +92,10 @@ const PRISM_BEAM_SPEED = 62.0;
 const PRISM_BEAM_MAX_BOUNCES = 3;
 const PRISM_BEAM_DIRECT_DAMAGE = 135;
 const PRISM_BEAM_RICOCHET_DAMAGE = 175;
+const GLACIER_CRYO_SPEED = 48.0;
+const GLACIER_CRYO_MAX_BOUNCES = 3;
+const GLACIER_CRYO_DIRECT_DAMAGE = 65;
+const GLACIER_CRYO_RICOCHET_DAMAGE = 95;
 const BOSS_SPEAR_SPEED = 34.0;
 const BOSS_SPEAR_RADIUS = 0.22;
 const BOSS_CHAKRAM_SPEED = 26.0;
@@ -1965,6 +1969,13 @@ export class CorkProjectile {
       this.maxSkyLife = 2.2;
       this.projectileRadius = GameConfig.combat.sniperBoltRadius;
       this.piercing = false;
+    } else if (this.mode === 'glacier_cryo') {
+      speed = customSpeed ?? GLACIER_CRYO_SPEED;
+      this.maxBounces = GLACIER_CRYO_MAX_BOUNCES;
+      this.maxLife = 2.6;
+      this.maxSkyLife = 2.0;
+      this.projectileRadius = GameConfig.combat.corkRadius * 1.15;
+      this.piercing = false;
     } else if (this.mode === 'prism_beam') {
       speed = customSpeed ?? PRISM_BEAM_SPEED;
       this.maxBounces = PRISM_BEAM_MAX_BOUNCES;
@@ -2106,6 +2117,19 @@ export class CorkProjectile {
       this.visualGroup.add(chakram);
       this.visualGroup.add(innerRing);
       this.visualGroup.add(halo);
+    } else if (this.mode === 'glacier_cryo') {
+      const cryoCore = new THREE.Mesh(res.prismCoreGeo, res.prismCoreMat);
+      cryoCore.castShadow = false;
+      cryoCore.receiveShadow = false;
+      cryoCore.raycast = NOOP_RAYCAST;
+
+      const cryoHalo = new THREE.Mesh(res.prismHaloGeo, res.prismCoreMat);
+      cryoHalo.castShadow = false;
+      cryoHalo.receiveShadow = false;
+      cryoHalo.raycast = NOOP_RAYCAST;
+
+      this.visualGroup.add(cryoCore);
+      this.visualGroup.add(cryoHalo);
     } else if (this.mode === 'prism_beam') {
       const prismCore = new THREE.Mesh(res.prismCoreGeo, res.prismCoreMat);
       prismCore.castShadow = false;
@@ -2242,6 +2266,11 @@ export class CorkProjectile {
   }
 
   public getDamage(): number {
+    if (this.mode === 'glacier_cryo') {
+      return this.bounceCount >= 1
+        ? GLACIER_CRYO_RICOCHET_DAMAGE
+        : GLACIER_CRYO_DIRECT_DAMAGE;
+    }
     if (this.mode === 'prism_beam') {
       return this.bounceCount >= 1
         ? PRISM_BEAM_RICOCHET_DAMAGE
@@ -2316,7 +2345,7 @@ export class CorkProjectile {
   public static simulatePreview(
     startPos: THREE.Vector3,
     startDir: THREE.Vector3,
-    mode: 'railgun' | 'classic' | 'snap' | 'prism_beam',
+    mode: 'railgun' | 'classic' | 'snap' | 'glacier_cryo' | 'prism_beam',
     maxWallBounces: number,
     bankWalls: THREE.Object3D[],
     targets: readonly (ProjectileTarget | THREE.Object3D)[],
@@ -2487,7 +2516,7 @@ export class CorkProjectile {
   public static previewTrajectory(
     startPos: THREE.Vector3,
     startDir: THREE.Vector3,
-    mode: 'railgun' | 'classic' | 'snap' | 'prism_beam',
+    mode: 'railgun' | 'classic' | 'snap' | 'glacier_cryo' | 'prism_beam',
     maxWallBounces: number,
     bankWalls: THREE.Object3D[],
     targets: readonly (ProjectileTarget | THREE.Object3D)[],
@@ -2677,6 +2706,9 @@ export class CorkProjectile {
     if (this.mode === 'railgun') {
       headHex = isRicochet ? 0xfff59d : GameConfig.colors.railgunTrail;
       widthBoost = isRicochet ? 1.75 : 1.5;
+    } else if (this.mode === 'glacier_cryo') {
+      headHex = isRicochet ? 0xe0f2fe : 0x38bdf8;
+      widthBoost = isRicochet ? 1.5 : 1.3;
     } else if (this.mode === 'prism_beam') {
       headHex = isRicochet ? 0xfde047 : 0x38bdf8;
       widthBoost = isRicochet ? 1.55 : 1.35;
