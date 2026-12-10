@@ -38,6 +38,15 @@ export interface AlleyTextureSet {
   haussmannLimestone: THREE.Texture | THREE.CanvasTexture | null;
   zincMansard: THREE.Texture | THREE.CanvasTexture | null;
   marbleCheckerboard: THREE.Texture | THREE.CanvasTexture | null;
+  venetianRose: THREE.Texture | THREE.CanvasTexture | null;
+  venetianCream: THREE.Texture | THREE.CanvasTexture | null;
+  venetianOchre: THREE.Texture | THREE.CanvasTexture | null;
+  piazzaInlay: THREE.Texture | THREE.CanvasTexture | null;
+  canalBed: THREE.Texture | THREE.CanvasTexture | null;
+  stuccoBump: THREE.Texture | THREE.CanvasTexture | null;
+  stoneBump: THREE.Texture | THREE.CanvasTexture | null;
+  roofBump: THREE.Texture | THREE.CanvasTexture | null;
+  woodBump: THREE.Texture | THREE.CanvasTexture | null;
   dispose: () => void;
 }
 
@@ -55,9 +64,10 @@ function configureTexture(
   texture: THREE.CanvasTexture,
   repeatX: number,
   repeatY: number,
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  colorSpace: THREE.ColorSpace = THREE.SRGBColorSpace
 ): THREE.CanvasTexture {
-  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.colorSpace = colorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatX, repeatY);
@@ -235,28 +245,54 @@ function buildArchTravertineCanvas(): HTMLCanvasElement {
 }
 
 function buildAwningCanvas(stripeColor: string): HTMLCanvasElement {
-  const size = 128;
+  const size = 256;
   const [canvas, ctx] = makeCanvas(size, size);
 
   const stripes = 4;
   const stripeW = size / stripes;
   for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? stripeColor : '#f5ebd6';
-    ctx.fillRect(i * stripeW, 0, stripeW, size);
+    const x = i * stripeW;
+    ctx.fillStyle = i % 2 === 0 ? stripeColor : '#f6ecd9';
+    ctx.fillRect(x, 0, stripeW, size);
+
+    // Subtle convex awning rib shading across each stripe
+    const ribGrad = ctx.createLinearGradient(x, 0, x + stripeW, 0);
+    ribGrad.addColorStop(0, 'rgba(24, 16, 12, 0.14)');
+    ribGrad.addColorStop(0.5, 'rgba(255, 250, 240, 0.08)');
+    ribGrad.addColorStop(1, 'rgba(24, 16, 12, 0.14)');
+    ctx.fillStyle = ribGrad;
+    ctx.fillRect(x, 0, stripeW, size);
   }
 
-  // Subtle fabric weave lines
-  ctx.fillStyle = 'rgba(30, 22, 16, 0.08)';
-  for (let y = 0; y < size; y += 8) {
+  // Deep woven linen cross-hatch texture
+  ctx.fillStyle = 'rgba(28, 20, 14, 0.08)';
+  for (let y = 0; y < size; y += 4) {
     ctx.fillRect(0, y, size, 1);
   }
+  ctx.fillStyle = 'rgba(255, 248, 232, 0.06)';
+  for (let x = 0; x < size; x += 6) {
+    ctx.fillRect(x, 0, 1, size);
+  }
 
-  // Scalloped bottom hem band
-  ctx.fillStyle = 'rgba(24, 18, 14, 0.24)';
-  ctx.fillRect(0, size - 14, size, 4);
-  for (let x = 0; x < size; x += 16) {
-    ctx.fillStyle = (Math.floor(x / stripeW) % 2 === 0) ? stripeColor : '#f5ebd6';
-    ctx.fillRect(x + 2, size - 10, 12, 10);
+  // Braided trim border & deep scalloped valance shadow
+  ctx.fillStyle = 'rgba(18, 12, 8, 0.36)';
+  ctx.fillRect(0, size - 34, size, 10);
+  ctx.fillStyle = '#e7d7b8';
+  ctx.fillRect(0, size - 36, size, 3);
+
+  const scallopStep = 32;
+  for (let x = 0; x < size; x += scallopStep) {
+    const cx = x + scallopStep * 0.5;
+    const isAccent = Math.floor(x / stripeW) % 2 === 0;
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.34)';
+    ctx.beginPath();
+    ctx.arc(cx, size - 24, scallopStep * 0.46, 0, Math.PI);
+    ctx.fill();
+
+    ctx.fillStyle = isAccent ? stripeColor : '#f6ecd9';
+    ctx.beginPath();
+    ctx.arc(cx, size - 26, scallopStep * 0.44, 0, Math.PI);
+    ctx.fill();
   }
 
   return canvas;
@@ -348,29 +384,58 @@ function buildShutterOliveCanvas(): HTMLCanvasElement {
 }
 
 function buildRoofTileCanvas(): HTMLCanvasElement {
-  const size = 128;
+  const size = 512;
   const [canvas, ctx] = makeCanvas(size, size);
   const rand = createRng(67891);
 
-  ctx.fillStyle = '#7d3421';
+  // Deep terracotta valley mortar base
+  ctx.fillStyle = '#5e2315';
   ctx.fillRect(0, 0, size, size);
 
   const cols = 8;
   const rows = 4;
   const colW = size / cols;
   const rowH = size / rows;
-  const tones = ['#a64932', '#b5543b', '#963f2a', '#bf6045'];
+  const tones = ['#a94830', '#b8563b', '#983d27', '#c46346', '#a1432c'];
 
   for (let r = 0; r < rows; r++) {
+    const y = r * rowH;
     for (let c = 0; c < cols; c++) {
       const x = c * colW;
-      const y = r * rowH;
-      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#a64932';
-      ctx.fillRect(x + 1, y + 1, colW - 2, rowH - 3);
-      ctx.fillStyle = 'rgba(255, 224, 185, 0.16)';
-      ctx.fillRect(x + 2, y + 2, 3, rowH - 5);
-      ctx.fillStyle = 'rgba(38, 14, 8, 0.30)';
-      ctx.fillRect(x + 1, y + rowH - 3, colW - 2, 2);
+      const baseTone = tones[Math.floor(rand() * tones.length)] ?? '#a94830';
+
+      // Base terracotta barrel tile body
+      ctx.fillStyle = baseTone;
+      ctx.fillRect(x + 2, y + 1, colW - 4, rowH - 3);
+
+      // 3D cylindrical coppo shading: left sun-lit ridge crest -> deep right trough
+      const barrelGrad = ctx.createLinearGradient(x, 0, x + colW, 0);
+      barrelGrad.addColorStop(0, 'rgba(32, 10, 5, 0.44)');
+      barrelGrad.addColorStop(0.24, 'rgba(255, 222, 188, 0.22)');
+      barrelGrad.addColorStop(0.45, 'rgba(255, 232, 204, 0.14)');
+      barrelGrad.addColorStop(0.78, 'rgba(42, 14, 8, 0.24)');
+      barrelGrad.addColorStop(1, 'rgba(24, 8, 4, 0.48)');
+      ctx.fillStyle = barrelGrad;
+      ctx.fillRect(x, y, colW, rowH - 2);
+
+      // Subtle sun-baked clay mottling & lichen speck
+      for (let s = 0; s < 10; s++) {
+        const sx = x + 6 + rand() * (colW - 14);
+        const sy = y + 6 + rand() * (rowH - 16);
+        ctx.fillStyle =
+          rand() > 0.72
+            ? 'rgba(182, 168, 112, 0.16)'
+            : rand() > 0.45
+              ? 'rgba(255, 218, 178, 0.12)'
+              : 'rgba(54, 18, 10, 0.18)';
+        ctx.fillRect(sx, sy, 3 + rand() * 5, 3 + rand() * 6);
+      }
+
+      // Overlapping course lip highlight & shadow underneath
+      ctx.fillStyle = 'rgba(255, 218, 185, 0.2)';
+      ctx.fillRect(x + 3, y + rowH - 8, colW - 6, 3);
+      ctx.fillStyle = 'rgba(28, 9, 4, 0.56)';
+      ctx.fillRect(x, y + rowH - 5, colW, 5);
     }
   }
 
@@ -378,70 +443,90 @@ function buildRoofTileCanvas(): HTMLCanvasElement {
 }
 
 function buildCopperMirrorCanvas(): HTMLCanvasElement {
-  const size = 128;
+  const size = 256;
   const [canvas, ctx] = makeCanvas(size, size);
 
-  // Outer burnished bronze/copper bezel
-  ctx.fillStyle = '#5c3018';
+  // Outer burnished bronze & Venetian gilt frame
+  ctx.fillStyle = '#4e2712';
   ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = '#d99b38';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, size - 16, size - 16);
 
-  // Inner polished copper mirror surface with diagonal specular sheen
-  const pad = 10;
+  // Inner polished rose-copper mirror surface with multi-stop metallic sheen
+  const pad = 20;
   const grad = ctx.createLinearGradient(0, 0, size, size);
-  grad.addColorStop(0, '#f3b784');
-  grad.addColorStop(0.35, '#d6824b');
-  grad.addColorStop(0.55, '#f7cda3');
-  grad.addColorStop(0.85, '#b86230');
-  grad.addColorStop(1, '#dc8d56');
+  grad.addColorStop(0, '#f8c99a');
+  grad.addColorStop(0.28, '#d47f47');
+  grad.addColorStop(0.52, '#fbe0be');
+  grad.addColorStop(0.76, '#b05c2b');
+  grad.addColorStop(1, '#e3965e');
   ctx.fillStyle = grad;
   ctx.fillRect(pad, pad, size - pad * 2, size - pad * 2);
 
-  // Crisp angled reflection highlight bands
+  // Crisp angled specular reflection bands
   ctx.save();
   ctx.beginPath();
   ctx.rect(pad, pad, size - pad * 2, size - pad * 2);
   ctx.clip();
-  ctx.fillStyle = 'rgba(255, 248, 231, 0.34)';
+  ctx.fillStyle = 'rgba(255, 250, 236, 0.38)';
   ctx.beginPath();
-  ctx.moveTo(16, size);
-  ctx.lineTo(44, size);
-  ctx.lineTo(size, 28);
+  ctx.moveTo(28, size);
+  ctx.lineTo(84, size);
+  ctx.lineTo(size, 56);
   ctx.lineTo(size, 0);
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255, 248, 231, 0.2)';
+  ctx.fillStyle = 'rgba(255, 250, 236, 0.22)';
   ctx.beginPath();
-  ctx.moveTo(54, size);
-  ctx.lineTo(66, size);
-  ctx.lineTo(size, 50);
-  ctx.lineTo(size, 38);
+  ctx.moveTo(104, size);
+  ctx.lineTo(126, size);
+  ctx.lineTo(size, 98);
+  ctx.lineTo(size, 76);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 
-  // Subtle geometric center diamond + inner border
-  ctx.strokeStyle = '#7c4221';
-  ctx.lineWidth = 3;
+  // Beveled inner bronze & gold filigree trim
+  ctx.strokeStyle = '#733b1c';
+  ctx.lineWidth = 5;
   ctx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
-
-  ctx.strokeStyle = 'rgba(255, 244, 214, 0.72)';
+  ctx.strokeStyle = 'rgba(255, 235, 180, 0.65)';
   ctx.lineWidth = 2;
+  ctx.strokeRect(pad + 6, pad + 6, size - (pad + 6) * 2, size - (pad + 6) * 2);
+
+  // Ornate Venetian quatrefoil + diamond medallion engraving
   const cx = size * 0.5;
   const cy = size * 0.5;
+  ctx.strokeStyle = 'rgba(255, 246, 220, 0.78)';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 18);
-  ctx.lineTo(cx + 18, cy);
-  ctx.lineTo(cx, cy + 18);
-  ctx.lineTo(cx - 18, cy);
+  ctx.moveTo(cx, cy - 40);
+  ctx.lineTo(cx + 40, cy);
+  ctx.lineTo(cx, cy + 40);
+  ctx.lineTo(cx - 40, cy);
   ctx.closePath();
   ctx.stroke();
 
-  // Corner brass rivets
+  ctx.strokeStyle = 'rgba(124, 66, 33, 0.55)';
+  ctx.lineWidth = 2.5;
+  for (const [ox, oy] of [
+    [0, -24],
+    [24, 0],
+    [0, 24],
+    [-24, 0],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, 16, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Corner gilt rosettes & brass rivets
   ctx.fillStyle = '#fbbf24';
-  for (const rx of [5, size - 8]) {
-    for (const ry of [5, size - 8]) {
-      ctx.fillRect(rx, ry, 3, 3);
+  for (const rx of [10, size - 16]) {
+    for (const ry of [10, size - 16]) {
+      ctx.fillRect(rx, ry, 6, 6);
     }
   }
 
@@ -804,8 +889,8 @@ function buildMasegniStoneCanvas(): HTMLCanvasElement {
   const [canvas, ctx] = makeCanvas(size, size);
   const rand = createRng(81041);
 
-  // Dark basalt/trachyte mortar seams
-  ctx.fillStyle = '#25292e';
+  // Dark weathered trachyte mortar seams
+  ctx.fillStyle = '#26272a';
   ctx.fillRect(0, 0, size, size);
 
   const rows = 8;
@@ -813,7 +898,7 @@ function buildMasegniStoneCanvas(): HTMLCanvasElement {
   const rowH = size / rows;
   const colW = size / cols;
   const gap = 5;
-  const tones = ['#454b52', '#3d4349', '#4f565e', '#383d43', '#495058'];
+  const tones = ['#514f4c', '#474542', '#5b5854', '#403e3c', '#54514e'];
 
   for (let r = 0; r < rows; r++) {
     const offset = r % 2 === 1 ? colW * 0.5 : 0;
@@ -824,20 +909,36 @@ function buildMasegniStoneCanvas(): HTMLCanvasElement {
       const w = colW - gap + jitterW;
       const h = rowH - gap;
 
-      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#454b52';
+      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#514f4c';
       ctx.fillRect(x, y, w, h);
 
-      // Chiseled top bevel & dark bottom lip
-      ctx.fillStyle = 'rgba(210, 220, 232, 0.14)';
-      ctx.fillRect(x + 2, y + 2, w - 4, 4);
-      ctx.fillStyle = 'rgba(12, 15, 18, 0.34)';
-      ctx.fillRect(x + 2, y + h - 5, w - 4, 4);
+      // Subtle warm center polish from centuries of footsteps
+      const sheen = ctx.createRadialGradient(
+        x + w * 0.5,
+        y + h * 0.5,
+        4,
+        x + w * 0.5,
+        y + h * 0.5,
+        w * 0.65
+      );
+      sheen.addColorStop(0, 'rgba(235, 226, 212, 0.10)');
+      sheen.addColorStop(1, 'rgba(20, 18, 16, 0.08)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(x, y, w, h);
 
-      // Subtle mineral flecks & trachyte grain
-      for (let s = 0; s < 14; s++) {
-        const sx = x + 4 + rand() * Math.max(4, w - 10);
-        const sy = y + 4 + rand() * Math.max(4, h - 10);
-        ctx.fillStyle = rand() > 0.55 ? 'rgba(225, 232, 240, 0.09)' : 'rgba(18, 22, 26, 0.18)';
+      // Richer 4-sided chiseled bevels
+      ctx.fillStyle = 'rgba(235, 232, 226, 0.18)';
+      ctx.fillRect(x + 2, y + 2, w - 4, 4);
+      ctx.fillRect(x + 2, y + 2, 3, h - 5);
+      ctx.fillStyle = 'rgba(12, 13, 16, 0.38)';
+      ctx.fillRect(x + 2, y + h - 5, w - 4, 4);
+      ctx.fillRect(x + w - 4, y + 3, 3, h - 5);
+
+      // Trachyte feldspar & mica mineral flecks
+      for (let s = 0; s < 16; s++) {
+        const sx = x + 5 + rand() * Math.max(4, w - 12);
+        const sy = y + 5 + rand() * Math.max(4, h - 12);
+        ctx.fillStyle = rand() > 0.55 ? 'rgba(236, 232, 224, 0.11)' : 'rgba(18, 20, 24, 0.20)';
         ctx.fillRect(sx, sy, 2 + rand() * 4, 2);
       }
     }
@@ -860,7 +961,7 @@ function buildIstrianTrimCanvas(): HTMLCanvasElement {
   const rowH = size / rows;
   const colW = size / cols;
   const gap = 4;
-  const stones = ['#f4f0e8', '#ece7dc', '#f7f5ef', '#e6e0d4'];
+  const stones = ['#f6f2e9', '#efeae0', '#faf8f3', '#eae4d8'];
 
   for (let r = 0; r < rows; r++) {
     const offset = r % 2 === 1 ? colW * 0.5 : 0;
@@ -870,20 +971,44 @@ function buildIstrianTrimCanvas(): HTMLCanvasElement {
       const w = colW - gap;
       const h = rowH - gap;
 
-      ctx.fillStyle = stones[Math.floor(rand() * stones.length)] ?? '#f4f0e8';
+      ctx.fillStyle = stones[Math.floor(rand() * stones.length)] ?? '#f6f2e9';
       ctx.fillRect(x, y, w, h);
 
-      // Crisp dressed-stone edge highlight
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+      // Soft sunlit Venetian Istrian marble veining
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 2, y + 2, w - 4, h - 4);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(176, 166, 148, 0.22)';
+      ctx.lineWidth = 1.4;
+      for (let v = 0; v < 2; v++) {
+        ctx.beginPath();
+        const vy = y + 18 + rand() * (h - 36);
+        ctx.moveTo(x, vy);
+        ctx.bezierCurveTo(
+          x + w * 0.35,
+          vy + (rand() - 0.5) * 26,
+          x + w * 0.68,
+          vy + (rand() - 0.5) * 26,
+          x + w,
+          vy + (rand() - 0.5) * 18
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Crisp dressed-stone edge highlight & bevel shadow
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
       ctx.fillRect(x + 2, y + 2, w - 4, 4);
-      ctx.fillStyle = 'rgba(130, 120, 102, 0.22)';
+      ctx.fillRect(x + 2, y + 2, 3, h - 5);
+      ctx.fillStyle = 'rgba(130, 120, 102, 0.24)';
       ctx.fillRect(x + 2, y + h - 4, w - 4, 3);
 
       // Fine limestone salt & fossil speckles
       for (let s = 0; s < 18; s++) {
         const sx = x + 6 + rand() * (w - 14);
         const sy = y + 6 + rand() * (h - 14);
-        ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 255, 255, 0.24)' : 'rgba(148, 138, 120, 0.12)';
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 255, 255, 0.28)' : 'rgba(148, 138, 120, 0.13)';
         ctx.fillRect(sx, sy, 3 + rand() * 5, 2);
       }
     }
@@ -897,52 +1022,88 @@ function buildHerringboneBrickCanvas(): HTMLCanvasElement {
   const [canvas, ctx] = makeCanvas(size, size);
   const rand = createRng(55213);
 
-  // Warm sandy lime mortar bed
-  ctx.fillStyle = '#c8b498';
+  // Warm sunlit sandy-ivory lime mortar bed
+  ctx.fillStyle = '#dfd0b8';
   ctx.fillRect(0, 0, size, size);
 
   const unit = 32;
-  const brickLen = unit * 2 - 4;
-  const brickWid = unit - 4;
-  const tones = ['#b5553b', '#a34831', '#c46447', '#943e29', '#b85c42'];
+  const grid = size / unit; // 16 (divisible by 4 for seamless periodic herringbone)
+  const gap = 4;
+  const brickLen = unit * 2 - gap;
+  const brickWid = unit - gap;
+  // Warm sunlit Venetian terracotta-rose brick palette for +12m roof terraces & bistro patios
+  const tones = ['#d47a63', '#c86c56', '#de8870', '#bf644f', '#d9816a', '#cf735c'];
 
-  for (let gy = 0; gy < size / unit; gy++) {
-    for (let gx = 0; gx < size / unit; gx++) {
-      const horizontal = (gx + gy) % 2 === 0;
-      const bx = gx * unit + 2;
-      const by = gy * unit + 2;
+  const drawBrick = (x: number, y: number, w: number, h: number, tone: string, speckleSeed: number): void => {
+    const bRand = createRng(speckleSeed);
+    ctx.fillStyle = tone;
+    ctx.fillRect(x, y, w, h);
 
-      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#b5553b';
-      if (horizontal) {
-        ctx.fillRect(bx, by, brickLen, brickWid);
-        ctx.fillStyle = 'rgba(255, 224, 192, 0.16)';
-        ctx.fillRect(bx + 1, by + 1, brickLen - 2, 3);
-        ctx.fillStyle = 'rgba(54, 18, 10, 0.22)';
-        ctx.fillRect(bx + 1, by + brickWid - 3, brickLen - 2, 2);
-      } else {
-        ctx.fillRect(bx, by, brickWid, brickLen);
-        ctx.fillStyle = 'rgba(255, 224, 192, 0.16)';
-        ctx.fillRect(bx + 1, by + 1, brickWid - 2, 3);
-        ctx.fillStyle = 'rgba(54, 18, 10, 0.22)';
-        ctx.fillRect(bx + 1, by + brickLen - 3, brickWid - 2, 2);
+    // Sunlit top/left edge highlight & soft lower shadow
+    ctx.fillStyle = 'rgba(255, 238, 224, 0.24)';
+    ctx.fillRect(x + 1, y + 1, w - 2, 3);
+    ctx.fillRect(x + 1, y + 1, 2, h - 2);
+    ctx.fillStyle = 'rgba(92, 38, 26, 0.18)';
+    ctx.fillRect(x + 1, y + h - 3, w - 2, 2);
+
+    // Subtle fired-clay mineral mottling
+    for (let s = 0; s < 5; s++) {
+      const sx = x + 4 + bRand() * Math.max(4, w - 10);
+      const sy = y + 4 + bRand() * Math.max(4, h - 10);
+      ctx.fillStyle = bRand() > 0.5 ? 'rgba(255, 232, 214, 0.14)' : 'rgba(110, 44, 30, 0.12)';
+      ctx.fillRect(sx, sy, 3 + bRand() * 4, 2 + bRand() * 3);
+    }
+  };
+
+  for (let gy = 0; gy < grid; gy++) {
+    for (let gx = 0; gx < grid; gx++) {
+      const phase = (gx + gy) % 4;
+      if (phase !== 0 && phase !== 2) {
+        continue;
+      }
+      const horizontal = phase === 0;
+      const bx = gx * unit + gap * 0.5;
+      const by = gy * unit + gap * 0.5;
+      const bw = horizontal ? brickLen : brickWid;
+      const bh = horizontal ? brickWid : brickLen;
+      const tone = tones[Math.floor(rand() * tones.length)] ?? '#d47a63';
+      const seed = 55213 + gy * 97 + gx * 31;
+
+      drawBrick(bx, by, bw, bh, tone, seed);
+      // Wrap across periodic tile boundaries for zero-seam tiling
+      if (bx + bw > size) {
+        drawBrick(bx - size, by, bw, bh, tone, seed);
+      }
+      if (by + bh > size) {
+        drawBrick(bx, by - size, bw, bh, tone, seed);
+      }
+      if (bx + bw > size && by + bh > size) {
+        drawBrick(bx - size, by - size, bw, bh, tone, seed);
       }
     }
   }
 
-  // Subtle foot-worn dust patina across tiles
-  for (let i = 0; i < 450; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(244, 228, 198, 0.08)' : 'rgba(62, 32, 18, 0.08)';
+  // Subtle sunlit lime-dust patina across terrace bricks
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(250, 238, 218, 0.10)' : 'rgba(118, 52, 36, 0.07)';
     ctx.fillRect(rand() * size, rand() * size, 3 + rand() * 5, 2 + rand() * 4);
   }
 
   return canvas;
 }
 
+interface VenetianWallOptions {
+  brickPatches?: number;
+  hairlinePatina?: boolean;
+  dadoBase?: string;
+}
+
 function buildVenetianWallCanvas(
   stuccoBase: string,
   stuccoDark: string,
   stuccoLight: string,
-  seed: number
+  seed: number,
+  options?: VenetianWallOptions
 ): HTMLCanvasElement {
   const size = 512;
   const [canvas, ctx] = makeCanvas(size, size);
@@ -968,8 +1129,26 @@ function buildVenetianWallCanvas(
   }
   ctx.globalAlpha = 1.0;
 
+  // Delicate hairline plaster patina & weathering streaks
+  if (options?.hairlinePatina) {
+    ctx.strokeStyle = 'rgba(78, 52, 36, 0.16)';
+    ctx.lineWidth = 1.2;
+    for (let h = 0; h < 18; h++) {
+      let x = 20 + rand() * (size - 40);
+      let y = 32 + rand() * (dadoTop - 90);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let seg = 0; seg < 4; seg++) {
+        x += (rand() - 0.5) * 28;
+        y += 10 + rand() * 18;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
   // Peeling plaster patches revealing weathered Venetian red brickwork underneath
-  const brickPatches = 5;
+  const brickPatches = options?.brickPatches ?? 5;
   for (let p = 0; p < brickPatches; p++) {
     const cx = 48 + rand() * (size - 120);
     const cy = 60 + rand() * (dadoTop - 130);
@@ -995,19 +1174,21 @@ function buildVenetianWallCanvas(
     }
   }
 
-  // Istrian limestone mid-belt & salt-weathered base dado
+  // Istrian limestone / travertine mid-belt & salt-weathered base dado
   ctx.fillStyle = '#ddd6c7';
   ctx.fillRect(0, dadoTop - 12, size, 12);
   ctx.fillStyle = '#9c9281';
   ctx.fillRect(0, dadoTop, size, 4);
 
-  ctx.fillStyle = '#eae4d7';
+  ctx.fillStyle = options?.dadoBase ?? '#eae4d7';
   ctx.fillRect(0, dadoTop + 4, size, size - (dadoTop + 4));
   ctx.fillStyle = '#cbc2b1';
   for (let x = 0; x < size; x += 128) {
     ctx.fillRect(x, dadoTop + 4, 3, size - (dadoTop + 4));
   }
-  // Subtle canal waterline moss tint at very bottom
+  ctx.fillRect(0, dadoTop + Math.round((size - dadoTop) * 0.5), size, 2);
+
+  // Subtle canal waterline moss & salt tint at very bottom
   const mossGrad = ctx.createLinearGradient(0, size - 26, 0, size);
   mossGrad.addColorStop(0, 'rgba(42, 82, 64, 0)');
   mossGrad.addColorStop(1, 'rgba(34, 72, 54, 0.34)');
@@ -1213,7 +1394,362 @@ function buildMarbleCheckerboardCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-export function createAlleyTextures(maxAnisotropy = 4): AlleyTextureSet {
+function drawIstrianInlayBand(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  // Subtle weathered mortar seam flanking warm-ivory Istrian stone
+  ctx.fillStyle = '#9e9586';
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = '#dfd6c5';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(252, 248, 238, 0.26)';
+  ctx.fillRect(x + 1, y + 1, Math.max(2, w - 2), Math.min(3, Math.max(1, h - 2)));
+  ctx.fillStyle = 'rgba(98, 90, 78, 0.20)';
+  ctx.fillRect(x + 1, y + h - 2, Math.max(2, w - 2), 1.5);
+}
+
+function buildPiazzaInlayCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(94117);
+
+  // Soft weathered warm-taupe mortar bed
+  ctx.fillStyle = '#4d4841';
+  ctx.fillRect(0, 0, size, size);
+
+  // Warm sunlit Venetian trachyte stone flagstones (taupe-slate, never dark charcoal)
+  const rows = 8;
+  const cols = 4;
+  const rowH = size / rows;
+  const colW = size / cols;
+  const gap = 3;
+  const trachyte = ['#635d55', '#6c665d', '#5c564f', '#736c62'];
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? colW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset + gap * 0.5;
+      const y = r * rowH + gap * 0.5;
+      const w = colW - gap;
+      const h = rowH - gap;
+
+      ctx.fillStyle = trachyte[Math.floor(rand() * trachyte.length)] ?? '#635d55';
+      ctx.fillRect(x, y, w, h);
+
+      // Gentle foot-polished sunlit sheen
+      const sheen = ctx.createRadialGradient(
+        x + w * 0.5,
+        y + h * 0.5,
+        3,
+        x + w * 0.5,
+        y + h * 0.5,
+        w * 0.65
+      );
+      sheen.addColorStop(0, 'rgba(242, 234, 220, 0.09)');
+      sheen.addColorStop(1, 'rgba(46, 42, 36, 0.06)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.fillStyle = 'rgba(246, 240, 228, 0.14)';
+      ctx.fillRect(x + 2, y + 2, w - 4, 2.5);
+      ctx.fillStyle = 'rgba(44, 40, 35, 0.18)';
+      ctx.fillRect(x + 2, y + h - 3, w - 4, 2);
+
+      for (let s = 0; s < 10; s++) {
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(240, 232, 218, 0.08)' : 'rgba(56, 51, 45, 0.12)';
+        ctx.fillRect(x + 6 + rand() * (w - 14), y + 6 + rand() * (h - 14), 2 + rand() * 3, 2);
+      }
+    }
+  }
+
+  // Refined 14px warm-ivory Istrian stone geometric outer border bands (Piazza San Marco motif)
+  const bandW = 14;
+  drawIstrianInlayBand(ctx, 0, 0, size, bandW);
+  drawIstrianInlayBand(ctx, 0, size - bandW, size, bandW);
+  drawIstrianInlayBand(ctx, 0, 0, bandW, size);
+  drawIstrianInlayBand(ctx, size - bandW, 0, bandW, size);
+
+  // Subtle ashlar mortar seams along the 14px warm-ivory Istrian border bands
+  ctx.fillStyle = '#9e9586';
+  for (let p = 64; p < size; p += 64) {
+    ctx.fillRect(p, 0, 2, bandW);
+    ctx.fillRect(p, size - bandW, 2, bandW);
+    ctx.fillRect(0, p, bandW, 2);
+    ctx.fillRect(size - bandW, p, bandW, 2);
+  }
+
+  // Subtle inner Istrian diamond medallion (understated, never stark white)
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(Math.PI * 0.25);
+  drawIstrianInlayBand(ctx, -38, -38, 76, 76);
+  ctx.fillStyle = '#6c665d';
+  ctx.fillRect(-28, -28, 56, 56);
+  ctx.strokeStyle = '#9e9586';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-28, -28, 56, 56);
+  ctx.strokeStyle = '#dfd6c5';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(-14, -14, 28, 28);
+  ctx.restore();
+
+  return canvas;
+}
+
+function buildCanalBedCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(73319);
+
+  // Submerged lagoon sand & teal-olive silt bed
+  const bg = ctx.createLinearGradient(0, 0, size, size);
+  bg.addColorStop(0, '#305953');
+  bg.addColorStop(0.5, '#3b685f');
+  bg.addColorStop(1, '#2a504b');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft sandy lagoon patches
+  for (let i = 0; i < 60; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const r = 24 + rand() * 52;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, r);
+    g.addColorStop(0, rand() > 0.45 ? 'rgba(132, 136, 102, 0.24)' : 'rgba(22, 62, 58, 0.28)');
+    g.addColorStop(1, 'rgba(48, 89, 83, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Mossy Venetian river cobblestones & warm/teal lagoon pebbles
+  const pebbleTones = ['#466556', '#58715f', '#6b7964', '#395248', '#7d7a64', '#4d6f67'];
+  for (let i = 0; i < 340; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const rx = 7 + rand() * 14;
+    const ry = 5 + rand() * 11;
+    const rot = rand() * Math.PI;
+    const tone = pebbleTones[Math.floor(rand() * pebbleTones.length)] ?? '#466556';
+
+    // Submerged shadow + mossy rim
+    ctx.fillStyle = 'rgba(14, 34, 32, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(px + 2, py + 2, rx + 1, ry + 1, rot, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = tone;
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft caustic/mineral highlight on stone crown
+    ctx.fillStyle = 'rgba(176, 224, 206, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(px - rx * 0.22, py - ry * 0.22, rx * 0.48, ry * 0.42, rot, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fine sand grains & shell flecks
+  for (let i = 0; i < 650; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(205, 200, 164, 0.20)' : 'rgba(16, 40, 38, 0.22)';
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  return canvas;
+}
+
+function buildStuccoBumpCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(11801);
+
+  const dadoTop = Math.round(size * 0.78);
+  ctx.fillStyle = 'rgb(142, 142, 142)';
+  ctx.fillRect(0, 0, size, size);
+
+  // Top cornice relief
+  ctx.fillStyle = 'rgb(204, 204, 204)';
+  ctx.fillRect(0, 0, size, 9);
+  ctx.fillStyle = 'rgb(82, 82, 82)';
+  ctx.fillRect(0, 9, size, 3);
+
+  // Broad trowel relief & plaster micro-pitting
+  for (let i = 0; i < 650; i++) {
+    const px = rand() * size;
+    const py = 12 + rand() * (dadoTop - 20);
+    const v = rand() > 0.48 ? 154 + Math.floor(rand() * 24) : 112 + Math.floor(rand() * 22);
+    ctx.fillStyle = `rgba(${v}, ${v}, ${v}, 0.28)`;
+    ctx.fillRect(px, py, 5 + rand() * 14, 2 + rand() * 6);
+  }
+
+  for (let i = 0; i < 420; i++) {
+    const px = rand() * size;
+    const py = 12 + rand() * (dadoTop - 16);
+    const v = rand() > 0.5 ? 88 : 182;
+    ctx.fillStyle = `rgba(${v}, ${v}, ${v}, 0.35)`;
+    ctx.fillRect(px, py, 2, 2);
+  }
+
+  // Mid-belt molding & crisp horizontal/vertical dado joint lines
+  ctx.fillStyle = 'rgb(198, 198, 198)';
+  ctx.fillRect(0, dadoTop - 6, size, 6);
+  ctx.fillStyle = 'rgb(64, 64, 64)';
+  ctx.fillRect(0, dadoTop, size, 3);
+
+  ctx.fillStyle = 'rgb(160, 160, 160)';
+  ctx.fillRect(0, dadoTop + 3, size, size - (dadoTop + 3));
+
+  ctx.fillStyle = 'rgb(70, 70, 70)';
+  for (let x = 0; x < size; x += 64) {
+    ctx.fillRect(x, dadoTop + 3, 2, size - (dadoTop + 3));
+  }
+  ctx.fillRect(0, dadoTop + Math.round((size - dadoTop) * 0.5), size, 2);
+
+  return canvas;
+}
+
+function buildStoneBumpCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(22907);
+
+  // Deep recessed mortar grooves
+  ctx.fillStyle = 'rgb(36, 36, 36)';
+  ctx.fillRect(0, 0, size, size);
+
+  const rows = 8;
+  const cols = 4;
+  const rowH = size / rows;
+  const colW = size / cols;
+  const gap = 3;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? colW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset + gap * 0.5;
+      const y = r * rowH + gap * 0.5;
+      const w = colW - gap;
+      const h = rowH - gap;
+
+      const baseV = 166 + Math.floor(rand() * 26);
+      ctx.fillStyle = `rgb(${baseV}, ${baseV}, ${baseV})`;
+      ctx.fillRect(x, y, w, h);
+
+      // Crisp chiseled bevel highlight & chamfer shadow
+      ctx.fillStyle = 'rgb(222, 222, 222)';
+      ctx.fillRect(x + 1, y + 1, w - 2, 2);
+      ctx.fillRect(x + 1, y + 1, 2, h - 2);
+      ctx.fillStyle = 'rgb(108, 108, 108)';
+      ctx.fillRect(x + 1, y + h - 3, w - 2, 2);
+      ctx.fillRect(x + w - 3, y + 1, 2, h - 2);
+
+      // Fine stone mineral pitting
+      for (let s = 0; s < 10; s++) {
+        const v = rand() > 0.5 ? 202 : 124;
+        ctx.fillStyle = `rgb(${v}, ${v}, ${v})`;
+        ctx.fillRect(x + 3 + rand() * (w - 7), y + 3 + rand() * (h - 7), 2, 2);
+      }
+    }
+  }
+
+  return canvas;
+}
+
+function buildRoofBumpCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+
+  const cols = 8;
+  const rows = 4;
+  const colW = size / cols;
+  const rowH = size / rows;
+
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  for (let py = 0; py < size; py++) {
+    const rowLocal = (py % rowH) / rowH;
+    // Course overlap shadow step at the bottom of each terracotta barrel course
+    const courseStep = rowLocal > 0.88 ? 0.42 : 0.92 + 0.08 * (1.0 - rowLocal);
+
+    for (let px = 0; px < size; px++) {
+      const colLocal = (px % colW) / colW;
+      // Strong vertical fluted half-cylinder profile for coppi veneziani barrel tiles
+      const flute = Math.sin(colLocal * Math.PI);
+      const val = Math.round(Math.max(24, Math.min(248, (46 + 198 * flute) * courseStep)));
+
+      const idx = (py * size + px) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+function buildWoodBumpCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(33409);
+
+  ctx.fillStyle = 'rgb(148, 148, 148)';
+  ctx.fillRect(0, 0, size, size);
+
+  const plankCount = 4;
+  const plankH = size / plankCount;
+
+  for (let i = 0; i < plankCount; i++) {
+    const py = i * plankH;
+    const baseV = 142 + Math.floor(rand() * 20);
+    ctx.fillStyle = `rgb(${baseV}, ${baseV}, ${baseV})`;
+    ctx.fillRect(0, py, size, plankH - 3);
+
+    // Horizontal woodgrain streaks
+    for (let g = 0; g < 22; g++) {
+      const gy = py + 4 + rand() * (plankH - 10);
+      const v = rand() > 0.5 ? 178 : 114;
+      ctx.strokeStyle = `rgba(${v}, ${v}, ${v}, 0.45)`;
+      ctx.lineWidth = 1 + rand() * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.bezierCurveTo(
+        size * 0.33,
+        gy + (rand() - 0.5) * 6,
+        size * 0.66,
+        gy + (rand() - 0.5) * 6,
+        size,
+        gy
+      );
+      ctx.stroke();
+    }
+
+    // Plank bevel + deep dark horizontal plank seam
+    ctx.fillStyle = 'rgb(196, 196, 196)';
+    ctx.fillRect(0, py + 1, size, 2);
+    ctx.fillStyle = 'rgb(96, 96, 96)';
+    ctx.fillRect(0, py + plankH - 5, size, 2);
+    ctx.fillStyle = 'rgb(34, 34, 34)';
+    ctx.fillRect(0, py + plankH - 3, size, 3);
+  }
+
+  return canvas;
+}
+
+export function createAlleyTextures(
+  maxAnisotropy = 4,
+  lowPower = false
+): AlleyTextureSet {
   if (typeof document === 'undefined') {
     return {
       cobblestone: null,
@@ -1253,6 +1789,15 @@ export function createAlleyTextures(maxAnisotropy = 4): AlleyTextureSet {
       haussmannLimestone: null,
       zincMansard: null,
       marbleCheckerboard: null,
+      venetianRose: null,
+      venetianCream: null,
+      venetianOchre: null,
+      piazzaInlay: null,
+      canalBed: null,
+      stuccoBump: null,
+      stoneBump: null,
+      roofBump: null,
+      woodBump: null,
       dispose: () => {},
     };
   }
@@ -1266,7 +1811,20 @@ export function createAlleyTextures(maxAnisotropy = 4): AlleyTextureSet {
   };
   const makeWebP = (canvas: HTMLCanvasElement, rx: number, ry: number): THREE.CanvasTexture => {
     const tex = make(canvas, rx, ry);
-    upgradeCanvasToWebP(canvas, tex, () => disposed);
+    if (!lowPower) {
+      upgradeCanvasToWebP(canvas, tex, () => disposed);
+    }
+    return tex;
+  };
+  const makeBump = (canvas: HTMLCanvasElement, rx: number, ry: number): THREE.CanvasTexture => {
+    const tex = configureTexture(
+      new THREE.CanvasTexture(canvas),
+      rx,
+      ry,
+      maxAnisotropy,
+      THREE.NoColorSpace
+    );
+    tracked.push(tex);
     return tex;
   };
 
@@ -1303,7 +1861,7 @@ export function createAlleyTextures(maxAnisotropy = 4): AlleyTextureSet {
   );
   const wallCreamTall = cloneWithRepeat(wallCream, 2, 1, maxAnisotropy, tracked);
 
-  const roofTile = make(buildRoofTileCanvas(), 3, 2);
+  const roofTile = makeWebP(buildRoofTileCanvas(), 3, 2);
   const archTravertine = make(buildArchTravertineCanvas(), 1, 3);
   const awningTerracotta = make(buildAwningCanvas('#c26a4a'), 3, 1);
   const awningOlive = make(buildAwningCanvas('#3d5a45'), 3, 1);
@@ -1337,6 +1895,40 @@ export function createAlleyTextures(maxAnisotropy = 4): AlleyTextureSet {
   const haussmannLimestone = makeWebP(buildHaussmannLimestoneCanvas(), 2, 1.4);
   const zincMansard = makeWebP(buildZincMansardCanvas(), 3, 2);
   const marbleCheckerboard = makeWebP(buildMarbleCheckerboardCanvas(), 14, 14);
+
+  // 3A Venice Map Redesign diffuse + linear bump maps
+  const venetianRose = makeWebP(
+    buildVenetianWallCanvas('#d48672', '#bf715e', '#e29a87', 43313, {
+      brickPatches: 3,
+      hairlinePatina: true,
+    }),
+    2,
+    1.2
+  );
+  const venetianCream = makeWebP(
+    buildVenetianWallCanvas('#ede0c8', '#dccbb0', '#f6ecda', 44417, {
+      brickPatches: 0,
+      hairlinePatina: true,
+      dadoBase: '#e4d8c2',
+    }),
+    2,
+    1.2
+  );
+  const venetianOchre = makeWebP(
+    buildVenetianWallCanvas('#dfaa4b', '#c89236', '#ecc068', 45523, {
+      brickPatches: 4,
+      hairlinePatina: true,
+    }),
+    2,
+    1.2
+  );
+  const piazzaInlay = makeWebP(buildPiazzaInlayCanvas(), 16, 16);
+  const canalBed = makeWebP(buildCanalBedCanvas(), 4, 18);
+
+  const stuccoBump = lowPower ? null : makeBump(buildStuccoBumpCanvas(), 2, 1.2);
+  const stoneBump = lowPower ? null : makeBump(buildStoneBumpCanvas(), 24, 24);
+  const roofBump = lowPower ? null : makeBump(buildRoofBumpCanvas(), 3, 2);
+  const woodBump = lowPower ? null : makeBump(buildWoodBumpCanvas(), 1, 1);
 
   return {
     cobblestone,
@@ -1376,6 +1968,15 @@ export function createAlleyTextures(maxAnisotropy = 4): AlleyTextureSet {
     haussmannLimestone,
     zincMansard,
     marbleCheckerboard,
+    venetianRose,
+    venetianCream,
+    venetianOchre,
+    piazzaInlay,
+    canalBed,
+    stuccoBump,
+    stoneBump,
+    roofBump,
+    woodBump,
     dispose: () => {
       disposed = true;
       for (const tex of tracked) {

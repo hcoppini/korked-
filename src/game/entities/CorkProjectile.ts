@@ -1238,7 +1238,8 @@ function findClosestSweptWallHitShared(
         if (tFloor <= maxDist && tFloor < bestStopDist) {
           const hx = origin.x + dir.x * tFloor;
           const hz = origin.z + dir.z * tFloor;
-          if (Math.abs(hx) <= 25.5 && Math.abs(hz) <= 25.5) {
+          const floorHalf = GameConfig.arena.halfSize + 0.5;
+          if (Math.abs(hx) <= floorHalf && Math.abs(hz) <= floorHalf) {
             bestStopDist = tFloor;
             outHitPoint.set(hx, 0, hz);
             outNormal.set(0, 1, 0);
@@ -2943,6 +2944,7 @@ export class CorkProjectile {
     // horizontal skim WITH horizontal magnetism and WITHOUT consuming a wall bounce
     const isRailgunFloorSkim =
       this.mode === 'railgun' &&
+      this.bounceCount === 0 &&
       wallNormal.y > 0.7 &&
       this.velocity.y < -1e-4;
     const isSnapFloorGraze =

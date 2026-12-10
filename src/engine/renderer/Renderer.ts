@@ -9,6 +9,8 @@ export class Renderer {
 
   private container: HTMLElement;
   private readonly isTouchDevice: boolean;
+  private readonly isSoftwareRenderer: boolean;
+  private shadowWarmupFrames = 2;
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private fillLight!: THREE.DirectionalLight;
@@ -17,6 +19,8 @@ export class Renderer {
   private skyMat: THREE.MeshBasicMaterial | null = null;
   private skyTex: THREE.CanvasTexture | null = null;
   private skyCanvas: HTMLCanvasElement | null = null;
+  private pmremGenerator: THREE.PMREMGenerator | null = null;
+  private envRT: THREE.WebGLRenderTarget | null = null;
   private disposed = false;
 
   private readonly handleResize = (): void => {
@@ -44,25 +48,51 @@ export class Renderer {
       GameConfig.player.baseFov,
       width / height,
       0.1,
-      160
+      680
     );
 
+    this.isSoftwareRenderer = Renderer.probeSoftwareRenderer();
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !this.isSoftwareRenderer,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = !this.isTouchDevice;
-    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.shadowMap.type = this.isSoftwareRenderer
+      ? THREE.BasicShadowMap
+      : THREE.PCFSoftShadowMap;
+    if (this.isSoftwareRenderer) {
+      // Bake crisp architectural shadows once on load/world switch instead of re-rasterizing 100% static buildings every frame on CPU WebGL
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
 
     this.container.appendChild(this.renderer.domElement);
 
     this.setupLighting();
     this.setupSkybox();
     this.setupResize();
+  }
+
+  private static probeSoftwareRenderer(): boolean {
+    try {
+      if (typeof document === 'undefined') return false;
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return false;
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = String(
+        dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+      );
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /swiftshader|llvmpipe|software|mesa offscreen/i.test(name);
+    } catch {
+      return false;
+    }
   }
 
   private static detectTouchDevice(): boolean {
@@ -76,6 +106,9 @@ export class Renderer {
 
   private getTargetPixelRatio(): number {
     const dpr = (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    if (this.isSoftwareRenderer) {
+      return Math.min(dpr, 0.65);
+    }
     return Math.min(dpr, this.isTouchDevice ? 1.5 : 2);
   }
 
@@ -86,41 +119,195 @@ export class Renderer {
   }
 
   private setupLighting(): void {
-    // Golden-hour Rome sky/ground ambient bounce
+    // Golden-hour sky/ground ambient bounce
     this.hemiLight = new THREE.HemisphereLight(
       GameConfig.colors.romeHemiSky,
       GameConfig.colors.romeHemiGround,
-      0.9
+      this.isSoftwareRenderer ? 1.08 : 0.85
     );
     this.scene.add(this.hemiLight);
 
-    // Primary warm directional sunlight with full arena shadow coverage
-    this.sunLight = new THREE.DirectionalLight(GameConfig.colors.romeSun, 1.25);
-    this.sunLight.position.set(28, 46, 22);
+    // Primary warm golden directional sunlight covering the full 144m x 144m arena
+    this.sunLight = new THREE.DirectionalLight(GameConfig.colors.romeSun, 2.35);
+    this.sunLight.position.set(-48, 68, 38);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
-    this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 120;
-    this.sunLight.shadow.camera.left = -56;
-    this.sunLight.shadow.camera.right = 56;
-    this.sunLight.shadow.camera.top = 56;
-    this.sunLight.shadow.camera.bottom = -56;
-    this.sunLight.shadow.bias = -0.0008;
-    this.sunLight.shadow.normalBias = 0.02;
+    const shadowRes = this.isTouchDevice || this.isSoftwareRenderer ? 1024 : 2048;
+    this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+    this.sunLight.shadow.camera.near = 5;
+    this.sunLight.shadow.camera.far = 220;
+    this.sunLight.shadow.camera.left = -88;
+    this.sunLight.shadow.camera.right = 88;
+    this.sunLight.shadow.camera.top = 88;
+    this.sunLight.shadow.camera.bottom = -88;
+    this.sunLight.shadow.bias = -0.00045;
+    this.sunLight.shadow.normalBias = 0.038;
     this.scene.add(this.sunLight);
 
-    // Subtle unshadowed warm bounce fill for shaded alley corners (0 shadow-pass cost)
-    this.fillLight = new THREE.DirectionalLight(0xf6b93b, 0.22);
-    this.fillLight.position.set(-18, 12, -16);
+    // Cool-emerald lagoon/sky bounce fill so shadow faces glow with Mediterranean light
+    this.fillLight = new THREE.DirectionalLight(0x7fd8d2, this.isSoftwareRenderer ? 0.44 : 0.32);
+    this.fillLight.position.set(42, 18, -36);
     this.fillLight.castShadow = false;
     this.scene.add(this.fillLight);
   }
 
+  private buildEnvironmentMap(worldId: WorldId): void {
+    if (this.disposed || this.isSoftwareRenderer) {
+      return;
+    }
+
+    const configs: Record<
+      WorldId,
+      {
+        zenith: number;
+        horizon: number;
+        nadir: number;
+        sunColor: number;
+        sunIntensity: number;
+        sunPos: readonly [number, number, number];
+        sidePanelA: number;
+        sidePanelB: number;
+        bottomPanel: number;
+      }
+    > = {
+      venice: {
+        zenith: 0x1f5fa6,
+        horizon: 0xf6e2be,
+        nadir: 0x1b7a74,
+        sunColor: 0xfff2cf,
+        sunIntensity: 4.2,
+        sunPos: [-24, 34, 19],
+        sidePanelA: 0xd97d48, // Warm terracotta facade bounce
+        sidePanelB: 0xeab66a, // Sunlit ochre bounce
+        bottomPanel: 0x1f8e88, // Emerald-blue Venetian lagoon bounce
+      },
+      paris: {
+        zenith: 0x3a2b52,
+        horizon: 0xf0a36e,
+        nadir: 0x3c344d,
+        sunColor: 0xffe4b8,
+        sunIntensity: 3.4,
+        sunPos: [20, 22, 24],
+        sidePanelA: 0xc96b7a, // Dusk rose bounce
+        sidePanelB: 0x4b5c8a, // Twilight slate-blue bounce
+        bottomPanel: 0x38324a,
+      },
+      cathedral: {
+        zenith: 0x1c212c,
+        horizon: 0x5c6478,
+        nadir: 0x222733,
+        sunColor: 0xffe8a6,
+        sunIntensity: 2.8,
+        sunPos: [18, 30, 18],
+        sidePanelA: 0xd9a854, // Stormy gold-break bounce
+        sidePanelB: 0x434c5e, // Cool storm stone bounce
+        bottomPanel: 0x252b36,
+      },
+    };
+
+    const cfg = configs[worldId];
+    const envScene = new THREE.Scene();
+    const disposables: Array<{ dispose(): void }> = [];
+
+    try {
+      if (!this.pmremGenerator) {
+        this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      }
+
+      // Procedural gradient sky dome for ambient IBL dome radiance
+      const domeGeo = new THREE.SphereGeometry(40, 24, 16);
+      const posAttr = domeGeo.attributes.position;
+      const colors = new Float32Array(posAttr.count * 3);
+      const zenithCol = new THREE.Color(cfg.zenith);
+      const horizonCol = new THREE.Color(cfg.horizon);
+      const nadirCol = new THREE.Color(cfg.nadir);
+      const tempCol = new THREE.Color();
+
+      for (let i = 0; i < posAttr.count; i++) {
+        const ny = posAttr.getY(i) / 40;
+        if (ny >= 0) {
+          tempCol.copy(horizonCol).lerp(zenithCol, Math.pow(ny, 0.55));
+        } else {
+          tempCol.copy(horizonCol).lerp(nadirCol, Math.pow(-ny, 0.65));
+        }
+        colors[i * 3] = tempCol.r;
+        colors[i * 3 + 1] = tempCol.g;
+        colors[i * 3 + 2] = tempCol.b;
+      }
+      domeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const domeMat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.BackSide,
+        depthWrite: false,
+      });
+      disposables.push(domeGeo, domeMat);
+      envScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+      // Bright HDR-boosted sun disc for crisp PBR specular highlights
+      const sunGeo = new THREE.CircleGeometry(6.8, 24);
+      const sunMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(cfg.sunColor).multiplyScalar(cfg.sunIntensity),
+        side: THREE.DoubleSide,
+      });
+      disposables.push(sunGeo, sunMat);
+      const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+      sunMesh.position.set(cfg.sunPos[0], cfg.sunPos[1], cfg.sunPos[2]);
+      sunMesh.lookAt(0, 0, 0);
+      envScene.add(sunMesh);
+
+      // Warm side bounce panels & bottom lagoon/ground panel
+      const panelGeo = new THREE.PlaneGeometry(34, 16);
+      disposables.push(panelGeo);
+
+      const panelSpecs: readonly { pos: readonly [number, number, number]; color: number; mult: number }[] = [
+        { pos: [26, 2, 0], color: cfg.sidePanelA, mult: 1.35 },
+        { pos: [-26, 2, 0], color: cfg.sidePanelB, mult: 1.25 },
+        { pos: [0, 2, -26], color: cfg.sidePanelA, mult: 1.15 },
+        { pos: [0, 2, 26], color: cfg.sidePanelB, mult: 1.2 },
+      ];
+      for (const spec of panelSpecs) {
+        const panelMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(spec.color).multiplyScalar(spec.mult),
+          side: THREE.DoubleSide,
+        });
+        disposables.push(panelMat);
+        const panel = new THREE.Mesh(panelGeo, panelMat);
+        panel.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+        panel.lookAt(0, 0, 0);
+        envScene.add(panel);
+      }
+
+      const bottomGeo = new THREE.PlaneGeometry(56, 56);
+      const bottomMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(cfg.bottomPanel).multiplyScalar(1.2),
+        side: THREE.DoubleSide,
+      });
+      disposables.push(bottomGeo, bottomMat);
+      const bottomPanel = new THREE.Mesh(bottomGeo, bottomMat);
+      bottomPanel.position.set(0, -18, 0);
+      bottomPanel.rotation.x = -Math.PI / 2;
+      envScene.add(bottomPanel);
+
+      const nextEnvRT = this.pmremGenerator.fromScene(envScene, 0.035);
+      if (this.envRT) {
+        this.envRT.dispose();
+      }
+      this.envRT = nextEnvRT;
+      this.scene.environment = nextEnvRT.texture;
+    } catch {
+      // Restricted software/headless WebGL contexts may lack float texture extensions
+    } finally {
+      for (const resource of disposables) {
+        resource.dispose();
+      }
+    }
+  }
+
   private setupSkybox(): void {
+    this.buildEnvironmentMap('venice');
     if (typeof document === 'undefined') return;
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 256;
+    canvas.width = 1024;
+    canvas.height = 512;
     this.skyCanvas = canvas;
 
     this.paintSkybox('venice');
@@ -130,7 +317,7 @@ export class Renderer {
     this.skyTex.wrapS = THREE.RepeatWrapping;
     this.skyTex.wrapT = THREE.ClampToEdgeWrapping;
 
-    this.skyGeo = new THREE.SphereGeometry(118, 24, 16);
+    this.skyGeo = new THREE.SphereGeometry(560, 32, 20);
     this.skyMat = new THREE.MeshBasicMaterial({
       map: this.skyTex,
       side: THREE.BackSide,
@@ -152,6 +339,14 @@ export class Renderer {
 
     const w = canvas.width;
     const h = canvas.height;
+    const sx = w / 512;
+    const sy = h / 256;
+
+    // Match Venice sun dome corona to directional sunLight (-48, 68, 38) in equirectangular UV space
+    const venicePhi = Math.atan2(38, 48);
+    const veniceTheta = Math.acos(68 / Math.hypot(-48, 68, 38));
+    const veniceSunX = (venicePhi / (Math.PI * 2)) * w;
+    const veniceSunY = (veniceTheta / Math.PI) * h;
 
     const palettes: Record<
       WorldId,
@@ -160,34 +355,41 @@ export class Renderer {
         sunX: number;
         sunY: number;
         sunRadius: number;
+        glowRadius: number;
         sunCore: string;
         sunGlow: readonly [string, string, string];
         cloudRgb: string;
+        cloudUndersideRgb?: string;
         cloudAlphas: readonly [number, number, number, number];
         sunbeams: boolean;
+        painterlyCumulus: boolean;
       }
     > = {
       venice: {
         stops: [
-          [0.0, '#2c6da8'],
-          [0.24, '#5fa8d3'],
-          [0.43, '#a9d9ee'],
-          [0.52, '#f4e4c1'],
-          [0.66, '#e6b88a'],
-          [1.0, '#bd7e54'],
+          [0.0, '#1f5fa6'],
+          [0.21, '#4a98d4'],
+          [0.39, '#9bd3ec'],
+          [0.49, '#f6e2be'],
+          [0.56, '#ecc48f'],
+          [0.72, '#cf9464'],
+          [1.0, '#9e6742'],
         ],
-        sunX: 335,
-        sunY: 98,
-        sunRadius: 11,
-        sunCore: '#fff9df',
+        sunX: veniceSunX,
+        sunY: veniceSunY,
+        sunRadius: 24,
+        glowRadius: 210,
+        sunCore: '#fffbef',
         sunGlow: [
           'rgba(255, 250, 224, 0.96)',
-          'rgba(255, 232, 168, 0.72)',
-          'rgba(249, 179, 102, 0.28)',
+          'rgba(255, 226, 152, 0.68)',
+          'rgba(249, 179, 102, 0.24)',
         ],
-        cloudRgb: '255, 246, 228',
-        cloudAlphas: [0.38, 0.32, 0.36, 0.28],
+        cloudRgb: '255, 248, 232',
+        cloudUndersideRgb: '154, 168, 212',
+        cloudAlphas: [0.58, 0.52, 0.54, 0.48],
         sunbeams: false,
+        painterlyCumulus: true,
       },
       paris: {
         stops: [
@@ -198,9 +400,10 @@ export class Renderer {
           [0.64, '#ffd194'],
           [1.0, '#4a3f55'],
         ],
-        sunX: 335,
-        sunY: 112,
-        sunRadius: 13,
+        sunX: 335 * sx,
+        sunY: 112 * sy,
+        sunRadius: 13 * sx,
+        glowRadius: 96 * sx,
         sunCore: '#fff0cc',
         sunGlow: [
           'rgba(255, 234, 186, 0.96)',
@@ -210,6 +413,7 @@ export class Renderer {
         cloudRgb: '255, 204, 170',
         cloudAlphas: [0.34, 0.28, 0.32, 0.24],
         sunbeams: false,
+        painterlyCumulus: false,
       },
       cathedral: {
         stops: [
@@ -220,9 +424,10 @@ export class Renderer {
           [0.66, '#434c5e'],
           [1.0, '#222733'],
         ],
-        sunX: 335,
-        sunY: 86,
-        sunRadius: 12,
+        sunX: 335 * sx,
+        sunY: 86 * sy,
+        sunRadius: 12 * sx,
+        glowRadius: 96 * sx,
         sunCore: '#fff6d1',
         sunGlow: [
           'rgba(255, 244, 198, 0.95)',
@@ -232,6 +437,7 @@ export class Renderer {
         cloudRgb: '34, 40, 52',
         cloudAlphas: [0.72, 0.64, 0.7, 0.58],
         sunbeams: true,
+        painterlyCumulus: false,
       },
     };
 
@@ -246,10 +452,10 @@ export class Renderer {
 
     if (p.sunbeams) {
       const rays: readonly [number, number, number][] = [
-        [-115, -35, 0.16],
-        [-45, 25, 0.22],
-        [15, 78, 0.18],
-        [75, 135, 0.14],
+        [-115 * sx, -35 * sx, 0.16],
+        [-45 * sx, 25 * sx, 0.22],
+        [15 * sx, 78 * sx, 0.18],
+        [75 * sx, 135 * sx, 0.14],
       ];
       for (const [dx0, dx1, alpha] of rays) {
         const beamGrad = ctx.createLinearGradient(p.sunX, p.sunY, p.sunX + (dx0 + dx1) * 0.5, h * 0.72);
@@ -257,8 +463,8 @@ export class Renderer {
         beamGrad.addColorStop(1.0, 'rgba(255, 232, 158, 0)');
         ctx.fillStyle = beamGrad;
         ctx.beginPath();
-        ctx.moveTo(p.sunX - 6, p.sunY);
-        ctx.lineTo(p.sunX + 6, p.sunY);
+        ctx.moveTo(p.sunX - 6 * sx, p.sunY);
+        ctx.lineTo(p.sunX + 6 * sx, p.sunY);
         ctx.lineTo(p.sunX + dx1, h * 0.74);
         ctx.lineTo(p.sunX + dx0, h * 0.74);
         ctx.closePath();
@@ -266,45 +472,139 @@ export class Renderer {
       }
     }
 
-    const sunGlow = ctx.createRadialGradient(p.sunX, p.sunY, 4, p.sunX, p.sunY, 96);
-    sunGlow.addColorStop(0.0, p.sunGlow[0]);
-    sunGlow.addColorStop(0.18, p.sunGlow[1]);
-    sunGlow.addColorStop(0.48, p.sunGlow[2]);
-    sunGlow.addColorStop(1.0, 'rgba(255, 200, 120, 0)');
-    ctx.fillStyle = sunGlow;
-    ctx.fillRect(0, 0, w, h);
+    const drawSunAt = (sunX: number) => {
+      const sunGlow = ctx.createRadialGradient(sunX, p.sunY, 4 * sx, sunX, p.sunY, p.glowRadius);
+      sunGlow.addColorStop(0.0, p.sunGlow[0]);
+      sunGlow.addColorStop(0.18, p.sunGlow[1]);
+      sunGlow.addColorStop(0.48, p.sunGlow[2]);
+      sunGlow.addColorStop(1.0, 'rgba(255, 200, 120, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = p.sunCore;
-    ctx.beginPath();
-    ctx.arc(p.sunX, p.sunY, p.sunRadius, 0, Math.PI * 2);
-    ctx.fill();
-
-    const drawCloud = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
-      ctx.fillStyle = `rgba(${p.cloudRgb}, ${alpha})`;
+      ctx.fillStyle = p.sunCore;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx - rx * 0.45, cy + ry * 0.18, rx * 0.62, ry * 0.72, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx + rx * 0.48, cy + ry * 0.2, rx * 0.58, ry * 0.68, 0, 0, Math.PI * 2);
+      ctx.arc(sunX, p.sunY, p.sunRadius, 0, Math.PI * 2);
       ctx.fill();
     };
 
-    drawCloud(96, 86, 44, 12, p.cloudAlphas[0]);
-    drawCloud(210, 74, 56, 14, p.cloudAlphas[1]);
-    drawCloud(428, 92, 48, 12, p.cloudAlphas[2]);
-    drawCloud(310, 62, 36, 10, p.cloudAlphas[3]);
+    drawSunAt(p.sunX);
+    if (p.sunX < p.glowRadius) {
+      drawSunAt(p.sunX + w);
+    } else if (p.sunX > w - p.glowRadius) {
+      drawSunAt(p.sunX - w);
+    }
+
+    const drawSoftPuff = (
+      px: number,
+      py: number,
+      rx: number,
+      ry: number,
+      rgb: string,
+      alpha: number
+    ) => {
+      const clampedAlpha = Math.max(0, Math.min(1, alpha));
+      if (clampedAlpha <= 0 || rx <= 0 || ry <= 0) {
+        return;
+      }
+
+      const paintAt = (cx: number) => {
+        ctx.save();
+        ctx.translate(cx, py);
+        ctx.scale(rx, ry);
+        const puffGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        puffGrad.addColorStop(0.0, `rgba(${rgb}, ${clampedAlpha})`);
+        puffGrad.addColorStop(0.38, `rgba(${rgb}, ${clampedAlpha * 0.72})`);
+        puffGrad.addColorStop(0.72, `rgba(${rgb}, ${clampedAlpha * 0.24})`);
+        puffGrad.addColorStop(1.0, `rgba(${rgb}, 0)`);
+        ctx.fillStyle = puffGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      paintAt(px);
+      if (px - rx < 0) {
+        paintAt(px + w);
+      } else if (px + rx > w) {
+        paintAt(px - w);
+      }
+    };
+
+    if (p.painterlyCumulus && p.cloudUndersideRgb) {
+      const drawCumulusBank = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+        const undersideLobes: readonly [number, number, number, number, number][] = [
+          [0, 0.26, 1.12, 0.92, 0.56],
+          [-0.52, 0.3, 0.84, 0.76, 0.5],
+          [0.54, 0.3, 0.8, 0.74, 0.5],
+          [-0.94, 0.36, 0.58, 0.56, 0.4],
+          [0.96, 0.36, 0.56, 0.54, 0.4],
+        ];
+        for (const [ox, oy, srX, srY, mult] of undersideLobes) {
+          drawSoftPuff(cx + rx * ox, cy + ry * oy, rx * srX, ry * srY, p.cloudUndersideRgb!, alpha * mult);
+        }
+
+        const bodyLobes: readonly [number, number, number, number, number][] = [
+          [0, 0.04, 1.06, 0.98, 1.0],
+          [-0.5, 0.14, 0.8, 0.82, 0.92],
+          [0.52, 0.16, 0.78, 0.8, 0.92],
+          [-0.92, 0.24, 0.56, 0.58, 0.76],
+          [0.95, 0.24, 0.54, 0.56, 0.76],
+          [-0.22, -0.22, 0.66, 0.72, 0.9],
+          [0.24, -0.16, 0.62, 0.68, 0.88],
+          [0.02, -0.34, 0.5, 0.58, 0.82],
+        ];
+        for (const [ox, oy, srX, srY, mult] of bodyLobes) {
+          drawSoftPuff(cx + rx * ox, cy + ry * oy, rx * srX, ry * srY, p.cloudRgb, alpha * mult);
+        }
+
+        const highlightLobes: readonly [number, number, number, number, number][] = [
+          [-0.16, -0.32, 0.56, 0.5, 0.68],
+          [0.18, -0.26, 0.5, 0.46, 0.62],
+          [-0.46, -0.06, 0.46, 0.42, 0.52],
+          [0.46, -0.04, 0.44, 0.4, 0.48],
+        ];
+        for (const [ox, oy, srX, srY, mult] of highlightLobes) {
+          drawSoftPuff(cx + rx * ox, cy + ry * oy, rx * srX, ry * srY, '255, 253, 244', alpha * mult);
+        }
+      };
+
+      const banks: readonly [number, number, number, number, number][] = [
+        [165, 118, 92, 22, p.cloudAlphas[3] * 0.78],
+        [585, 110, 102, 24, p.cloudAlphas[1] * 0.8],
+        [840, 126, 86, 20, p.cloudAlphas[3] * 0.74],
+        [240, 178, 112, 26, p.cloudAlphas[0]],
+        [455, 154, 134, 31, p.cloudAlphas[1]],
+        [680, 186, 116, 26, p.cloudAlphas[2]],
+        [885, 164, 122, 28, p.cloudAlphas[3]],
+        [35, 192, 94, 22, p.cloudAlphas[2] * 0.88],
+      ];
+      for (const [cx, cy, rx, ry, alpha] of banks) {
+        drawCumulusBank(cx, cy, rx, ry, alpha);
+      }
+    } else {
+      const drawCloud = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+        const puffs: readonly [number, number, number, number, number][] = [
+          [0, 0, 1.15, 1.05, 1.0],
+          [-0.48, 0.18, 0.78, 0.84, 0.88],
+          [0.5, 0.2, 0.74, 0.8, 0.88],
+          [-0.18, -0.2, 0.62, 0.68, 0.8],
+          [0.24, -0.14, 0.56, 0.62, 0.76],
+        ];
+        for (const [ox, oy, srX, srY, mult] of puffs) {
+          drawSoftPuff(cx + rx * ox, cy + ry * oy, rx * srX, ry * srY, p.cloudRgb, alpha * mult);
+        }
+      };
+
+      drawCloud(96 * sx, 86 * sy, 48 * sx, 14 * sy, p.cloudAlphas[0]);
+      drawCloud(210 * sx, 74 * sy, 62 * sx, 16 * sy, p.cloudAlphas[1]);
+      drawCloud(428 * sx, 92 * sy, 52 * sx, 14 * sy, p.cloudAlphas[2]);
+      drawCloud(310 * sx, 62 * sy, 40 * sx, 12 * sy, p.cloudAlphas[3]);
+    }
 
     if (p.sunbeams) {
-      ctx.fillStyle = 'rgba(255, 224, 148, 0.14)';
-      ctx.beginPath();
-      ctx.ellipse(275, 78, 34, 6, -0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(395, 86, 36, 6, 0.1, 0, Math.PI * 2);
-      ctx.fill();
+      drawSoftPuff(275 * sx, 78 * sy, 40 * sx, 9 * sy, '255, 224, 148', 0.16);
+      drawSoftPuff(395 * sx, 86 * sy, 42 * sx, 9 * sy, '255, 224, 148', 0.16);
     }
 
     if (this.skyTex) {
@@ -316,6 +616,8 @@ export class Renderer {
     if (this.disposed) {
       return;
     }
+
+    const resolvedWorldId: WorldId = worldId ?? 'venice';
 
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.setHex(atm.skyColor);
@@ -333,9 +635,21 @@ export class Renderer {
     this.hemiLight.color.setHex(atm.hemiSky);
     this.hemiLight.groundColor.setHex(atm.hemiGround);
     this.sunLight.color.setHex(atm.sunColor);
-    this.sunLight.intensity = atm.sunIntensity;
+    this.sunLight.intensity = atm.sunIntensity ?? 2.35;
 
-    this.paintSkybox(worldId ?? 'venice');
+    const fillColors: Record<WorldId, number> = {
+      venice: 0x7fd8d2,
+      paris: 0xa88cb8,
+      cathedral: 0x7a90ad,
+    };
+    this.fillLight.color.setHex(fillColors[resolvedWorldId]);
+
+    this.paintSkybox(resolvedWorldId);
+    this.buildEnvironmentMap(resolvedWorldId);
+    if (this.isSoftwareRenderer) {
+      this.shadowWarmupFrames = 2;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   private setupResize(): void {
@@ -345,6 +659,10 @@ export class Renderer {
   public render(): void {
     if (this.disposed) {
       return;
+    }
+    if (this.isSoftwareRenderer && this.shadowWarmupFrames > 0) {
+      this.shadowWarmupFrames--;
+      this.renderer.shadowMap.needsUpdate = true;
     }
     if (this.skyMesh) {
       this.skyMesh.position.copy(this.camera.position);
@@ -377,9 +695,20 @@ export class Renderer {
     this.skyTex = null;
     this.skyCanvas = null;
 
+    this.scene.environment = null;
+    this.envRT?.dispose();
+    this.envRT = null;
+    this.pmremGenerator?.dispose();
+    this.pmremGenerator = null;
+
     this.hemiLight.dispose();
     this.sunLight.dispose();
     this.fillLight.dispose();
+    try {
+      this.renderer.getContext().getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Ignore if context already lost
+    }
     this.renderer.dispose();
 
     const domElement = this.renderer.domElement;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GameConfig } from '../config/GameConfig.js';
 import type {
   DamageResult,
@@ -21,15 +22,27 @@ import type {
   WorldPropPlacement,
 } from '../types/WorldTypes.js';
 import { createAlleyTextures, type AlleyTextureSet } from './AlleyTextures.js';
-import { VENICE_MAP_BLUEPRINT, validateVeniceBlueprint } from './VeniceMapBlueprint.js';
 import {
-  buildArchedBridge,
-  buildMarketAwning,
-  buildPalazzoWall,
-  buildRicochetPillar,
-  buildStairFlight,
+  VENICE_ARCHITECTURE,
+  VENICE_MAP_BLUEPRINT,
+  validateVeniceBlueprint,
+} from './VeniceMapBlueprint.js';
+import {
+  buildCampanileTower,
+  buildMooredGondola,
+  buildPiazzaFountain,
+  buildVeniceBridge,
+  buildVeniceEnvironmentDressings,
+  buildVeniceMarketStall,
+  buildVenicePalazzo,
+  buildVeniceStaircase,
+  buildVeniceTerrace,
   type VenicePrefabContext,
 } from './VenicePrefabs.js';
+import {
+  createVeniceWaterMaterial,
+  type VeniceWaterMaterialHandle,
+} from './VeniceWater.js';
 
 interface ColliderRegisterOptions {
   isBankWall: boolean;
@@ -100,45 +113,57 @@ interface GridRect {
   gd: number;
 }
 
+type SurfaceMat = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshPhongMaterial;
+
 interface WorldMaterials {
-  campoFloor: THREE.MeshLambertMaterial;
-  bistroFloor: THREE.MeshLambertMaterial;
-  marbleFloor: THREE.MeshLambertMaterial;
-  istrian: THREE.MeshLambertMaterial;
+  campoFloor: SurfaceMat;
+  piazzaInlay: SurfaceMat;
+  canalBed: SurfaceMat;
+  canalEmbankment: SurfaceMat;
+  bistroFloor: SurfaceMat;
+  marbleFloor: SurfaceMat;
+  istrian: SurfaceMat;
   canalWater: THREE.MeshBasicMaterial;
   abyssMist: THREE.MeshBasicMaterial;
   windRibbon: THREE.MeshBasicMaterial;
-  plasterGold: THREE.MeshLambertMaterial;
-  plasterTerracotta: THREE.MeshLambertMaterial;
-  plasterOchre: THREE.MeshLambertMaterial;
-  plasterCream: THREE.MeshLambertMaterial;
-  haussmann: THREE.MeshLambertMaterial;
-  zincMansard: THREE.MeshLambertMaterial;
-  roofTile: THREE.MeshLambertMaterial;
-  woodCrate: THREE.MeshLambertMaterial;
-  shutter: THREE.MeshLambertMaterial;
-  awningRed: THREE.MeshLambertMaterial;
-  awningTeal: THREE.MeshLambertMaterial;
-  awningOlive: THREE.MeshLambertMaterial;
-  copperMirror: THREE.MeshLambertMaterial;
-  copperTrim: THREE.MeshLambertMaterial;
-  brass: THREE.MeshLambertMaterial;
-  bronze: THREE.MeshLambertMaterial;
-  iron: THREE.MeshLambertMaterial;
-  gondolaHull: THREE.MeshLambertMaterial;
-  gondolaVelvet: THREE.MeshLambertMaterial;
-  signCorked: THREE.MeshLambertMaterial;
-  signTrattoria: THREE.MeshLambertMaterial;
-  murano: THREE.MeshLambertMaterial;
-  gold: THREE.MeshLambertMaterial;
-  windowGlass: THREE.MeshLambertMaterial;
-  flowerBox: THREE.MeshLambertMaterial;
-  foliage: THREE.MeshLambertMaterial;
-  blossom: THREE.MeshLambertMaterial;
-  coolerIce: THREE.MeshLambertMaterial;
-  coolerBottle: THREE.MeshLambertMaterial;
+  plasterGold: SurfaceMat;
+  plasterTerracotta: SurfaceMat;
+  plasterOchre: SurfaceMat;
+  plasterCream: SurfaceMat;
+  plasterRose: SurfaceMat;
+  haussmann: SurfaceMat;
+  zincMansard: SurfaceMat;
+  roofTile: SurfaceMat;
+  woodCrate: SurfaceMat;
+  woodDark: SurfaceMat;
+  shutter: SurfaceMat;
+  awningRed: SurfaceMat;
+  awningTeal: SurfaceMat;
+  awningOlive: SurfaceMat;
+  copperMirror: SurfaceMat;
+  copperTrim: SurfaceMat;
+  brass: SurfaceMat;
+  bronze: SurfaceMat;
+  bellPatina: SurfaceMat;
+  iron: SurfaceMat;
+  gondolaHull: SurfaceMat;
+  gondolaVelvet: SurfaceMat;
+  palineRed: SurfaceMat;
+  palineBlue: SurfaceMat;
+  signCorked: SurfaceMat;
+  signTrattoria: SurfaceMat;
+  murano: SurfaceMat;
+  gold: SurfaceMat;
+  windowGlass: SurfaceMat;
+  flowerBox: SurfaceMat;
+  foliage: SurfaceMat;
+  blossom: SurfaceMat;
+  coolerIce: SurfaceMat;
+  coolerBottle: SurfaceMat;
+  chandelierGlow: THREE.MeshBasicMaterial;
+  chandelierHalo: THREE.MeshBasicMaterial;
   proxy: THREE.MeshBasicMaterial;
-  crystalColors: THREE.MeshLambertMaterial[];
+  crystalColors: SurfaceMat[];
 }
 
 const NOOP_RAYCAST: THREE.Object3D['raycast'] = (
@@ -215,21 +240,46 @@ export class AlleyLevel {
   private gondolaAnims: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
   private swingProps: Map<string, SwingPropEntry> = new Map();
   private waterMeshes: Array<{ mesh: THREE.Mesh; baseY: number; speed: number; amp: number }> = [];
+  private waterHandles: VeniceWaterMaterialHandle[] = [];
+  private fountainJets: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
   private updraftRibbons: Array<{ mesh: THREE.Mesh; baseX: number; baseY: number; baseZ: number }> = [];
   private bottleClusters: THREE.Group[] = [];
 
   private dioramaPigeonGroup: THREE.Group | null = null;
-  private dioramaShoeMat: THREE.MeshLambertMaterial | null = null;
-  private dioramaScarfMat: THREE.MeshLambertMaterial | null = null;
-  private dioramaBaseY: number = 5.18;
+  private dioramaPlinthGroup: THREE.Group | null = null;
+  private dioramaShoeMat: THREE.MeshStandardMaterial | null = null;
+  private dioramaScarfMat: THREE.MeshStandardMaterial | null = null;
+  private dioramaBaseY: number = 6.78;
+  private dioramaBaseYaw: number = 0;
 
   private animClock: number = 0;
   private disposed = false;
+  private readonly isLowPowerGpu: boolean;
+  private currentBlueprint: WorldGridBlueprint | null = null;
   private debugOverlayGroup: THREE.Group | null = null;
   private debugKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
+  private static detectLowPowerGpu(): boolean {
+    try {
+      if (typeof window !== 'undefined' && 'ontouchstart' in window) return true;
+      if (typeof document === 'undefined') return false;
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return false;
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const r = String(
+        dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+      );
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /swiftshader|llvmpipe|software|mesa offscreen/i.test(r);
+    } catch {
+      return false;
+    }
+  }
+
   constructor(scene: THREE.Scene, blueprint: WorldGridBlueprint = VENICE_MAP_BLUEPRINT) {
     this.scene = scene;
+    this.isLowPowerGpu = AlleyLevel.detectLowPowerGpu();
     this.rootGroup = new THREE.Group();
     this.rootGroup.name = 'corked_modular_world';
 
@@ -246,14 +296,19 @@ export class AlleyLevel {
       halfSize: blueprint.halfSize,
     };
 
-    this.textures = createAlleyTextures(4);
+    this.textures = createAlleyTextures(4, this.isLowPowerGpu);
     this.loadWorld(blueprint);
     this.scene.add(this.rootGroup);
 
     this.debugKeyHandler = (e: KeyboardEvent): void => {
-      if (e.code === 'F2' && this.debugOverlayGroup) {
+      if (e.code === 'F2') {
         e.preventDefault();
-        this.debugOverlayGroup.visible = !this.debugOverlayGroup.visible;
+        if (!this.debugOverlayGroup && this.currentBlueprint) {
+          this.buildDebugOverlay(this.currentBlueprint);
+        }
+        if (this.debugOverlayGroup) {
+          this.debugOverlayGroup.visible = !this.debugOverlayGroup.visible;
+        }
       }
     };
     window.addEventListener('keydown', this.debugKeyHandler);
@@ -269,6 +324,7 @@ export class AlleyLevel {
       validateVeniceBlueprint(blueprint);
     }
 
+    this.currentBlueprint = blueprint;
     this.buildFromBlueprint(blueprint);
 
     if (!this.rootGroup.parent) {
@@ -347,6 +403,9 @@ export class AlleyLevel {
   public setDioramaVisible(visible: boolean): void {
     if (this.dioramaPigeonGroup) {
       this.dioramaPigeonGroup.visible = visible;
+    }
+    if (this.dioramaPlinthGroup) {
+      this.dioramaPlinthGroup.visible = visible;
     }
   }
 
@@ -438,6 +497,18 @@ export class AlleyLevel {
       w.mesh.position.y = w.baseY + Math.sin(this.animClock * w.speed + i * 0.7) * w.amp;
     }
 
+    for (let i = 0; i < this.waterHandles.length; i++) {
+      this.waterHandles[i].update(this.animClock);
+    }
+
+    for (let i = 0; i < this.fountainJets.length; i++) {
+      const jet = this.fountainJets[i];
+      const pulse = Math.sin(this.animClock * 4.2 + jet.phase);
+      jet.mesh.position.y = jet.baseY + pulse * 0.025;
+      const shimmer = 1 + Math.sin(this.animClock * 6.0 + jet.phase) * 0.05;
+      jet.mesh.scale.set(1 + pulse * 0.04, shimmer, 1 + pulse * 0.04);
+    }
+
     for (let i = 0; i < this.gondolaAnims.length; i++) {
       const g = this.gondolaAnims[i];
       g.group.position.y = g.baseY + Math.sin(this.animClock * 2.1 + g.phase) * 0.035;
@@ -508,7 +579,8 @@ export class AlleyLevel {
     if (this.dioramaPigeonGroup && this.dioramaPigeonGroup.visible) {
       this.dioramaPigeonGroup.position.y =
         this.dioramaBaseY + Math.abs(Math.sin(this.animClock * 2.4)) * 0.03;
-      this.dioramaPigeonGroup.rotation.y = Math.sin(this.animClock * 0.7) * 0.18;
+      this.dioramaPigeonGroup.rotation.y =
+        this.dioramaBaseYaw + Math.sin(this.animClock * 0.7) * 0.18;
     }
   }
 
@@ -542,14 +614,22 @@ export class AlleyLevel {
     this.gondolaAnims.length = 0;
     this.swingProps.clear();
     this.waterMeshes.length = 0;
+    for (const h of this.waterHandles) {
+      h.dispose();
+    }
+    this.waterHandles.length = 0;
+    this.fountainJets.length = 0;
     this.updraftRibbons.length = 0;
     this.bottleClusters.length = 0;
     this.fizzCoolers.length = 0;
     this.targetProps.length = 0;
     this.spawnPoints.length = 0;
     this.dioramaPigeonGroup = null;
+    this.dioramaPlinthGroup = null;
     this.dioramaShoeMat = null;
     this.dioramaScarfMat = null;
+    this.dioramaBaseYaw = 0;
+    this.debugOverlayGroup = null;
 
     this.colliderSet.bankWalls.length = 0;
     this.colliderSet.moveColliders.length = 0;
@@ -696,22 +776,117 @@ export class AlleyLevel {
   }
 
   private createMaterials(): WorldMaterials {
-    const lambert = (fallbackColor: number, map: THREE.Texture | null): THREE.MeshLambertMaterial =>
-      this.trackMat(
-        map
-          ? new THREE.MeshLambertMaterial({ color: 0xffffff, map })
-          : new THREE.MeshLambertMaterial({ color: fallbackColor })
+    const lowPower = this.isLowPowerGpu;
+    const std = (
+      fallbackColor: number,
+      map: THREE.Texture | null,
+      opts: {
+        roughness: number;
+        metalness?: number;
+        bumpMap?: THREE.Texture | null;
+        bumpScale?: number;
+        tintColor?: number;
+        emissive?: number;
+        emissiveIntensity?: number;
+        transparent?: boolean;
+        opacity?: number;
+      }
+    ): SurfaceMat => {
+      const resolvedColor = map ? (opts.tintColor ?? 0xffffff) : fallbackColor;
+      if (lowPower) {
+        const isGlossy =
+          ((opts.metalness ?? 0.02) > 0.78 && opts.roughness < 0.4) ||
+          (opts.emissive !== undefined && opts.roughness < 0.25);
+        if (isGlossy) {
+          return this.trackMat(
+            new THREE.MeshPhongMaterial({
+              color: resolvedColor,
+              map: map ?? undefined,
+              emissive: opts.emissive,
+              emissiveIntensity: opts.emissiveIntensity,
+              transparent: opts.transparent,
+              opacity: opts.opacity,
+              shininess: Math.round(115 * (1 - Math.min(0.85, opts.roughness))),
+              specular: new THREE.Color(0xffe9c2),
+            })
+          );
+        }
+        return this.trackMat(
+          new THREE.MeshLambertMaterial({
+            color: resolvedColor,
+            map: map ?? undefined,
+            emissive: opts.emissive,
+            emissiveIntensity: opts.emissiveIntensity,
+            transparent: opts.transparent,
+            opacity: opts.opacity,
+          })
+        );
+      }
+      return this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: resolvedColor,
+          map: map ?? undefined,
+          bumpMap: opts.bumpMap ?? undefined,
+          bumpScale: opts.bumpMap ? (opts.bumpScale ?? 0.05) : 0,
+          roughness: opts.roughness,
+          metalness: opts.metalness ?? 0.02,
+          emissive: opts.emissive,
+          emissiveIntensity: opts.emissiveIntensity,
+          transparent: opts.transparent,
+          opacity: opts.opacity,
+        })
       );
+    };
+
+    const stuccoBump = lowPower ? null : this.textures.stuccoBump;
+    const stoneBump = lowPower ? null : this.textures.stoneBump;
+    const roofBump = lowPower ? null : this.textures.roofBump;
+    const woodBump = lowPower ? null : this.textures.woodBump;
 
     return {
-      campoFloor: this.trackMat(
-        this.textures.masegniStone
-          ? new THREE.MeshLambertMaterial({ color: 0xb8b2a8, map: this.textures.masegniStone })
-          : new THREE.MeshLambertMaterial({ color: 0x5c5852 })
-      ),
-      bistroFloor: lambert(0xb5553b, this.textures.herringboneBrick),
-      marbleFloor: lambert(0xe5e0d4, this.textures.marbleCheckerboard),
-      istrian: lambert(0xf0ebe0, this.textures.istrianTrim),
+      campoFloor: std(0x5c5852, this.textures.masegniStone, {
+        tintColor: 0xdad4c8,
+        roughness: 0.72,
+        metalness: 0.05,
+        bumpMap: stoneBump,
+        bumpScale: 0.05,
+      }),
+      piazzaInlay: std(0xe6dcc8, this.textures.piazzaInlay, {
+        roughness: 0.72,
+        metalness: 0.05,
+        bumpMap: stoneBump,
+        bumpScale: 0.05,
+      }),
+      canalBed: std(0x365b53, this.textures.canalBed, {
+        roughness: 0.92,
+        metalness: 0.02,
+        bumpMap: stoneBump,
+        bumpScale: 0.06,
+      }),
+      canalEmbankment: std(0x465448, null, {
+        roughness: 0.9,
+        metalness: 0.02,
+        bumpMap: stoneBump,
+        bumpScale: 0.08,
+      }),
+      bistroFloor: std(0xb5553b, this.textures.herringboneBrick, {
+        roughness: 0.76,
+        metalness: 0.03,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
+      marbleFloor: std(0xe5e0d4, this.textures.marbleCheckerboard, {
+        roughness: 0.42,
+        metalness: 0.06,
+        bumpMap: stoneBump,
+        bumpScale: 0.03,
+      }),
+      istrian: std(0xf0ebe0, this.textures.istrianTrim, {
+        roughness: 0.58,
+        metalness: 0.04,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
       canalWater: this.trackMat(
         this.textures.canalEmeraldWater
           ? new THREE.MeshBasicMaterial({
@@ -738,50 +913,204 @@ export class AlleyLevel {
           depthWrite: false,
         })
       ),
-      plasterGold: lambert(0xd99c43, this.textures.venetianPlaster),
-      plasterTerracotta: lambert(0xc45b42, this.textures.venetianTerracotta),
-      plasterOchre: lambert(GameConfig.colors.ochre, this.textures.wallOchre),
-      plasterCream: lambert(GameConfig.colors.creamPlaster, this.textures.wallCream),
-      haussmann: lambert(0xe6dac3, this.textures.haussmannLimestone),
-      zincMansard: lambert(0x4b5661, this.textures.zincMansard),
-      roofTile: lambert(GameConfig.colors.roofTile, this.textures.roofTile),
-      woodCrate: lambert(GameConfig.colors.woodProp, this.textures.woodCrate),
-      shutter: lambert(0x3d5a45, this.textures.shutterOlive),
-      awningRed: lambert(GameConfig.colors.terracotta, this.textures.awningTerracotta),
-      awningTeal: lambert(0x2a9d8f, this.textures.awningGelato),
-      awningOlive: lambert(0x3d5a45, this.textures.awningOlive),
-      copperMirror: lambert(GameConfig.colors.copperMirror, this.textures.copperMirror),
-      copperTrim: this.trackMat(new THREE.MeshLambertMaterial({ color: GameConfig.colors.copperTrim })),
-      brass: this.trackMat(new THREE.MeshLambertMaterial({ color: 0xd99b38 })),
-      bronze: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x9a6b2f })),
-      iron: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x22272e })),
-      gondolaHull: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x111827 })),
-      gondolaVelvet: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x991b1b })),
-      signCorked: lambert(0x1b3426, this.textures.signCorked),
-      signTrattoria: lambert(0xf5ead4, this.textures.signTrattoria),
-      murano: lambert(0xfbbf24, this.textures.muranoGlass),
-      gold: this.trackMat(new THREE.MeshLambertMaterial({ color: 0xfbbf24 })),
-      windowGlass: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x334155 })),
-      flowerBox: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x9a4b32 })),
-      foliage: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x3f6b3c })),
-      blossom: this.trackMat(new THREE.MeshLambertMaterial({ color: 0xf43f5e })),
-      coolerIce: this.trackMat(new THREE.MeshLambertMaterial({ color: 0x0ea5e9 })),
-      coolerBottle: this.trackMat(
-        new THREE.MeshLambertMaterial({
-          color: 0x16a34a,
-          emissive: 0x10b981,
-          emissiveIntensity: 0.45,
+      plasterGold: std(0xd99c43, this.textures.venetianPlaster, {
+        roughness: 0.86,
+        metalness: 0.02,
+        bumpMap: stuccoBump,
+        bumpScale: 0.06,
+      }),
+      plasterTerracotta: std(0xc45b42, this.textures.venetianTerracotta, {
+        roughness: 0.86,
+        metalness: 0.02,
+        bumpMap: stuccoBump,
+        bumpScale: 0.06,
+      }),
+      plasterOchre: std(
+        GameConfig.colors.ochre,
+        this.textures.venetianOchre ?? this.textures.wallOchre,
+        {
+          roughness: 0.86,
+          metalness: 0.02,
+          bumpMap: stuccoBump,
+          bumpScale: 0.06,
+        }
+      ),
+      plasterCream: std(
+        GameConfig.colors.creamPlaster,
+        this.textures.venetianCream ?? this.textures.wallCream,
+        {
+          roughness: 0.86,
+          metalness: 0.02,
+          bumpMap: stuccoBump,
+          bumpScale: 0.06,
+        }
+      ),
+      plasterRose: std(0xd48672, this.textures.venetianRose, {
+        roughness: 0.86,
+        metalness: 0.02,
+        bumpMap: stuccoBump,
+        bumpScale: 0.06,
+      }),
+      haussmann: std(0xe6dac3, this.textures.haussmannLimestone, {
+        roughness: 0.78,
+        metalness: 0.03,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
+      zincMansard: std(0x4b5661, this.textures.zincMansard, {
+        roughness: 0.48,
+        metalness: 0.52,
+        bumpMap: roofBump,
+        bumpScale: 0.04,
+      }),
+      roofTile: std(GameConfig.colors.roofTile, this.textures.roofTile, {
+        roughness: 0.78,
+        metalness: 0.02,
+        bumpMap: roofBump,
+        bumpScale: 0.1,
+      }),
+      woodCrate: std(GameConfig.colors.woodProp, this.textures.woodCrate, {
+        roughness: 0.8,
+        metalness: 0.02,
+        bumpMap: woodBump,
+        bumpScale: 0.04,
+      }),
+      woodDark: std(0x3b2314, null, {
+        roughness: 0.78,
+        metalness: 0.04,
+        bumpMap: woodBump,
+        bumpScale: 0.04,
+      }),
+      shutter: std(0x3d5a45, this.textures.shutterOlive, {
+        roughness: 0.74,
+        metalness: 0.04,
+        bumpMap: woodBump,
+        bumpScale: 0.03,
+      }),
+      awningRed: std(GameConfig.colors.terracotta, this.textures.awningTerracotta, {
+        roughness: 0.84,
+        metalness: 0.02,
+      }),
+      awningTeal: std(0x2a9d8f, this.textures.awningGelato, {
+        roughness: 0.84,
+        metalness: 0.02,
+      }),
+      awningOlive: std(0x3d5a45, this.textures.awningOlive, {
+        roughness: 0.84,
+        metalness: 0.02,
+      }),
+      copperMirror: std(GameConfig.colors.copperMirror, this.textures.copperMirror, {
+        roughness: 0.1,
+        metalness: 0.92,
+      }),
+      copperTrim: std(GameConfig.colors.copperTrim, null, {
+        roughness: 0.34,
+        metalness: 0.78,
+      }),
+      brass: std(0xd99b38, null, {
+        roughness: 0.24,
+        metalness: 0.88,
+      }),
+      bronze: std(0x9a6b2f, null, {
+        roughness: 0.32,
+        metalness: 0.82,
+      }),
+      bellPatina: std(0x8e6939, null, {
+        roughness: 0.3,
+        metalness: 0.85,
+      }),
+      iron: std(0x22272e, null, {
+        roughness: 0.45,
+        metalness: 0.75,
+      }),
+      gondolaHull: std(0x111827, null, {
+        roughness: 0.22,
+        metalness: 0.18,
+      }),
+      gondolaVelvet: std(0x991b1b, null, {
+        roughness: 0.92,
+        metalness: 0.02,
+      }),
+      palineRed: std(0xc23b2b, null, {
+        roughness: 0.64,
+        metalness: 0.04,
+      }),
+      palineBlue: std(0x1d4ed8, null, {
+        roughness: 0.64,
+        metalness: 0.04,
+      }),
+      signCorked: std(0x1b3426, this.textures.signCorked, {
+        roughness: 0.48,
+        metalness: 0.15,
+      }),
+      signTrattoria: std(0xf5ead4, this.textures.signTrattoria, {
+        roughness: 0.65,
+        metalness: 0.04,
+      }),
+      murano: std(0xfbbf24, this.textures.muranoGlass, {
+        roughness: 0.16,
+        metalness: 0.2,
+        emissive: 0xffa726,
+        emissiveIntensity: 0.45,
+      }),
+      gold: std(0xfbbf24, null, {
+        roughness: 0.24,
+        metalness: 0.88,
+      }),
+      windowGlass: std(0x334155, null, {
+        roughness: 0.12,
+        metalness: 0.55,
+      }),
+      flowerBox: std(0x9a4b32, null, {
+        roughness: 0.86,
+        metalness: 0.02,
+      }),
+      foliage: std(0x3f6b3c, null, {
+        roughness: 0.84,
+        metalness: 0.02,
+      }),
+      blossom: std(0xf43f5e, null, {
+        roughness: 0.72,
+        metalness: 0.02,
+      }),
+      coolerIce: std(0x7dd3fc, null, {
+        roughness: 0.18,
+        metalness: 0.1,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.45,
+      }),
+      coolerBottle: std(0x15803d, null, {
+        roughness: 0.14,
+        metalness: 0.18,
+        emissive: 0x10b981,
+        emissiveIntensity: 0.35,
+      }),
+      chandelierGlow: this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xffe4a0,
+          transparent: true,
+          opacity: 0.22,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      ),
+      chandelierHalo: this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xffb74d,
+          transparent: true,
+          opacity: 0.1,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         })
       ),
       proxy: this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
-      crystalColors: [0x38bdf8, 0xfbbf24, 0xf43f5e, 0x2dd4bf, 0xf59e0b].map((hex) =>
-        this.trackMat(
-          new THREE.MeshLambertMaterial({
-            color: hex,
-            emissive: hex,
-            emissiveIntensity: 0.25,
-          })
-        )
+      crystalColors: [0xfbbf24, 0x2dd4bf, 0xf43f5e, 0xf59e0b, 0x38bdf8].map((hex) =>
+        std(hex, null, {
+          emissive: hex,
+          emissiveIntensity: 0.62,
+          roughness: 0.15,
+          metalness: 0.18,
+        })
       ),
     };
   }
@@ -847,7 +1176,7 @@ export class AlleyLevel {
     return rects;
   }
 
-  private inferDistrict(bp: WorldGridBlueprint, gx: number, gz: number, code: GridTileCode): DistrictId {
+  private inferDistrict(bp: WorldGridBlueprint, gx: number, _gz: number, code: GridTileCode): DistrictId {
     if (
       code === 'LOGGIA_BALCONY' ||
       code === 'ROOF_TERRACE' ||
@@ -855,6 +1184,25 @@ export class AlleyLevel {
       code === 'BELL_TOWER'
     ) {
       return 'rooftops';
+    }
+    if (bp.id === 'venice') {
+      if (
+        code === 'CANAL' ||
+        code === 'DEEP_CANAL' ||
+        code === 'WADING_QUAY' ||
+        code === 'CANAL_STEP' ||
+        code === 'RIALTO_BRIDGE' ||
+        code === 'ARCH_CHANDELIER' ||
+        code === 'GONDOLA_PAD' ||
+        code === 'BARGE_BRIDGE' ||
+        (gx >= 14 && gx <= 22)
+      ) {
+        return 'canal';
+      }
+      if (gx < 14) {
+        return 'market';
+      }
+      return 'plaza';
     }
     const mid = Math.floor(bp.gridSize / 2);
     if (
@@ -865,19 +1213,14 @@ export class AlleyLevel {
       code === 'RIALTO_BRIDGE' ||
       code === 'ARCH_CHANDELIER' ||
       code === 'GONDOLA_PAD' ||
-      code === 'BARGE_BRIDGE' ||
-      (bp.id === 'venice' && gx >= 22)
+      code === 'BARGE_BRIDGE'
     ) {
       return 'canal';
-    }
-    if (bp.id === 'venice') {
-      if (gx < 11) return 'market';
-      return 'plaza';
     }
     if (gx < mid) {
       return 'market';
     }
-    if (gz >= bp.gridSize - 5 && gx < bp.gridSize - 4) {
+    if (_gz >= bp.gridSize - 5 && gx < bp.gridSize - 4) {
       return 'rooftops';
     }
     return 'plaza';
@@ -885,31 +1228,69 @@ export class AlleyLevel {
 
   private createVenicePrefabContext(
     bp: WorldGridBlueprint,
-    mat: WorldMaterials
+    mat: WorldMaterials,
+    waterMats: {
+      canal: THREE.Material;
+      fountain: THREE.Material;
+      lagoon: THREE.Material;
+    }
   ): VenicePrefabContext {
     return {
       rootGroup: this.rootGroup,
       tileSize: bp.tileSize,
+      halfSize: bp.halfSize,
+      isLowPowerGpu: this.isLowPowerGpu,
+      gridOrigin: this.gridOrigin(bp),
       tileCenterX: (gx: number) => this.tileCenterX(bp, gx),
       tileCenterZ: (gz: number) => this.tileCenterZ(bp, gz),
       getBoxGeo: (w: number, h: number, d: number) => this.getBoxGeo(w, h, d),
       trackGeo: <T extends THREE.BufferGeometry>(geo: T) => this.trackGeo(geo),
+      trackMat: <T extends THREE.Material>(m: T) => this.trackMat(m),
       addBoxCollider: (id, x, yBottom, z, w, h, d, m, opts) =>
         this.addBoxCollider(id, x, yBottom, z, w, h, d, m, opts),
+      registerAwningAnim: (id, visualGroup, baseY) => {
+        this.awningAnims.set(id, { id, visualGroup, baseY, bounceAnim: 0 });
+      },
+      registerGondolaAnim: (group, baseY, phase) => {
+        this.gondolaAnims.push({ group, baseY, phase });
+      },
+      registerFountainJet: (mesh, baseY, phase) => {
+        this.fountainJets.push({ mesh, baseY, phase });
+      },
       materials: {
-        istrian: mat.istrian,
-        plasterGold: mat.plasterGold,
+        proxy: mat.proxy,
+        waterMat: waterMats.canal,
+        fountainWaterMat: waterMats.fountain,
+        lagoonWaterMat: waterMats.lagoon,
         plasterTerracotta: mat.plasterTerracotta,
         plasterOchre: mat.plasterOchre,
+        plasterGold: mat.plasterGold,
         plasterCream: mat.plasterCream,
+        plasterRose: mat.plasterRose,
+        istrian: mat.istrian,
+        masegni: mat.campoFloor,
+        piazzaInlay: mat.piazzaInlay,
+        roofTerraceFloor: mat.bistroFloor,
+        canalBed: mat.canalBed,
         roofTile: mat.roofTile,
-        windowGlass: mat.windowGlass,
-        shutter: mat.shutter,
+        woodDark: mat.woodDark,
         woodCrate: mat.woodCrate,
+        shutter: mat.shutter,
+        windowGlass: mat.windowGlass,
         iron: mat.iron,
+        brass: mat.brass,
+        bronze: mat.bronze,
+        gold: mat.gold,
         awningRed: mat.awningRed,
+        awningTeal: mat.awningTeal,
         awningOlive: mat.awningOlive,
-        proxy: mat.proxy,
+        flowerBox: mat.flowerBox,
+        foliage: mat.foliage,
+        blossom: mat.blossom,
+        gondolaHull: mat.gondolaHull,
+        gondolaVelvet: mat.gondolaVelvet,
+        palineRed: mat.palineRed,
+        palineBlue: mat.palineBlue,
       },
     };
   }
@@ -943,6 +1324,11 @@ export class AlleyLevel {
   private buildFromBlueprint(bp: WorldGridBlueprint): void {
     const mat = this.createMaterials();
 
+    if (bp.id === 'venice') {
+      this.buildVeniceWorld(bp, mat);
+      return;
+    }
+
     this.buildFloorsAndHazards(bp, mat);
     this.buildWallsAndElevated(bp, mat);
     this.buildBridgesAndPads(bp, mat);
@@ -951,6 +1337,542 @@ export class AlleyLevel {
     this.buildDistrictsAndSpawns(bp);
     this.buildDioramaHeroPigeon(bp, mat);
     this.buildDebugOverlay(bp);
+  }
+
+  private buildVeniceWorld(bp: WorldGridBlueprint, mat: WorldMaterials): void {
+    const canalWaterHandle = createVeniceWaterMaterial({
+      deepColor: 0x0b525b,
+      shallowColor: 0x1ea896,
+      skyColor: bp.atmosphere.skyColor,
+      sunColor: bp.atmosphere.sunColor,
+      opacity: 0.84,
+      lowPower: this.isLowPowerGpu,
+    });
+    const fountainWaterHandle = createVeniceWaterMaterial({
+      deepColor: 0x0f766e,
+      shallowColor: 0x2dd4bf,
+      skyColor: bp.atmosphere.skyColor,
+      sunColor: bp.atmosphere.sunColor,
+      opacity: 0.8,
+      isFountain: true,
+      lowPower: this.isLowPowerGpu,
+    });
+    const lagoonWaterHandle = createVeniceWaterMaterial({
+      deepColor: 0x0a3d52,
+      shallowColor: 0x136f7a,
+      skyColor: bp.atmosphere.skyColor,
+      sunColor: bp.atmosphere.sunColor,
+      opacity: 0.92,
+      isLagoon: true,
+      lowPower: this.isLowPowerGpu,
+    });
+
+    for (const h of [canalWaterHandle, fountainWaterHandle, lagoonWaterHandle]) {
+      h.material.uniforms.uFogColor.value.setHex(bp.atmosphere.fogColor);
+      h.material.uniforms.uFogDensity.value = bp.atmosphere.fogDensity;
+      this.waterHandles.push(h);
+    }
+
+    // 1. Land floor & Piazza inlay + walkable shallow canal bed & animated canal water
+    this.buildVeniceFloorsAndCanal(bp, mat, canalWaterHandle.material);
+
+    // 2. Stamp every 3A architectural landmark from VENICE_ARCHITECTURE via VenicePrefabs
+    const vCtx = this.createVenicePrefabContext(bp, mat, {
+      canal: canalWaterHandle.material,
+      fountain: fountainWaterHandle.material,
+      lagoon: lagoonWaterHandle.material,
+    });
+
+    for (const ws of VENICE_ARCHITECTURE.waterSteps) {
+      buildVeniceStaircase(vCtx, ws);
+    }
+    for (const br of VENICE_ARCHITECTURE.bridges) {
+      buildVeniceBridge(vCtx, br);
+    }
+    for (const p of VENICE_ARCHITECTURE.palazzi) {
+      buildVenicePalazzo(vCtx, p);
+    }
+    for (const tr of VENICE_ARCHITECTURE.terraces) {
+      buildVeniceTerrace(vCtx, tr);
+    }
+    for (const st of VENICE_ARCHITECTURE.stairs) {
+      buildVeniceStaircase(vCtx, st);
+    }
+    buildPiazzaFountain(
+      vCtx,
+      VENICE_ARCHITECTURE.fountain.gx,
+      VENICE_ARCHITECTURE.fountain.gz,
+      VENICE_ARCHITECTURE.fountain.radius
+    );
+    for (const tw of VENICE_ARCHITECTURE.towers) {
+      buildCampanileTower(vCtx, tw);
+    }
+    for (const stall of VENICE_ARCHITECTURE.stalls) {
+      buildVeniceMarketStall(vCtx, stall);
+    }
+    for (const g of VENICE_ARCHITECTURE.gondolas) {
+      buildMooredGondola(vCtx, g);
+    }
+    buildVeniceEnvironmentDressings(vCtx, VENICE_ARCHITECTURE.canalColumnBounds);
+
+    // Sculpted Istrian marble Piazza seating bench near East Piazza promenade (walkable low perch)
+    this.addBoxCollider('venice_piazza_bench_spawn', 26.5, 0, 5.8, 2.8, 0.5, 1.4, mat.istrian, {
+      isBankWall: false,
+      isLowProp: true,
+      isWalkable: true,
+      district: 'plaza',
+      castShadow: true,
+      receiveShadow: true,
+    });
+    const benchSeatCap = new THREE.Mesh(this.getBoxGeo(2.96, 0.08, 1.56), mat.piazzaInlay);
+    benchSeatCap.position.set(26.5, 0.5, 5.8);
+    benchSeatCap.receiveShadow = true;
+    this.rootGroup.add(benchSeatCap);
+
+    // 3. Hero interactive props
+    this.buildProps(bp, mat);
+
+    // 4. Invisible safety containment walls & ceiling (preserving Venetian lagoon skyline)
+    this.buildSafetyContainment(bp, mat);
+
+    // 5. Districts, unobstructed walkable spawns, and 20 outer perimeter gates
+    this.buildDistrictsAndSpawns(bp);
+
+    // 6. Diorama Hero Pigeon on Ponte di Rialto open East crest
+    this.buildDioramaHeroPigeon(bp, mat);
+
+    // 7. Batch static visual meshes (and proxy-swap static collider visuals) to <240 draw calls
+    this.batchStaticVisualMeshes(mat.proxy);
+  }
+
+  private prepareGeoForMerge(
+    src: THREE.BufferGeometry,
+    transform: THREE.Matrix4
+  ): THREE.BufferGeometry {
+    const g = src.clone();
+    g.morphAttributes = {};
+    g.applyMatrix4(transform);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      g.setAttribute(
+        'uv',
+        new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)
+      );
+    }
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+        g.deleteAttribute(attrName);
+      }
+    }
+    if (!g.index) {
+      const count = g.attributes.position.count;
+      const idxArr = count > 65535 ? new Uint32Array(count) : new Uint16Array(count);
+      for (let i = 0; i < count; i++) idxArr[i] = i;
+      g.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    }
+    return g;
+  }
+
+  private batchGroupByMaterial(
+    group: THREE.Group,
+    skipSubtrees?: ReadonlySet<THREE.Object3D>
+  ): void {
+    group.updateMatrixWorld(true);
+    const invGroupMatrix = new THREE.Matrix4().copy(group.matrixWorld).invert();
+    const relMatrix = new THREE.Matrix4();
+
+    const skipped = new Set<THREE.Object3D>();
+    if (skipSubtrees) {
+      for (const s of skipSubtrees) {
+        s.traverse((c) => skipped.add(c));
+      }
+    }
+
+    const buckets = new Map<
+      string,
+      { mat: THREE.Material; castShadow: boolean; receiveShadow: boolean; meshes: THREE.Mesh[] }
+    >();
+
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (skipped.has(obj)) return;
+      if (!obj.geometry || Array.isArray(obj.material)) return;
+      const mat = obj.material as THREE.Material & { visible?: boolean };
+      if (!mat || mat.visible === false || mat instanceof THREE.ShaderMaterial) return;
+      const key = `${mat.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { mat, castShadow: obj.castShadow, receiveShadow: obj.receiveShadow, meshes: [] };
+        buckets.set(key, bucket);
+      }
+      bucket.meshes.push(obj);
+    });
+
+    for (const bucket of buckets.values()) {
+      if (bucket.meshes.length < 2) continue;
+      const geos: THREE.BufferGeometry[] = [];
+      for (const mesh of bucket.meshes) {
+        const posAttr = mesh.geometry.attributes.position;
+        if (!posAttr || posAttr.count === 0) continue;
+        relMatrix.multiplyMatrices(invGroupMatrix, mesh.matrixWorld);
+        geos.push(this.prepareGeoForMerge(mesh.geometry, relMatrix));
+      }
+      if (geos.length < 2) {
+        for (const g of geos) g.dispose();
+        continue;
+      }
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (!merged) continue;
+      this.trackGeo(merged);
+      merged.computeBoundingSphere();
+      const batched = new THREE.Mesh(merged, bucket.mat);
+      batched.castShadow = bucket.castShadow;
+      batched.receiveShadow = bucket.receiveShadow;
+      batched.raycast = NOOP_RAYCAST;
+      group.add(batched);
+      for (const src of bucket.meshes) {
+        src.parent?.remove(src);
+      }
+    }
+  }
+
+  private batchStaticVisualMeshes(proxyMat: THREE.Material): void {
+    // First collapse multi-part animated props into 1 draw call per material inside each rigid pivot
+    for (const entry of this.awningAnims.values()) {
+      this.batchGroupByMaterial(entry.visualGroup);
+    }
+    for (const entry of this.gondolaAnims) {
+      this.batchGroupByMaterial(entry.group);
+    }
+    for (const entry of this.swingProps.values()) {
+      if (entry.breakableGroup) {
+        this.batchGroupByMaterial(entry.breakableGroup);
+      } else {
+        this.batchGroupByMaterial(entry.pivot);
+      }
+    }
+    const bottleSkip = new Set<THREE.Object3D>(this.bottleClusters);
+    for (const cluster of this.bottleClusters) {
+      this.batchGroupByMaterial(cluster);
+    }
+    for (const cooler of this.fizzCoolers) {
+      this.batchGroupByMaterial(cooler.mesh, bottleSkip);
+    }
+
+    const colliderObjects = new Set<THREE.Object3D>();
+    for (const col of this.colliderSet.moveColliders) {
+      colliderObjects.add(col);
+    }
+    for (const wall of this.colliderSet.bankWalls) {
+      colliderObjects.add(wall);
+    }
+
+    const protectedObjects = new Set<THREE.Object3D>();
+    const protectSubtree = (obj: THREE.Object3D | null | undefined): void => {
+      if (!obj || obj === this.rootGroup) return;
+      obj.traverse((child) => {
+        protectedObjects.add(child);
+      });
+    };
+    const protectAncestors = (obj: THREE.Object3D | null | undefined): void => {
+      let cur = obj?.parent ?? null;
+      while (cur && cur !== this.rootGroup) {
+        protectedObjects.add(cur);
+        cur = cur.parent;
+      }
+    };
+
+    protectAncestors(this.dioramaPigeonGroup);
+    protectSubtree(this.dioramaPigeonGroup);
+    protectAncestors(this.dioramaPlinthGroup);
+    protectSubtree(this.dioramaPlinthGroup);
+    protectAncestors(this.debugOverlayGroup);
+    protectSubtree(this.debugOverlayGroup);
+
+    for (const entry of this.awningAnims.values()) {
+      protectSubtree(entry.visualGroup);
+    }
+    for (const entry of this.gondolaAnims) {
+      protectSubtree(entry.group);
+    }
+    for (const entry of this.swingProps.values()) {
+      protectSubtree(entry.pivot);
+      protectSubtree(entry.colliderMesh);
+      protectAncestors(entry.pivot);
+    }
+    for (const cooler of this.fizzCoolers) {
+      protectSubtree(cooler.mesh);
+    }
+    for (const cluster of this.bottleClusters) {
+      protectSubtree(cluster);
+    }
+    for (const w of this.waterMeshes) {
+      protectSubtree(w.mesh);
+    }
+    for (const jet of this.fountainJets) {
+      protectSubtree(jet.mesh);
+    }
+    for (const ribbon of this.updraftRibbons) {
+      protectSubtree(ribbon.mesh);
+    }
+
+    this.rootGroup.updateMatrixWorld(true);
+
+    const isHierarchyVisible = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        if (cur === this.rootGroup) break;
+        cur = cur.parent;
+      }
+      return true;
+    };
+
+    interface StaticBatchBucket {
+      mat: THREE.Material;
+      castShadow: boolean;
+      receiveShadow: boolean;
+      meshes: THREE.Mesh[];
+    }
+
+    const buckets = new Map<string, StaticBatchBucket>();
+    const tmpWorldPos = new THREE.Vector3();
+
+    this.rootGroup.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (protectedObjects.has(obj)) return;
+      if (!isHierarchyVisible(obj)) return;
+      if (!obj.geometry || Array.isArray(obj.material)) return;
+
+      const mat = obj.material as THREE.Material & { visible?: boolean };
+      if (!mat || mat.visible === false || mat instanceof THREE.ShaderMaterial) return;
+
+      obj.getWorldPosition(tmpWorldPos);
+      const isSkyline = Math.abs(tmpWorldPos.x) > 76 || Math.abs(tmpWorldPos.z) > 76;
+      const sector = isSkyline ? 'sky' : 'arena';
+      const castFlag = obj.castShadow && !isSkyline ? 1 : 0;
+
+      const key = `${sector}|${mat.uuid}|${castFlag}|${obj.receiveShadow ? 1 : 0}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          mat,
+          castShadow: castFlag === 1,
+          receiveShadow: obj.receiveShadow,
+          meshes: [],
+        };
+        buckets.set(key, bucket);
+      }
+      bucket.meshes.push(obj);
+    });
+
+    let batchIdx = 0;
+    for (const bucket of buckets.values()) {
+      if (bucket.meshes.length < 2) continue;
+
+      const geos: THREE.BufferGeometry[] = [];
+      const mergedSources: THREE.Mesh[] = [];
+
+      for (const mesh of bucket.meshes) {
+        const posAttr = mesh.geometry.attributes.position;
+        if (!posAttr || posAttr.count === 0) continue;
+        geos.push(this.prepareGeoForMerge(mesh.geometry, mesh.matrixWorld));
+        mergedSources.push(mesh);
+      }
+
+      if (geos.length < 2) {
+        for (const g of geos) g.dispose();
+        continue;
+      }
+
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) {
+        g.dispose();
+      }
+      if (!merged) continue;
+
+      this.trackGeo(merged);
+      merged.computeBoundingSphere();
+      const batchedMesh = new THREE.Mesh(merged, bucket.mat);
+      batchedMesh.name = `venice_static_batch_${batchIdx++}`;
+      batchedMesh.castShadow = bucket.castShadow;
+      batchedMesh.receiveShadow = bucket.receiveShadow;
+      batchedMesh.raycast = NOOP_RAYCAST;
+      this.rootGroup.add(batchedMesh);
+
+      for (const srcMesh of mergedSources) {
+        if (colliderObjects.has(srcMesh)) {
+          // Preserve collider mesh in scene for raycasting, swap to invisible proxy (0 draw calls!)
+          srcMesh.material = proxyMat;
+          srcMesh.castShadow = false;
+          srcMesh.receiveShadow = false;
+        } else {
+          srcMesh.parent?.remove(srcMesh);
+        }
+      }
+    }
+  }
+
+  private buildVeniceFloorsAndCanal(
+    bp: WorldGridBlueprint,
+    mat: WorldMaterials,
+    canalWaterMat: THREE.Material
+  ): void {
+    const ts = bp.tileSize;
+    const origin = this.gridOrigin(bp);
+    const bounds = VENICE_ARCHITECTURE.canalColumnBounds;
+
+    const isCanalColumn = (gx: number, gz: number): boolean => {
+      const row = bounds[gz];
+      if (!row) return false;
+      return gx >= row[0] && gx <= row[1];
+    };
+
+    const isWaterStepTile = (gx: number, gz: number): boolean =>
+      this.getTile(bp, gx, gz) === 'CANAL_STEP';
+
+    const isEastPiazza = (gx: number, gz: number): boolean =>
+      gx >= 22 && gx <= 33 && gz >= 10 && gz <= 25;
+
+    // 1a. West & outer Campo Masegni stone land slabs (y = -0.8..0.0)
+    const campoRects = this.mergeRects(
+      bp,
+      (_c, gx, gz) => !isCanalColumn(gx, gz) && !isWaterStepTile(gx, gz) && !isEastPiazza(gx, gz)
+    );
+    for (let i = 0; i < campoRects.length; i++) {
+      const r = campoRects[i];
+      const w = r.gw * ts;
+      const d = r.gd * ts;
+      const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
+      const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
+      this.addBoxCollider(`venice_campo_slab_${i}`, cx, -0.8, cz, w, 0.8, d, mat.campoFloor, {
+        isBankWall: true,
+        isLowProp: false,
+        isWalkable: true,
+        isFloor: true,
+        registerArenaBox: true,
+        district: this.inferDistrict(bp, r.gx0, r.gz0, 'CAMPO_FLOOR'),
+        geoOverride: this.createScaledBoxGeo(w, 0.8, d, 52),
+        castShadow: false,
+      });
+    }
+
+    // 1b. East Piazza Istrian geometric inlay floor slabs (y = -0.8..0.0)
+    const piazzaRects = this.mergeRects(
+      bp,
+      (_c, gx, gz) => !isCanalColumn(gx, gz) && !isWaterStepTile(gx, gz) && isEastPiazza(gx, gz)
+    );
+    for (let i = 0; i < piazzaRects.length; i++) {
+      const r = piazzaRects[i];
+      const w = r.gw * ts;
+      const d = r.gd * ts;
+      const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
+      const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
+      this.addBoxCollider(`venice_piazza_slab_${i}`, cx, -0.8, cz, w, 0.8, d, mat.piazzaInlay, {
+        isBankWall: true,
+        isLowProp: false,
+        isWalkable: true,
+        isFloor: true,
+        registerArenaBox: true,
+        district: 'plaza',
+        geoOverride: this.createScaledBoxGeo(w, 0.8, d, 48),
+        castShadow: false,
+      });
+    }
+
+    // 2. Walkable shallow canal bed (y = -0.82..-0.52, zero lethal HazardZone!)
+    const canalRects = this.mergeRects(bp, (_c, gx, gz) => isCanalColumn(gx, gz));
+    for (let i = 0; i < canalRects.length; i++) {
+      const r = canalRects[i];
+      const w = r.gw * ts;
+      const d = r.gd * ts;
+      const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
+      const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
+
+      this.addBoxCollider(`venice_canal_bed_${i}`, cx, -0.82, cz, w, 0.3, d, mat.canalBed, {
+        isBankWall: false,
+        isLowProp: false,
+        isWalkable: true,
+        isFloor: true,
+        registerArenaBox: true,
+        district: 'canal',
+        geoOverride: this.createScaledBoxGeo(w, 0.3, d, 36),
+        castShadow: false,
+      });
+
+      // Continuous animated Venetian Canal Water Plane (y = -0.22m, world-XZ shader waves)
+      const waterGeo = this.trackGeo(new THREE.PlaneGeometry(w, d, 2, 2));
+      waterGeo.rotateX(-Math.PI * 0.5);
+      const waterMesh = new THREE.Mesh(waterGeo, canalWaterMat);
+      waterMesh.position.set(cx, -0.22, cz);
+      waterMesh.receiveShadow = false;
+      this.rootGroup.add(waterMesh);
+    }
+
+    // Solid canal-bed support under recessed waterStep alcoves so steps never overhang void
+    const stepRects = this.mergeRects(bp, (c) => c === 'CANAL_STEP');
+    for (let i = 0; i < stepRects.length; i++) {
+      const r = stepRects[i];
+      const w = r.gw * ts;
+      const d = r.gd * ts;
+      const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
+      const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
+      this.addBoxCollider(`venice_step_bed_${i}`, cx, -0.82, cz, w, 0.3, d, mat.canalBed, {
+        isBankWall: false,
+        isLowProp: false,
+        isWalkable: true,
+        isFloor: true,
+        registerArenaBox: true,
+        district: 'canal',
+        castShadow: false,
+      });
+    }
+
+    // 3. Crisp white Istrian stone canal coping curbs (0.04m flush visual strips, ZERO toe-snag)
+    //    + weathered dark mossy stone embankment wall (y = -0.56..0.0) along sinuous banks
+    const bankNeighbors: Array<[number, number]> = [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ];
+    for (let gz = 0; gz < bp.gridSize; gz++) {
+      for (let gx = 0; gx < bp.gridSize; gx++) {
+        if (!isCanalColumn(gx, gz)) continue;
+        const cx = this.tileCenterX(bp, gx);
+        const cz = this.tileCenterZ(bp, gz);
+
+        for (const [dx, dz] of bankNeighbors) {
+          const nx = gx + dx;
+          const nz = gz + dz;
+          if (nx < 0 || nx >= bp.gridSize || nz < 0 || nz >= bp.gridSize) continue;
+          if (isCanalColumn(nx, nz) || isWaterStepTile(nx, nz)) continue;
+
+          if (dx !== 0) {
+            const bankX = cx + dx * ts * 0.5;
+            const curb = new THREE.Mesh(this.getBoxGeo(0.34, 0.04, ts + 0.08), mat.istrian);
+            curb.position.set(bankX + dx * 0.14, 0.0, cz);
+            curb.receiveShadow = true;
+
+            const emb = new THREE.Mesh(this.getBoxGeo(0.14, 0.56, ts + 0.08), mat.canalEmbankment);
+            emb.position.set(bankX - dx * 0.04, -0.28, cz);
+            emb.receiveShadow = true;
+            this.rootGroup.add(curb, emb);
+          } else {
+            const bankZ = cz + dz * ts * 0.5;
+            const curb = new THREE.Mesh(this.getBoxGeo(ts + 0.08, 0.04, 0.34), mat.istrian);
+            curb.position.set(cx, 0.0, bankZ + dz * 0.14);
+            curb.receiveShadow = true;
+
+            const emb = new THREE.Mesh(this.getBoxGeo(ts + 0.08, 0.56, 0.14), mat.canalEmbankment);
+            emb.position.set(cx, -0.28, bankZ - dz * 0.04);
+            emb.receiveShadow = true;
+            this.rootGroup.add(curb, emb);
+          }
+        }
+      }
+    }
   }
 
   private buildFloorsAndHazards(bp: WorldGridBlueprint, mat: WorldMaterials): void {
@@ -1283,28 +2205,10 @@ export class AlleyLevel {
     const ts = bp.tileSize;
     const origin = this.gridOrigin(bp);
 
-    const isVenice = bp.id === 'venice';
-    const wallColHeight = isVenice ? 4.4 : 8.2;
+    const wallColHeight = 8.2;
 
     // 1. Merged smooth butter-wall colliders for CALLE_WALL & MANSARD_WALL
-    // In Venice, use deterministic VenicePrefabs (plinth + facade + cornice + roof + collider)
-    if (isVenice) {
-      const vCtx = this.createVenicePrefabContext(bp, mat);
-      for (let gz = 0; gz < bp.gridSize; gz++) {
-        for (let gx = 0; gx < bp.gridSize; gx++) {
-          const code = this.getTile(bp, gx, gz);
-          if (WALL_TILES.has(code)) {
-            buildPalazzoWall(vCtx, gx, gz, wallColHeight, this.inferDistrict(bp, gx, gz, code));
-          } else if (code === 'CORNER_PILLAR') {
-            buildRicochetPillar(vCtx, gx, gz, wallColHeight, this.inferDistrict(bp, gx, gz, code));
-          } else if (STAIR_TILES.has(code)) {
-            const dir = code === 'STAIR_N' ? 'N' : code === 'STAIR_S' ? 'S' : code === 'STAIR_E' ? 'E' : 'W';
-            buildStairFlight(vCtx, gx, gz, dir, 2.8);
-          }
-        }
-      }
-    } else {
-      const wallRects = this.mergeRects(bp, (c) => WALL_TILES.has(c));
+    const wallRects = this.mergeRects(bp, (c) => WALL_TILES.has(c));
     for (let i = 0; i < wallRects.length; i++) {
       const r = wallRects[i];
       const w = r.gw * ts;
@@ -1314,7 +2218,7 @@ export class AlleyLevel {
       this.addBoxCollider(`wall_col_${i}`, cx, 0, cz, w, wallColHeight, d, mat.proxy, {
         isBankWall: true,
         isLowProp: false,
-        isWalkable: isVenice,
+        isWalkable: false,
         district: this.inferDistrict(bp, r.gx0, r.gz0, 'CALLE_WALL'),
         castShadow: false,
         receiveShadow: false,
@@ -1330,7 +2234,7 @@ export class AlleyLevel {
         const cx = this.tileCenterX(bp, gx);
         const cz = this.tileCenterZ(bp, gz);
         const hash = (gx * 73856093) ^ (gz * 19349663);
-        const height = isVenice ? 4.05 : 7.4 + (Math.abs(hash) % 3) * 0.9;
+        const height = 7.4 + (Math.abs(hash) % 3) * 0.9;
         const isMansard = code === 'MANSARD_WALL';
         const facadeMat = isMansard
           ? mat.haussmann
@@ -1343,7 +2247,7 @@ export class AlleyLevel {
         this.rootGroup.add(body);
 
         const roofMat = isMansard ? mat.zincMansard : mat.roofTile;
-        const roofH = isMansard ? 1.4 : isVenice ? 0.35 : 0.45;
+        const roofH = isMansard ? 1.4 : 0.45;
         const roof = new THREE.Mesh(this.getBoxGeo(ts + 0.22, roofH, ts + 0.22), roofMat);
         roof.position.set(cx, height + roofH * 0.5, cz);
         roof.castShadow = true;
@@ -1383,10 +2287,8 @@ export class AlleyLevel {
         }
       }
     }
-    }
 
-    // 1b. Solid Istrian stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets (non-Venice fallback)
-    if (!isVenice) {
+    // 1b. Solid Istrian stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         if (this.getTile(bp, gx, gz) !== 'CORNER_PILLAR') continue;
@@ -1395,14 +2297,13 @@ export class AlleyLevel {
         this.addBoxCollider(`corner_pillar_${gx}_${gz}`, cx, 0, cz, 1.5, wallColHeight, 1.5, mat.istrian, {
           isBankWall: true,
           isLowProp: false,
-          isWalkable: isVenice,
+          isWalkable: false,
           district: this.inferDistrict(bp, gx, gz, 'CORNER_PILLAR'),
         });
         const cap = new THREE.Mesh(this.getBoxGeo(1.82, 0.28, 1.82), mat.plasterCream);
         cap.position.set(cx, wallColHeight + 0.14, cz);
         this.rootGroup.add(cap);
       }
-    }
     }
 
     // 2. LOGGIA_BALCONY & ROOF_TERRACE: Open ground colonnade + walkable 2.8m rooftop terraces
@@ -1452,7 +2353,6 @@ export class AlleyLevel {
     }
 
     // 2b. Walkable Istrian stone staircases (STAIR_N / STAIR_S / STAIR_E / STAIR_W) rising 0 -> 2.8m
-    if (!isVenice) {
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         const code = this.getTile(bp, gx, gz);
@@ -1483,7 +2383,6 @@ export class AlleyLevel {
           });
         }
       }
-    }
     }
 
     // 3. FLYING_BUTTRESS & BELL_TOWER (World 3 Cathedral tiles)
@@ -1563,17 +2462,8 @@ export class AlleyLevel {
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
 
-      if (bp.id === 'venice') {
-        buildArchedBridge(
-          this.createVenicePrefabContext(bp, mat),
-          r.gx0,
-          r.gz0,
-          r.gx0 + r.gw - 1,
-          r.gz0 + r.gd - 1
-        );
-      } else {
-        // Smooth ~0.85m steps rising 0.0 -> 1.6m (step height <= 0.14m -> silky smooth walking)
-        const stepCount = Math.max(8, Math.round(spanLen * 1.15));
+      // Smooth ~0.85m steps rising 0.0 -> 1.6m (step height <= 0.14m -> silky smooth walking)
+      const stepCount = Math.max(8, Math.round(spanLen * 1.15));
       const stepWidth = spanLen / stepCount;
       const peakSteps = stepCount * 0.5;
       for (let s = 0; s < stepCount; s++) {
@@ -1596,7 +2486,6 @@ export class AlleyLevel {
           district: 'canal',
           castShadow: false,
         });
-      }
       }
 
       // Side arcade pillars + high open portico roof beams (y = 5.45m -> zero jump/flap bonk!)
@@ -1740,17 +2629,13 @@ export class AlleyLevel {
         if (code === 'GONDOLA_PAD') {
           this.buildGondolaPad(`gondola_${gx}_${gz}`, cx, cz, (gx + gz) * 0.8, mat);
         } else if (code === 'MARKET_AWNING' || code === 'CREPE_CART') {
-          if (bp.id === 'venice' && code === 'MARKET_AWNING') {
-            buildMarketAwning(this.createVenicePrefabContext(bp, mat), gx, gz, 0);
-          } else {
-            const isCrepe = code === 'CREPE_CART';
-            const awningMat = isCrepe
-              ? mat.awningTeal
-              : (gx + gz) % 2 === 0
-                ? mat.awningRed
-                : mat.awningOlive;
-            this.buildMarketAwning(`awning_${gx}_${gz}`, cx, cz, awningMat, mat, isCrepe);
-          }
+          const isCrepe = code === 'CREPE_CART';
+          const awningMat = isCrepe
+            ? mat.awningTeal
+            : (gx + gz) % 2 === 0
+              ? mat.awningRed
+              : mat.awningOlive;
+          this.buildMarketAwning(`awning_${gx}_${gz}`, cx, cz, awningMat, mat, isCrepe);
         }
       }
     }
@@ -1872,21 +2757,24 @@ export class AlleyLevel {
     district: DistrictId,
     mat: WorldMaterials
   ): void {
-    const clusterY = THREE.MathUtils.clamp(p.y - 1.35, 3.4, 4.2);
+    const clusterY = Math.max(2.6, p.y - 1.25);
     const hangAnchorY = Math.max(clusterY + 1.15, p.y);
     const chainLen = Math.max(0.5, hangAnchorY - clusterY);
 
-    // Overhead wrought-iron suspension crossbeam at hangAnchorY (visual only)
-    const crossWire = new THREE.Mesh(this.getBoxGeo(4.2, 0.08, 0.08), mat.iron);
-    crossWire.position.set(wx, hangAnchorY, wz);
-    this.rootGroup.add(crossWire);
+    // Compact ornate gilded ceiling mount medallion anchored cleanly at hangAnchorY
+    const ceilingMedallion = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.24, 0.34, 0.16, 10)),
+      mat.gold
+    );
+    ceilingMedallion.position.set(wx, hangAnchorY, wz);
+    this.rootGroup.add(ceilingMedallion);
 
     const anchor = new THREE.Group();
     anchor.position.set(wx, hangAnchorY, wz);
     const pivot = new THREE.Group();
 
     const chain = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.04, 0.04, chainLen, 6)),
+      this.trackGeo(new THREE.CylinderGeometry(0.045, 0.045, chainLen, 8)),
       mat.gold
     );
     chain.position.set(0, -chainLen * 0.5, 0);
@@ -1895,31 +2783,106 @@ export class AlleyLevel {
     const crystalCluster = new THREE.Group();
     crystalCluster.position.set(0, -chainLen, 0);
 
-    const core = new THREE.Mesh(this.trackGeo(new THREE.OctahedronGeometry(0.45, 0)), mat.murano);
-    crystalCluster.add(core);
+    // Central faceted Murano glass lantern core & lower finial teardrop
+    const core = new THREE.Mesh(this.trackGeo(new THREE.OctahedronGeometry(0.42, 0)), mat.murano);
+    const coreCrown = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.16, 0.28, 0.22, 8)),
+      mat.gold
+    );
+    coreCrown.position.y = 0.38;
+    const centerDrop = new THREE.Mesh(
+      this.trackGeo(new THREE.ConeGeometry(0.16, 0.4, 6)),
+      mat.crystalColors[2 % mat.crystalColors.length]
+    );
+    centerDrop.rotation.x = Math.PI;
+    centerDrop.position.y = -0.58;
+    crystalCluster.add(core, coreCrown, centerDrop);
 
-    const ring = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.75, 0.05, 6, 14)), mat.gold);
-    ring.rotation.x = Math.PI / 2;
-    crystalCluster.add(ring);
+    // Multi-tier gilded brass rings
+    const ringRadSeg = this.isLowPowerGpu ? 10 : 18;
+    const mainRadSeg = this.isLowPowerGpu ? 12 : 24;
+    const tubeSeg = this.isLowPowerGpu ? 5 : 8;
+    const upperRing = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.46, 0.04, tubeSeg, ringRadSeg)),
+      mat.gold
+    );
+    upperRing.rotation.x = Math.PI / 2;
+    upperRing.position.y = 0.24;
 
-    for (let a = 0; a < 6; a++) {
-      const ang = (a / 6) * Math.PI * 2;
-      const arm = new THREE.Mesh(this.getBoxGeo(0.12, 0.08, 0.8), mat.gold);
-      arm.position.set(Math.sin(ang) * 0.4, 0.05, Math.cos(ang) * 0.4);
+    const mainRing = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.84, 0.055, tubeSeg, mainRadSeg)),
+      mat.gold
+    );
+    mainRing.rotation.x = Math.PI / 2;
+
+    const lowerRing = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.52, 0.038, tubeSeg, ringRadSeg)),
+      mat.gold
+    );
+    lowerRing.rotation.x = Math.PI / 2;
+    lowerRing.position.y = -0.24;
+    crystalCluster.add(upperRing, mainRing, lowerRing);
+
+    // Ornate scrolled gilded arms + glowing Murano glass petals + hanging crystal teardrops
+    const armCount = this.isLowPowerGpu ? 4 : 8;
+    const armScrollGeo = this.trackGeo(new THREE.TorusGeometry(0.12, 0.026, 4, 7, Math.PI * 1.2));
+    const petalGeo = this.trackGeo(new THREE.OctahedronGeometry(0.15, 0));
+    const candleGeo = this.trackGeo(new THREE.ConeGeometry(0.09, 0.24, 5));
+    const tearGeo = this.trackGeo(new THREE.ConeGeometry(0.095, 0.28, 5));
+
+    for (let a = 0; a < armCount; a++) {
+      const ang = (a / armCount) * Math.PI * 2;
+      const sin = Math.sin(ang);
+      const cos = Math.cos(ang);
+      const glassMat = mat.crystalColors[a % mat.crystalColors.length];
+
+      const arm = new THREE.Mesh(this.getBoxGeo(0.08, 0.07, 0.86), mat.gold);
+      arm.position.set(sin * 0.43, 0.03, cos * 0.43);
       arm.rotation.y = ang;
-      const drop = new THREE.Mesh(
-        this.trackGeo(new THREE.OctahedronGeometry(0.19, 0)),
-        mat.crystalColors[a % mat.crystalColors.length]
-      );
-      drop.position.set(Math.sin(ang) * 0.78, -0.18, Math.cos(ang) * 0.78);
-      crystalCluster.add(arm, drop);
+
+      const scroll = new THREE.Mesh(armScrollGeo, mat.gold);
+      scroll.position.set(sin * 0.84, 0.1, cos * 0.84);
+      scroll.rotation.y = ang + Math.PI * 0.5;
+
+      const petal = new THREE.Mesh(petalGeo, glassMat);
+      petal.position.set(sin * 0.86, 0.16, cos * 0.86);
+
+      const flame = new THREE.Mesh(candleGeo, mat.crystalColors[(a + 3) % mat.crystalColors.length]);
+      flame.position.set(sin * 0.86, 0.34, cos * 0.86);
+
+      const teardrop = new THREE.Mesh(tearGeo, glassMat);
+      teardrop.rotation.x = Math.PI;
+      teardrop.position.set(sin * 0.82, -0.24, cos * 0.82);
+
+      crystalCluster.add(arm, scroll, petal, flame, teardrop);
+
+      if (a % 2 === 0) {
+        const innerDrop = new THREE.Mesh(
+          tearGeo,
+          mat.crystalColors[(a + 1) % mat.crystalColors.length]
+        );
+        innerDrop.rotation.x = Math.PI;
+        innerDrop.position.set(sin * 0.5, -0.44, cos * 0.5);
+        crystalCluster.add(innerDrop);
+      }
     }
+
+    // Subtle warm additive glow halo visible across the Piazza & Canal
+    const innerGlow = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.38, 10, 8)),
+      mat.chandelierGlow
+    );
+    const outerHalo = new THREE.Mesh(
+      this.trackGeo(new THREE.SphereGeometry(0.78, 12, 10)),
+      mat.chandelierHalo
+    );
+    crystalCluster.add(innerGlow, outerHalo);
 
     pivot.add(crystalCluster);
     anchor.add(pivot);
     this.rootGroup.add(anchor);
 
-    const hitCol = new THREE.Mesh(this.getBoxGeo(1.75, 1.35, 1.75), mat.proxy);
+    const hitCol = new THREE.Mesh(this.getBoxGeo(1.85, 1.4, 1.85), mat.proxy);
     hitCol.position.set(wx, clusterY, wz);
     this.rootGroup.add(hitCol);
 
@@ -1984,19 +2947,65 @@ export class AlleyLevel {
     anchor.position.set(wx, centerY + 0.72, wz);
     anchor.rotation.y = yaw;
 
-    const topBar = new THREE.Mesh(this.getBoxGeo(2.3, 0.1, 0.1), mat.iron);
+    // Ornate wrought-iron scrolled mounting bracket
+    const topBar = new THREE.Mesh(this.getBoxGeo(2.46, 0.1, 0.12), mat.iron);
     anchor.add(topBar);
 
+    const finialGeo = this.trackGeo(new THREE.SphereGeometry(0.085, 8, 6));
+    const scrollGeo = this.trackGeo(new THREE.TorusGeometry(0.18, 0.03, 6, 12, Math.PI * 1.35));
+    for (const sx of [-1, 1]) {
+      const tip = new THREE.Mesh(finialGeo, mat.iron);
+      tip.position.set(sx * 1.25, 0, 0);
+      const scroll = new THREE.Mesh(scrollGeo, mat.iron);
+      scroll.position.set(sx * 0.78, 0.05, 0);
+      if (sx < 0) scroll.rotation.z = Math.PI * 0.65;
+      const strap = new THREE.Mesh(this.getBoxGeo(0.08, 0.22, 0.08), mat.iron);
+      strap.position.set(sx * 0.78, -0.06, 0);
+      anchor.add(tip, scroll, strap);
+    }
+    const crestRing = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(0.14, 0.03, 6, 12)),
+      mat.iron
+    );
+    crestRing.position.set(0, 0.15, 0);
+    anchor.add(crestRing);
+
     const pivot = new THREE.Group();
-    const frame = new THREE.Mesh(this.getBoxGeo(2.2, 1.32, 0.14), mat.copperTrim);
+    // Heavy burnished copper bevel frame
+    const frame = new THREE.Mesh(this.getBoxGeo(2.26, 1.38, 0.14), mat.copperTrim);
     frame.position.set(0, -0.72, 0);
     frame.castShadow = true;
-    const face = new THREE.Mesh(this.getBoxGeo(1.98, 1.1, 0.18), mat.copperMirror);
+
+    const bevelTop = new THREE.Mesh(this.getBoxGeo(2.34, 0.1, 0.19), mat.copperTrim);
+    bevelTop.position.set(0, -0.04, 0);
+    const bevelBot = new THREE.Mesh(this.getBoxGeo(2.34, 0.1, 0.19), mat.copperTrim);
+    bevelBot.position.set(0, -1.4, 0);
+    const bevelL = new THREE.Mesh(this.getBoxGeo(0.1, 1.46, 0.19), mat.copperTrim);
+    bevelL.position.set(-1.12, -0.72, 0);
+    const bevelR = new THREE.Mesh(this.getBoxGeo(0.1, 1.46, 0.19), mat.copperTrim);
+    bevelR.position.set(1.12, -0.72, 0);
+
+    // Gleaming reflective PMREM mirror plate (metalness: 0.92, roughness: 0.10)
+    const face = new THREE.Mesh(this.getBoxGeo(1.96, 1.08, 0.17), mat.copperMirror);
     face.position.set(0, -0.72, 0);
-    const plaque = new THREE.Mesh(this.getBoxGeo(0.32, 0.32, 0.2), mat.gold);
+
+    // Corner gilt rosettes & raised golden diamond target crest
+    for (const rx of [-1.06, 1.06]) {
+      for (const ry of [-0.1, -1.34]) {
+        const rosette = new THREE.Mesh(this.getBoxGeo(0.14, 0.14, 0.21), mat.gold);
+        rosette.position.set(rx, ry, 0);
+        pivot.add(rosette);
+      }
+    }
+    const plaque = new THREE.Mesh(this.getBoxGeo(0.38, 0.38, 0.21), mat.gold);
     plaque.position.set(0, -0.72, 0);
     plaque.rotation.z = Math.PI / 4;
-    pivot.add(frame, face, plaque);
+    const jewelGeo = this.trackGeo(new THREE.OctahedronGeometry(0.14, 0));
+    jewelGeo.scale(1, 1, 0.55);
+    const jewel = new THREE.Mesh(jewelGeo, mat.gold);
+    jewel.position.set(0, -0.72, 0);
+
+    pivot.add(frame, bevelTop, bevelBot, bevelL, bevelR, face, plaque, jewel);
     anchor.add(pivot);
     this.rootGroup.add(anchor);
 
@@ -2044,35 +3053,79 @@ export class AlleyLevel {
     district: DistrictId,
     mat: WorldMaterials
   ): void {
+    const bellBaseY = p.y > 2.5 ? p.y - 1.8 : 0;
     const bellY = Math.max(1.55, p.y);
     const frameTopY = bellY + 0.95;
+    const frameH = Math.max(2.2, frameTopY - bellBaseY);
 
-    // Slender gallows frame straddling bell (visual posts kept light and narrow)
+    // Sturdy iron & dark-oak belfry frame grounded cleanly to bellBaseY
     const gallows = new THREE.Group();
-    gallows.position.set(wx, 0, wz);
-    const postL = new THREE.Mesh(this.getBoxGeo(0.1, frameTopY, 0.1), mat.iron);
-    postL.position.set(-0.78, frameTopY * 0.5, 0);
-    const postR = new THREE.Mesh(this.getBoxGeo(0.1, frameTopY, 0.1), mat.iron);
-    postR.position.set(0.78, frameTopY * 0.5, 0);
-    const cross = new THREE.Mesh(this.getBoxGeo(1.72, 0.12, 0.12), mat.iron);
-    cross.position.set(0, frameTopY, 0);
-    gallows.add(postL, postR, cross);
+    gallows.position.set(wx, bellBaseY, wz);
+    for (const sx of [-1, 1]) {
+      const px = sx * 0.78;
+      const sillFoot = new THREE.Mesh(this.getBoxGeo(0.22, 0.16, 0.96), mat.woodDark);
+      sillFoot.position.set(px, 0.08, 0);
+      const ironBase = new THREE.Mesh(this.getBoxGeo(0.26, 0.06, 1.0), mat.iron);
+      ironBase.position.set(px, 0.03, 0);
+      const post = new THREE.Mesh(this.getBoxGeo(0.14, frameH, 0.14), mat.woodDark);
+      post.position.set(px, frameH * 0.5, 0);
+      post.castShadow = true;
+      const brace = new THREE.Mesh(this.getBoxGeo(0.1, 0.54, 0.1), mat.woodDark);
+      brace.position.set(sx * 0.56, frameH - 0.32, 0);
+      brace.rotation.z = sx * 0.72;
+      const bracket = new THREE.Mesh(this.getBoxGeo(0.18, 0.16, 0.18), mat.iron);
+      bracket.position.set(px, frameH - 0.08, 0);
+      gallows.add(sillFoot, ironBase, post, brace, bracket);
+    }
+    const crossBeam = new THREE.Mesh(this.getBoxGeo(1.82, 0.16, 0.22), mat.woodDark);
+    crossBeam.position.set(0, frameH, 0);
+    crossBeam.castShadow = true;
+    const ironCap = new THREE.Mesh(this.getBoxGeo(1.86, 0.06, 0.24), mat.iron);
+    ironCap.position.set(0, frameH + 0.09, 0);
+    gallows.add(crossBeam, ironCap);
     this.rootGroup.add(gallows);
 
     const pivot = new THREE.Group();
-    pivot.position.set(wx, frameTopY - 0.08, wz);
+    pivot.position.set(wx, frameTopY - 0.1, wz);
 
-    const yoke = new THREE.Mesh(this.getBoxGeo(0.6, 0.14, 0.14), mat.woodCrate);
-    yoke.position.set(0, -0.1, 0);
+    // Carved dark-oak headstock yoke + forged iron straps
+    const yoke = new THREE.Mesh(this.getBoxGeo(0.72, 0.18, 0.2), mat.woodDark);
+    yoke.position.set(0, -0.08, 0);
+    const strapL = new THREE.Mesh(this.getBoxGeo(0.06, 0.22, 0.23), mat.iron);
+    strapL.position.set(-0.22, -0.08, 0);
+    const strapR = new THREE.Mesh(this.getBoxGeo(0.06, 0.22, 0.23), mat.iron);
+    strapR.position.set(0.22, -0.08, 0);
+
+    // Authentic flared cathedral bell LatheGeometry (shoulder, waist, sound bow flare, lip)
+    const bellPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.19, -0.04),
+      new THREE.Vector2(0.25, -0.14),
+      new THREE.Vector2(0.27, -0.34),
+      new THREE.Vector2(0.34, -0.54),
+      new THREE.Vector2(0.49, -0.72),
+      new THREE.Vector2(0.57, -0.8),
+      new THREE.Vector2(0.52, -0.84),
+      new THREE.Vector2(0.44, -0.75),
+      new THREE.Vector2(0.24, -0.48),
+      new THREE.Vector2(0.0, -0.16),
+    ];
     const bellBody = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.24, 0.48, 0.72, 12)),
-      mat.bronze
+      this.trackGeo(new THREE.LatheGeometry(bellPts, 20)),
+      mat.bellPatina
     );
-    bellBody.position.set(0, -0.52, 0);
+    bellBody.position.set(0, -0.1, 0);
     bellBody.castShadow = true;
-    const clapper = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.11, 8, 8)), mat.gold);
+    bellBody.receiveShadow = true;
+
+    const clapperRod = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6)),
+      mat.iron
+    );
+    clapperRod.position.set(0, -0.52, 0);
+    const clapper = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.11, 10, 8)), mat.gold);
     clapper.position.set(0, -0.9, 0);
-    pivot.add(yoke, bellBody, clapper);
+    pivot.add(yoke, strapL, strapR, bellBody, clapperRod, clapper);
     this.rootGroup.add(pivot);
 
     const hitCol = new THREE.Mesh(this.getBoxGeo(1.1, 1.05, 1.1), mat.proxy);
@@ -2137,38 +3190,94 @@ export class AlleyLevel {
     coolerGroup.name = id;
     coolerGroup.position.set(x, yBase, z);
 
-    if (yBase > 0.05) {
+    // Short wooden stand only for low bridge pedestals (never pierce +12m Venice roof slabs)
+    if (yBase > 0.05 && yBase < 1.5) {
       const stand = new THREE.Mesh(this.getBoxGeo(0.9, yBase, 0.9), mat.woodCrate);
       stand.position.y = -yBase * 0.5;
       coolerGroup.add(stand);
     }
 
-    const crate = new THREE.Mesh(this.getBoxGeo(0.95, 0.62, 0.95), mat.woodCrate);
-    crate.position.y = 0.31;
-    crate.castShadow = true;
-    crate.receiveShadow = true;
+    // Bulging coopered oak wine barrel via LatheGeometry
+    const barrelPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.36, 0.0),
+      new THREE.Vector2(0.45, 0.18),
+      new THREE.Vector2(0.48, 0.39),
+      new THREE.Vector2(0.45, 0.6),
+      new THREE.Vector2(0.39, 0.76),
+      new THREE.Vector2(0.34, 0.76),
+      new THREE.Vector2(0.32, 0.64),
+      new THREE.Vector2(0.0, 0.64),
+    ];
+    const barrel = new THREE.Mesh(
+      this.trackGeo(new THREE.LatheGeometry(barrelPts, this.isLowPowerGpu ? 10 : 18)),
+      mat.woodCrate
+    );
+    barrel.castShadow = true;
+    barrel.receiveShadow = true;
+    coolerGroup.add(barrel);
 
-    const iceBed = new THREE.Mesh(this.getBoxGeo(0.84, 0.24, 0.84), mat.coolerIce);
-    iceBed.position.y = 0.72;
+    // 3 hammered iron hoops
+    for (const [hy, hr] of [
+      [0.12, 0.425],
+      [0.39, 0.485],
+      [0.66, 0.425],
+    ] as const) {
+      const hoop = new THREE.Mesh(
+        this.trackGeo(new THREE.TorusGeometry(hr, 0.022, 4, this.isLowPowerGpu ? 10 : 18)),
+        mat.iron
+      );
+      hoop.rotation.x = Math.PI / 2;
+      hoop.position.y = hy;
+      coolerGroup.add(hoop);
+    }
 
+    // Crushed glowing ice rim
+    const iceBed = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.34, 0.32, 0.14, 12)),
+      mat.coolerIce
+    );
+    iceBed.position.y = 0.7;
+    coolerGroup.add(iceBed);
+
+    const iceShardGeo = this.trackGeo(new THREE.DodecahedronGeometry(0.09, 0));
+    for (let c = 0; c < 6; c++) {
+      const ang = (c / 6) * Math.PI * 2;
+      const chunk = new THREE.Mesh(iceShardGeo, mat.coolerIce);
+      chunk.position.set(Math.cos(ang) * 0.24, 0.76, Math.sin(ang) * 0.24);
+      chunk.rotation.set(c * 0.6, c * 1.1, 0.3);
+      coolerGroup.add(chunk);
+    }
+
+    // 3 angled emerald Prosecco magnum bottles with gold foil necks
     const bottleCluster = new THREE.Group();
     bottleCluster.position.y = 0.74;
-    const bottleGeo = this.trackGeo(new THREE.CylinderGeometry(0.08, 0.09, 0.42, 8));
-    const offsets: Array<[number, number]> = [
-      [-0.18, -0.14],
-      [0.18, -0.14],
-      [0, 0.18],
-    ];
-    for (const [bx, bz] of offsets) {
-      const bottle = new THREE.Mesh(bottleGeo, mat.coolerBottle);
-      bottle.position.set(bx, 0.14, bz);
-      bottleCluster.add(bottle);
+    const bodyGeo = this.trackGeo(new THREE.CylinderGeometry(0.085, 0.092, 0.3, 10));
+    const neckGeo = this.trackGeo(new THREE.CylinderGeometry(0.036, 0.075, 0.14, 10));
+    const foilGeo = this.trackGeo(new THREE.CylinderGeometry(0.04, 0.042, 0.11, 8));
+
+    for (let b = 0; b < 3; b++) {
+      const ang = (b / 3) * Math.PI * 2 + 0.3;
+      const bottleGroup = new THREE.Group();
+      bottleGroup.position.set(Math.cos(ang) * 0.16, 0.1, Math.sin(ang) * 0.16);
+      bottleGroup.rotation.y = -ang;
+      bottleGroup.rotation.z = -0.22;
+
+      const body = new THREE.Mesh(bodyGeo, mat.coolerBottle);
+      body.position.y = 0.06;
+      const neck = new THREE.Mesh(neckGeo, mat.coolerBottle);
+      neck.position.y = 0.27;
+      const foil = new THREE.Mesh(foilGeo, mat.gold);
+      foil.position.y = 0.37;
+
+      bottleGroup.add(body, neck, foil);
+      bottleCluster.add(bottleGroup);
     }
 
     const hitProxy = new THREE.Mesh(this.getBoxGeo(1.05, 1.05, 1.05), mat.proxy);
     hitProxy.position.y = 0.52;
 
-    coolerGroup.add(crate, bottleCluster, iceBed, hitProxy);
+    coolerGroup.add(bottleCluster, hitProxy);
     this.rootGroup.add(coolerGroup);
     this.bottleClusters.push(bottleCluster);
 
@@ -2208,7 +3317,7 @@ export class AlleyLevel {
     this.fizzCoolers.push(toy);
   }
 
-  private buildPerimeterAndBackdrop(bp: WorldGridBlueprint, mat: WorldMaterials): void {
+  private buildSafetyContainment(bp: WorldGridBlueprint, mat: WorldMaterials): void {
     const half = bp.halfSize;
     const size = half * 2;
     const ceilingY = GameConfig.arena.safetyCeilingY;
@@ -2251,19 +3360,23 @@ export class AlleyLevel {
       castShadow: false,
       receiveShadow: false,
     });
+  }
 
-    // Wrought-iron low canal/street balustrades on open border edges for clean visual framing
+  private buildPerimeterAndBackdrop(bp: WorldGridBlueprint, mat: WorldMaterials): void {
+    const half = bp.halfSize;
+    this.buildSafetyContainment(bp, mat);
+
+    // Non-Venice perimeter water & skyline framing
     const lagoonSpan = Math.max(240, half * 3.5);
     const borderWaterGeo = this.trackGeo(new THREE.PlaneGeometry(lagoonSpan, lagoonSpan));
     borderWaterGeo.rotateX(-Math.PI / 2);
     const outerLagoon = new THREE.Mesh(borderWaterGeo, mat.canalWater);
-    outerLagoon.position.set(0, bp.id === 'venice' ? -0.34 : -1.35, 0);
+    outerLagoon.position.set(0, -1.35, 0);
     this.rootGroup.add(outerLagoon);
 
     const skylineMats = [mat.plasterGold, mat.plasterTerracotta, mat.plasterOchre, mat.plasterCream];
     const borderSpan = Math.max(16, Math.round((half * 2) / 6));
     for (let i = -3; i <= 3; i++) {
-      if (Math.abs(i) === 0 && bp.id === 'venice') continue;
       const offset = i * borderSpan;
       const h1 = 7.5 + (Math.abs(i) % 3) * 2.1;
       const bN = new THREE.Mesh(this.getBoxGeo(12, h1, 8), skylineMats[Math.abs(i) % 4]);
@@ -2279,6 +3392,7 @@ export class AlleyLevel {
   }
 
   private buildDistrictsAndSpawns(bp: WorldGridBlueprint): void {
+    const isVenice = bp.id === 'venice';
     const anchorMap: Record<DistrictId, DistrictAnchor[]> = {
       canal: [],
       market: [],
@@ -2286,9 +3400,50 @@ export class AlleyLevel {
       rooftops: [],
     };
 
-    const safeBound = Math.max(20, bp.halfSize - 4);
+    const safeBound = isVenice ? 64 : Math.max(20, bp.halfSize - 4);
     const isInsideSafeBounds = (x: number, z: number): boolean =>
       x >= -safeBound && x <= safeBound && z >= -safeBound && z <= safeBound;
+
+    const isBlockedAt = (x: number, y: number, z: number, margin: number): boolean => {
+      const boxes = this.colliderSet.arenaBoxes;
+      for (let i = 0; i < boxes.length; i++) {
+        const ab = boxes[i];
+        if (ab.isFloor) continue;
+        const b = ab.box;
+        if (
+          x + margin > b.min.x &&
+          x - margin < b.max.x &&
+          z + margin > b.min.z &&
+          z - margin < b.max.z &&
+          y + 0.4 > b.min.y &&
+          y - 0.4 < b.max.y
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const veniceBridgeDeckYAt = (wx: number, wz: number): number | null => {
+      const origin = this.gridOrigin(bp);
+      const ts = bp.tileSize;
+      for (const br of VENICE_ARCHITECTURE.bridges) {
+        const xMin = origin + br.gx0 * ts;
+        const xMax = xMin + br.gw * ts;
+        const zMin = origin + br.gz0 * ts;
+        const zMax = zMin + br.gd * ts;
+        if (wx >= xMin && wx <= xMax && wz >= zMin && wz <= zMax) {
+          const t = THREE.MathUtils.clamp((wx - xMin) / (xMax - xMin), 0, 1);
+          if (br.style === 'rialto') {
+            if (t <= 0.5) return br.westY;
+            return br.eastY + (br.peakY - br.eastY) * ((1 - t) / 0.5);
+          }
+          const hump = 1 - Math.pow(Math.abs(2 * t - 1), 1.35);
+          return br.westY + (br.peakY - br.westY) * hump;
+        }
+      }
+      return null;
+    };
 
     const hasAdjacentWall = (gx: number, gz: number): boolean =>
       WALL_TILES.has(this.getTile(bp, gx - 1, gz)) ||
@@ -2307,26 +3462,66 @@ export class AlleyLevel {
         const district = this.inferDistrict(bp, gx, gz, code);
 
         if (WALKABLE_SPAWN_TILES.has(code)) {
+          if (isVenice && isBlockedAt(wx, 0.5, wz, 0.72)) continue;
           const kind: DistrictAnchor['kind'] = hasAdjacentWall(gx, gz) ? 'doorway' : 'ground';
           anchorMap[district].push({
             pos: new THREE.Vector3(wx, 0, wz),
             district,
             kind,
           });
+        } else if (isVenice && code === 'WADING_QUAY') {
+          if (isBlockedAt(wx, -0.25, wz, 0.72)) continue;
+          let nearGondola = false;
+          for (const g of VENICE_ARCHITECTURE.gondolas) {
+            if (Math.hypot(wx - g.x, wz - g.z) < 3.4) {
+              nearGondola = true;
+              break;
+            }
+          }
+          if (!nearGondola) {
+            anchorMap.canal.push({
+              pos: new THREE.Vector3(wx, -0.52, wz),
+              district: 'canal',
+              kind: 'ground',
+            });
+          }
         } else if (code === 'RIALTO_BRIDGE' || code === 'ARCH_CHANDELIER' || code === 'BARGE_BRIDGE') {
-          const y = code === 'BARGE_BRIDGE' ? 0 : code === 'ARCH_CHANDELIER' ? 1.6 : 0.85;
-          anchorMap.canal.push({
-            pos: new THREE.Vector3(wx, y, wz),
-            district: 'canal',
-            kind: 'ground',
-          });
+          if (isVenice) {
+            const deckY = veniceBridgeDeckYAt(wx, wz);
+            if (deckY !== null && !isBlockedAt(wx, deckY + 0.5, wz, 0.72)) {
+              const b = new THREE.Box3(
+                new THREE.Vector3(wx - 2, deckY - 0.5, wz - 2),
+                new THREE.Vector3(wx + 2, deckY + 2, wz + 2)
+              );
+              anchorMap.canal.push({
+                pos: new THREE.Vector3(wx, deckY, wz),
+                district: 'canal',
+                kind: 'perch',
+                bounds: b,
+              });
+            }
+          } else {
+            const y = code === 'BARGE_BRIDGE' ? 0 : code === 'ARCH_CHANDELIER' ? 1.6 : 0.85;
+            anchorMap.canal.push({
+              pos: new THREE.Vector3(wx, y, wz),
+              district: 'canal',
+              kind: 'ground',
+            });
+          }
         } else if (
           code === 'LOGGIA_BALCONY' ||
           code === 'ROOF_TERRACE' ||
           code === 'FLYING_BUTTRESS' ||
           code === 'BELL_TOWER'
         ) {
-          const deckY = code === 'BELL_TOWER' ? 4.2 : 2.8;
+          const deckY = isVenice
+            ? code === 'ROOF_TERRACE'
+              ? 12.0
+              : 6.0
+            : code === 'BELL_TOWER'
+              ? 4.2
+              : 2.8;
+          if (isVenice && isBlockedAt(wx, deckY + 0.5, wz, 0.72)) continue;
           const b = new THREE.Box3(
             new THREE.Vector3(wx - 2, deckY - 0.5, wz - 2),
             new THREE.Vector3(wx + 2, deckY + 2, wz + 2)
@@ -2382,7 +3577,7 @@ export class AlleyLevel {
       computeZone('canal', 'Canal Grande & Rialto', ['market', 'plaza', 'rooftops'], new THREE.Vector3(0, 0, 0)),
       computeZone('market', 'Mercato di Rialto', ['canal', 'rooftops'], new THREE.Vector3(-24, 0, 0)),
       computeZone('plaza', 'Campo & Belvedere', ['canal', 'rooftops'], new THREE.Vector3(24, 0, 0)),
-      computeZone('rooftops', 'Loggia & Terrazze', ['market', 'canal', 'plaza'], new THREE.Vector3(-34, 2.8, 0)),
+      computeZone('rooftops', 'Loggia & Terrazze', ['market', 'canal', 'plaza'], new THREE.Vector3(-34, 6.0, 0)),
     ];
     this.colliderSet.districts = districts;
 
@@ -2395,7 +3590,7 @@ export class AlleyLevel {
       }
     }
 
-    // Build 16-20 perimeter gate spawns along N/S/E/W inside safeBound on walkable floor tiles
+    // Build 16-20 perimeter gate spawns along N/S/E/W inside safeBound on unobstructed open ground
     const gates: PerimeterGateSpawn[] = [];
     const seen = new Set<string>();
     const tryAddGate = (gx: number, gz: number, edge: BorderEdge, inwardYaw: number): void => {
@@ -2404,6 +3599,10 @@ export class AlleyLevel {
       if (!WALKABLE_SPAWN_TILES.has(code)) return;
       const wx = THREE.MathUtils.clamp(this.tileCenterX(bp, gx), -safeBound, safeBound);
       const wz = THREE.MathUtils.clamp(this.tileCenterZ(bp, gz), -safeBound, safeBound);
+      if (isVenice) {
+        if (Math.hypot(wx, wz) < 43) return;
+        if (isBlockedAt(wx, 0.5, wz, 0.75)) return;
+      }
       const key = `${edge}:${Math.round(wx)}:${Math.round(wz)}`;
       if (seen.has(key)) return;
       seen.add(key);
@@ -2411,18 +3610,47 @@ export class AlleyLevel {
     };
 
     const maxIdx = bp.gridSize - 2;
-    for (let i = 2; i <= maxIdx; i += 2) {
-      tryAddGate(i, 1, 'north', 0);
-      tryAddGate(i, maxIdx, 'south', Math.PI);
-      tryAddGate(1, i, 'west', Math.PI / 2);
-      tryAddGate(maxIdx, i, 'east', -Math.PI / 2);
-    }
-    if (gates.length < 16) {
-      for (let i = 1; i <= maxIdx; i++) {
+    if (isVenice) {
+      for (let i = 2; i <= maxIdx; i += 2) {
+        tryAddGate(i, 2, 'north', 0);
+        tryAddGate(i, maxIdx - 1, 'south', Math.PI);
+        tryAddGate(2, i, 'west', Math.PI / 2);
+        tryAddGate(maxIdx - 1, i, 'east', -Math.PI / 2);
+      }
+      if (gates.length < 20) {
+        for (let i = 1; i <= maxIdx; i += 2) {
+          tryAddGate(i, 1, 'north', 0);
+          tryAddGate(i, maxIdx, 'south', Math.PI);
+          tryAddGate(1, i, 'west', Math.PI / 2);
+          tryAddGate(maxIdx, i, 'east', -Math.PI / 2);
+        }
+      }
+      if (gates.length < 20) {
+        for (let i = 1; i <= maxIdx; i++) {
+          tryAddGate(i, 2, 'north', 0);
+          tryAddGate(i, maxIdx - 1, 'south', Math.PI);
+          tryAddGate(2, i, 'west', Math.PI / 2);
+          tryAddGate(maxIdx - 1, i, 'east', -Math.PI / 2);
+          tryAddGate(i, 1, 'north', 0);
+          tryAddGate(i, maxIdx, 'south', Math.PI);
+          tryAddGate(1, i, 'west', Math.PI / 2);
+          tryAddGate(maxIdx, i, 'east', -Math.PI / 2);
+        }
+      }
+    } else {
+      for (let i = 2; i <= maxIdx; i += 2) {
         tryAddGate(i, 1, 'north', 0);
         tryAddGate(i, maxIdx, 'south', Math.PI);
-        tryAddGate(2, i, 'west', Math.PI / 2);
+        tryAddGate(1, i, 'west', Math.PI / 2);
         tryAddGate(maxIdx, i, 'east', -Math.PI / 2);
+      }
+      if (gates.length < 16) {
+        for (let i = 1; i <= maxIdx; i++) {
+          tryAddGate(i, 1, 'north', 0);
+          tryAddGate(i, maxIdx, 'south', Math.PI);
+          tryAddGate(2, i, 'west', Math.PI / 2);
+          tryAddGate(maxIdx, i, 'east', -Math.PI / 2);
+        }
       }
     }
     this.colliderSet.perimeterGates = gates.slice(0, 20);
@@ -2431,16 +3659,31 @@ export class AlleyLevel {
   private buildDioramaHeroPigeon(bp: WorldGridBlueprint, mat: WorldMaterials): void {
     const hero = new THREE.Group();
     hero.name = 'diorama_hero_pigeon';
-    this.dioramaBaseY = bp.id === 'venice' ? 4.62 : 4.72;
-    hero.position.set(0, this.dioramaBaseY, -4.2);
+    if (bp.id === 'venice') {
+      this.dioramaBaseY = 6.78;
+      this.dioramaBaseYaw = Math.PI * 0.5;
+      hero.position.set(5.2, this.dioramaBaseY, -2.0);
+      hero.rotation.y = this.dioramaBaseYaw;
+    } else {
+      this.dioramaBaseY = 4.72;
+      this.dioramaBaseYaw = 0;
+    this.debugOverlayGroup = null;
+      hero.position.set(0, this.dioramaBaseY, -4.2);
+    }
 
-    const bodyMat = this.trackMat(new THREE.MeshLambertMaterial({ color: 0x64748b }));
-    const breastMat = this.trackMat(new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }));
-    const headMat = this.trackMat(new THREE.MeshLambertMaterial({ color: 0x94a3b8 }));
-    const beakMat = this.trackMat(new THREE.MeshLambertMaterial({ color: 0xf97316 }));
-    const bottleMat = this.trackMat(new THREE.MeshLambertMaterial({ color: 0x1e5631 }));
-    this.dioramaShoeMat = this.trackMat(new THREE.MeshLambertMaterial({ color: 0xe74c3c }));
-    this.dioramaScarfMat = this.trackMat(new THREE.MeshLambertMaterial({ color: 0xd95d39 }));
+    const bodyMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72 }));
+    const breastMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 }));
+    const headMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.68 }));
+    const beakMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 }));
+    const bottleMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x1e5631, roughness: 0.22, metalness: 0.15 })
+    );
+    this.dioramaShoeMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xe74c3c, roughness: 0.48, metalness: 0.08 })
+    );
+    this.dioramaScarfMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd95d39, roughness: 0.78, metalness: 0.04 })
+    );
 
     const bodyGeo = this.trackGeo(new THREE.SphereGeometry(0.4, 10, 8));
     bodyGeo.scale(1, 1.2, 1.35);
@@ -2484,9 +3727,42 @@ export class AlleyLevel {
     bottle.position.set(0.32, 0.68, 0.28);
     hero.add(bottle);
 
-    const pedestal = new THREE.Mesh(this.getBoxGeo(1.1, 0.08, 1.1), mat.istrian);
-    pedestal.position.set(0, -0.02, 0);
-    hero.add(pedestal);
+    if (bp.id === 'venice') {
+      // Sculpted Istrian marble overlook plinth at (5.2, 6.08, -2.0) with 2-step 0.7m stone base (top y=6.78)
+      const plinth = new THREE.Group();
+      plinth.name = 'diorama_rialto_plinth';
+      plinth.position.set(5.2, 6.08, -2.0);
+
+      // Lower stone pier anchoring cleanly down to the Rialto ramp deck (~y=4.60)
+      const supportPier = new THREE.Mesh(this.getBoxGeo(0.96, 1.48, 0.96), mat.istrian);
+      supportPier.position.set(0, -0.74, 0);
+      supportPier.castShadow = true;
+      supportPier.receiveShadow = true;
+
+      // 2-step classical stone base (0.7m total: 0.24m lower step + 0.36m upper pedestal + 0.10m marble cap)
+      const stepLower = new THREE.Mesh(this.getBoxGeo(1.42, 0.24, 1.42), mat.istrian);
+      stepLower.position.set(0, 0.12, 0);
+      stepLower.castShadow = true;
+      stepLower.receiveShadow = true;
+
+      const stepUpper = new THREE.Mesh(this.getBoxGeo(1.1, 0.36, 1.1), mat.istrian);
+      stepUpper.position.set(0, 0.42, 0);
+      stepUpper.castShadow = true;
+      stepUpper.receiveShadow = true;
+
+      const marbleCap = new THREE.Mesh(this.getBoxGeo(1.22, 0.1, 1.22), mat.piazzaInlay);
+      marbleCap.position.set(0, 0.65, 0);
+      marbleCap.castShadow = true;
+      marbleCap.receiveShadow = true;
+
+      plinth.add(supportPier, stepLower, stepUpper, marbleCap);
+      this.dioramaPlinthGroup = plinth;
+      this.rootGroup.add(plinth);
+    } else {
+      const pedestal = new THREE.Mesh(this.getBoxGeo(1.1, 0.08, 1.1), mat.istrian);
+      pedestal.position.set(0, -0.02, 0);
+      hero.add(pedestal);
+    }
 
     this.dioramaPigeonGroup = hero;
     this.rootGroup.add(hero);

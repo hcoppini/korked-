@@ -356,6 +356,7 @@ export class GameApp {
   private lastFocusTimeScale = 1.0;
   private lastTime = 0;
   private dioramaAngle = 0.4;
+  private canalWadeSplashTimer = 0;
   private fallbackTimerId: number | null = null;
   private wasActive = false;
   private lastFeathersShown = -1;
@@ -551,6 +552,14 @@ export class GameApp {
     this.bindControls(container);
     this.setupTitleDiorama();
     this.installDebugSnapshot();
+    window.addEventListener(
+      'pagehide',
+      () => {
+        this.level.dispose();
+        this.renderer.dispose();
+      },
+      { once: true }
+    );
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));
@@ -810,11 +819,18 @@ export class GameApp {
 
     // Ambient distant pigeons waddling in the sunlit piazza below
     const deckY = this.currentWorldId === 'cathedral' ? 0.4 : 1.45;
-    const ambientPos = [
-      new THREE.Vector3(-4.5, deckY, -2.5),
-      new THREE.Vector3(5.2, deckY, 3.0),
-      new THREE.Vector3(-3.0, deckY, 5.0),
-    ];
+    const ambientPos =
+      this.currentWorldId === 'venice'
+        ? [
+            new THREE.Vector3(24, 0, -4),
+            new THREE.Vector3(34, 0, 6),
+            new THREE.Vector3(2, -0.52, -16),
+          ]
+        : [
+            new THREE.Vector3(-4.5, deckY, -2.5),
+            new THREE.Vector3(5.2, deckY, 3.0),
+            new THREE.Vector3(-3.0, deckY, 5.0),
+          ];
     const roles: BotRole[] = ['runner', 'lobber', 'runner'];
     for (let i = 0; i < ambientPos.length; i++) {
       this.createBot(ambientPos[i], roles[i], false);
@@ -880,6 +896,9 @@ export class GameApp {
     if (!active) {
       this.hud.updateInfraredVisor(false);
       this.clearThermalHighlights();
+      if (this.screen === 'paused') {
+        this.player.velocity.set(0, 0, 0);
+      }
     }
     if (active && !this.wasActive) {
       this.lastTime = performance.now();
@@ -945,7 +964,7 @@ export class GameApp {
 
   private getPlayerSafeSpawnPos(): THREE.Vector3 {
     if (this.currentWorldId === 'venice') {
-      return new THREE.Vector3(0, 1.6, 4.8);
+      return new THREE.Vector3(32, 0, 10);
     }
     const deckY = this.currentWorldId === 'cathedral' ? 0.4 : 1.45;
     return new THREE.Vector3(0, deckY, 2.5);
@@ -1752,7 +1771,10 @@ export class GameApp {
       }
     }
 
-    const angles = [0.44, -0.44, 0.28, -0.28, 0.58, -0.58, 0.16, -0.16];
+    const angles = [
+      0.44, -0.44, 0.28, -0.28, 0.58, -0.58, 0.16, -0.16,
+      0.85, -0.85, 1.2, -1.2, 1.57, -1.57, 2.0, -2.0, 2.4, -2.4, 2.8, -2.8, Math.PI,
+    ];
     for (let i = 0; i < angles.length; i++) {
       const ang = angles[i];
       candidateDirs.push(new THREE.Vector3(Math.sin(ang), 0, -Math.cos(ang)).normalize());
@@ -1768,13 +1790,13 @@ export class GameApp {
       const candidateDir = candidateDirs[i];
       _losRay.set(spawnEye, candidateDir);
       _losRay.near = 1.0;
-      _losRay.far = 20.0;
+      _losRay.far = 32.0;
       const hits = _losRay.intersectObjects(this.level.colliderSet.bankWalls, false);
 
       for (let h = 0; h < hits.length; h++) {
         const hit = hits[h];
         if (hit.object.userData?.isFloor) continue;
-        if (hit.distance < 4.5 || hit.distance > 18.0 || !hit.face) continue;
+        if (hit.distance < 4.5 || hit.distance > 32.0 || !hit.face) continue;
 
         normalMatrix.getNormalMatrix(hit.object.matrixWorld);
         worldNormal.copy(hit.face.normal).applyMatrix3(normalMatrix).normalize();
@@ -4322,6 +4344,7 @@ export class GameApp {
     this.maxStyleReached = 1;
     this.hitStopTimer = 0;
     this.lastFocusTimeScale = 1.0;
+    this.canalWadeSplashTimer = 0;
     this.isGameOver = false;
     this.lastFeathersShown = -1;
 
@@ -4332,7 +4355,7 @@ export class GameApp {
     if (this.prismUnlocked) {
       this.player.unlockedBottles.add('prism');
     }
-    this.player.yaw = 0;
+    this.player.yaw = this.currentWorldId === 'venice' ? 0.92 : 0;
     this.player.pitch = 0;
     this.hud.hideDeathScreen();
     this.hud.resetStats();
@@ -4583,18 +4606,29 @@ export class GameApp {
     this.dioramaAngle += dt * 0.22;
     this.level.update(dt);
 
-    // Gentle camera orbit framing the Hero Pigeon perched on Rialto overlooking the Grand Canal
+    // Gentle camera sweep on the East Piazza / Canal side framing the Hero Pigeon & Rialto crest
     const cam = this.renderer.camera;
-    const radius = 9.5;
-    const targetX = 0;
-    const targetY = 5.2;
-    const targetZ = -9.5;
-    cam.position.set(
-      targetX + Math.sin(this.dioramaAngle) * radius,
-      targetY + 1.4 + Math.sin(this.dioramaAngle * 0.7) * 0.35,
-      targetZ + Math.cos(this.dioramaAngle) * radius
-    );
-    cam.lookAt(0, 3.0, -3.5);
+    if (this.currentWorldId === 'venice') {
+      const angle = -0.35 + Math.sin(this.dioramaAngle * 0.55) * 0.65;
+      const radius = 12.5;
+      cam.position.set(
+        5.2 + Math.cos(angle) * radius,
+        9.4 + Math.sin(this.dioramaAngle * 0.7) * 0.4,
+        -2.0 + Math.sin(angle) * radius
+      );
+      cam.lookAt(2.5, 6.8, -2.0);
+    } else {
+      const radius = 9.5;
+      const targetX = 0;
+      const targetY = 5.2;
+      const targetZ = -9.5;
+      cam.position.set(
+        targetX + Math.sin(this.dioramaAngle) * radius,
+        targetY + 1.4 + Math.sin(this.dioramaAngle * 0.7) * 0.35,
+        targetZ + Math.cos(this.dioramaAngle) * radius
+      );
+      cam.lookAt(0, 3.0, -3.5);
+    }
 
     _botPositions.length = 0;
     for (const bot of this.bots) {
@@ -4616,6 +4650,24 @@ export class GameApp {
 
     // 1. Player Movement, Wing-Glide & Focus Slow-Mo (unscaled dt keeps look & input snappy)
     this.player.update(dt, colliders);
+
+    if (this.canalWadeSplashTimer > 0) {
+      this.canalWadeSplashTimer = Math.max(0, this.canalWadeSplashTimer - dt);
+    }
+    if (this.currentWorldId === 'venice') {
+      const footY = this.player.position.y - GameConfig.player.cameraHeight;
+      if (
+        footY < -0.24 &&
+        this.player.isGrounded &&
+        Math.hypot(this.player.velocity.x, this.player.velocity.z) > 2.5 &&
+        this.canalWadeSplashTimer <= 0
+      ) {
+        this.canalWadeSplashTimer = 0.16;
+        _burstPos.set(this.player.position.x, footY + 0.08, this.player.position.z);
+        this.particles.emitFeatherBurst(_burstPos, 5, 0x7dd3fc);
+        this.particles.emitFeatherBurst(_burstPos, 3, 0xe0f2fe);
+      }
+    }
 
     const pHz = this.level.queryHazardAt(this.player.position);
     if (pHz?.kind === 'metro_updraft') {
