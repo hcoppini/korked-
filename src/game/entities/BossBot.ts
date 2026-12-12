@@ -252,6 +252,13 @@ export class BossBot implements ProjectileTarget {
   private spearVolleyRemaining: number = 0;
   private spearShotTimer: number = 0;
 
+  // Intro cutscene entrance state
+  private introActive: boolean = false;
+  private introElapsed: number = 0;
+  private introDuration: number = 1.0;
+  private readonly introStartPos = new THREE.Vector3();
+  private readonly introLandingPos = new THREE.Vector3();
+
   constructor(
     scene: THREE.Scene,
     breed: BossBreedId,
@@ -311,13 +318,107 @@ export class BossBot implements ProjectileTarget {
     return !this.isDead;
   }
 
+  public isInIntro(): boolean {
+    return this.introActive;
+  }
+
+  public startIntroEntrance(
+    startPos: THREE.Vector3,
+    landingPos: THREE.Vector3,
+    durationSec: number
+  ): void {
+    this.introActive = true;
+    this.introElapsed = 0;
+    this.introDuration = Math.max(0.05, durationSec);
+    this.introStartPos.copy(startPos);
+    this.introLandingPos.copy(landingPos);
+    this.position.copy(startPos);
+    this.velocity.set(0, 0, 0);
+    this.mesh.position.copy(startPos);
+
+    const dx = landingPos.x - startPos.x;
+    const dz = landingPos.z - startPos.z;
+    if (dx * dx + dz * dz > 1e-4) {
+      this.visualRoot.rotation.y = Math.atan2(dx, dz);
+    }
+    this.visualRoot.rotation.x = 0.25;
+  }
+
+  public updateIntroEntrance(dt: number): { landed: boolean; progress: number } {
+    if (!this.introActive) {
+      return { landed: true, progress: 1 };
+    }
+
+    const stepDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.05) : 0;
+    this.animTime += stepDt;
+    this.introElapsed += stepDt;
+
+    const progress = Math.min(1, this.introElapsed / this.introDuration);
+    if (progress >= 1) {
+      this.finishIntroImmediately();
+      return { landed: true, progress: 1 };
+    }
+
+    // Smooth horizontal swoop + quadratic ease-in vertical drop
+    const horizT = progress * progress * (3 - 2 * progress);
+    const dropT = progress * progress;
+
+    this.position.x = THREE.MathUtils.lerp(
+      this.introStartPos.x,
+      this.introLandingPos.x,
+      horizT
+    );
+    this.position.z = THREE.MathUtils.lerp(
+      this.introStartPos.z,
+      this.introLandingPos.z,
+      horizT
+    );
+    this.position.y = THREE.MathUtils.lerp(
+      this.introStartPos.y,
+      this.introLandingPos.y,
+      dropT
+    );
+
+    const dx = this.introLandingPos.x - this.introStartPos.x;
+    const dz = this.introLandingPos.z - this.introStartPos.z;
+    if (dx * dx + dz * dz > 1e-4) {
+      this.visualRoot.rotation.y = Math.atan2(dx, dz);
+    }
+    this.visualRoot.rotation.x = Math.sin(progress * Math.PI) * 0.48;
+
+    this.mesh.position.copy(this.position);
+    this.updateBreedVisualAnimations(stepDt);
+
+    return { landed: false, progress };
+  }
+
+  public finishIntroImmediately(): void {
+    const wasInIntro = this.introActive;
+    this.introActive = false;
+    this.introElapsed = this.introDuration;
+    this.position.copy(this.introLandingPos);
+    this.velocity.set(0, 0, 0);
+    this.mesh.position.copy(this.introLandingPos);
+    this.visualRoot.rotation.x = 0;
+    this.visualRoot.rotation.z = 0;
+    this.steering.resetAnchor(this.position);
+
+    if (wasInIntro) {
+      this.particles?.emitFeatherBurst(
+        this.getTargetCenter(_tmpOrigin),
+        22,
+        0xffd32a
+      );
+    }
+  }
+
   public onHit(
     isRicochet: boolean,
     hitPoint: THREE.Vector3,
     bounceCount: number,
     meta?: HitMeta
   ): DamageResult {
-    if (this.isDead) {
+    if (this.isDead || this.introActive) {
       return { killed: false, armorBroken: false };
     }
 
@@ -503,7 +604,7 @@ export class BossBot implements ProjectileTarget {
       });
     }
 
-    if (this.isDead || !Number.isFinite(dt) || dt <= 0) {
+    if (this.isDead || this.introActive || !Number.isFinite(dt) || dt <= 0) {
       return;
     }
 
@@ -962,8 +1063,15 @@ export class BossBot implements ProjectileTarget {
   private updateBreedVisualAnimations(stepDt: number): void {
     const speedSq =
       this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z;
-    const flapSpeed = this.orbitalPhase !== 'none' ? 14 : speedSq > 1 ? 8.5 : 3.5;
-    const flapAmp = this.orbitalPhase !== 'none' ? 0.55 : 0.25;
+    const flapSpeed = this.introActive
+      ? 16
+      : this.orbitalPhase !== 'none'
+        ? 14
+        : speedSq > 1
+          ? 8.5
+          : 3.5;
+    const flapAmp =
+      this.introActive || this.orbitalPhase !== 'none' ? 0.55 : 0.25;
     const flapAngle = Math.sin(this.animTime * flapSpeed) * flapAmp;
 
     for (let i = 0; i < this.leftWings.length; i++) {

@@ -18,8 +18,13 @@ import { CorkProjectile, type CorkPreviewStep } from './entities/CorkProjectile.
 import { GoldenFeather } from './entities/GoldenFeather.js';
 import { ParticleSystem } from './vfx/ParticleSystem.js';
 import { WeaponViewmodel } from './combat/WeaponViewmodel.js';
-import { HUD, type DraftCardView } from './ui/HUD.js';
-import { GameConfig } from './config/GameConfig.js';
+import { HUD, type DraftCardView, type StragglerIndicator } from './ui/HUD.js';
+import {
+  DEFAULT_WARDROBE_LOADOUT,
+  GameConfig,
+  WARDROBE_CATALOG,
+  resolveDioramaFinish,
+} from './config/GameConfig.js';
 import {
   FIZZ_PERK_CATALOG,
   type BotRole,
@@ -32,9 +37,14 @@ import {
   type GameMode,
   type GameScreen,
   type KillSource,
+  type PopgunVariantId,
   type ProjectileTarget,
+  type ShivVariantId,
   type WardrobeFinish,
+  type WardrobeItemId,
+  type WardrobeLoadout,
   type WeaponSlot,
+  type WingBlingId,
 } from './types/CombatTypes.js';
 import type {
   BorderEdge,
@@ -56,6 +66,7 @@ const MUTE_STORAGE_KEY = 'dove.muted';
 const FOV_STORAGE_KEY = 'dove.fov';
 const VOL_STORAGE_KEY = 'dove.volume';
 const WARDROBE_STORAGE_KEY = 'dove.wardrobe';
+const WARDROBE_LOADOUT_STORAGE_KEY = 'dove.wardrobe.v2';
 const META_STORAGE_KEY = 'dove.meta';
 
 /** If real pointer lock has not engaged this long after click, fall back to unlocked play. */
@@ -115,7 +126,41 @@ const _threatAngles: number[] = [];
 const _threatIntensities: number[] = [];
 const _orbPos = new THREE.Vector3();
 const _toOrb = new THREE.Vector3();
+const _stragglerWorld = new THREE.Vector3();
+const _stragglerCam = new THREE.Vector3();
+const _stragglerNdc = new THREE.Vector3();
+const _stragglerIndicators: StragglerIndicator[] = Array.from({ length: 3 }, () => ({
+  screenX: 0.5,
+  screenY: 0.5,
+  angleRad: 0,
+  distanceMeters: 0,
+  isOffscreen: false,
+}));
+const _bossIntroStartPos = new THREE.Vector3();
+const _bossIntroLandingPos = new THREE.Vector3();
+const _bossIntroLook = { yaw: 0, pitch: 0 };
 const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = (b - a) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+function computeLookAngles(
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  out: { yaw: number; pitch: number }
+): void {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dz = to.z - from.z;
+  const horiz = Math.hypot(dx, dz) || 1e-4;
+  out.yaw = Math.atan2(-dx, -dz);
+  const maxPitch = Math.PI / 2 - 0.05;
+  out.pitch = Math.max(-maxPitch, Math.min(maxPitch, Math.atan2(dy, horiz)));
+}
 
 interface GroundFizzWave {
   origin: THREE.Vector3;
@@ -336,6 +381,10 @@ export class GameApp {
   private gameMode: GameMode = 'survival';
   private screen: GameScreen = 'title';
   private wardrobeFinish: WardrobeFinish = 'rosso';
+  private wardrobeLoadout: WardrobeLoadout = { ...DEFAULT_WARDROBE_LOADOUT };
+  private unlockedWardrobeIds: WardrobeItemId[] = WARDROBE_CATALOG.filter(
+    (item) => item.unlockedByDefault
+  ).map((item) => item.id);
 
   private score = 0;
   private kills = 0;
@@ -360,6 +409,26 @@ export class GameApp {
   private fallbackTimerId: number | null = null;
   private wasActive = false;
   private lastFeathersShown = -1;
+
+  // Boss intro cutscene state machine
+  private bossIntroActive = false;
+  private bossIntroElapsed = 0;
+  private bossIntroDuration = 2.1;
+  private bossIntroBosses: BossBot[] = [];
+  private bossIntroLanded = false;
+  private bossIntroSavedYaw = 0;
+  private bossIntroSavedPitch = 0;
+  private readonly bossIntroSavedPos = new THREE.Vector3();
+  private readonly bossIntroSkyTarget = new THREE.Vector3();
+  private readonly bossIntroLandingPos = new THREE.Vector3();
+  private bossIntroFlavor: WorldId = 'venice';
+  private bossIntroKicker = '';
+  private bossIntroShakeTimer = 0;
+  private bossIntroCamYaw = 0;
+  private bossIntroCamPitch = 0;
+  private bossIntroJustSkippedTimer = 0;
+  private bossIntroSavedFizz = 100;
+  private bossIntroSavedHasCork = true;
 
   constructor(container: HTMLElement) {
     this.renderer = new Renderer(container);
@@ -555,8 +624,7 @@ export class GameApp {
     window.addEventListener(
       'pagehide',
       () => {
-        this.level.dispose();
-        this.renderer.dispose();
+        this.dispose();
       },
       { once: true }
     );
@@ -605,6 +673,16 @@ export class GameApp {
     this.input.onRawMouseDown((button) => {
       if (
         button === 0 &&
+        this.screen === 'playing' &&
+        !this.isGameOver &&
+        this.bossIntroActive &&
+        this.bossIntroElapsed >= 0.15
+      ) {
+        this.skipBossIntroCutscene();
+        return;
+      }
+      if (
+        button === 0 &&
         this.screen === 'dead' &&
         !rewardedAdService.isAdInProgress() &&
         (this.reviveUsedThisRun || this.gameMode !== 'survival')
@@ -612,6 +690,17 @@ export class GameApp {
         this.instantRestart(
           this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
         );
+      }
+    });
+
+    this.input.onKeyAction('Space', () => {
+      if (
+        this.screen === 'playing' &&
+        !this.isGameOver &&
+        this.bossIntroActive &&
+        this.bossIntroElapsed >= 0.15
+      ) {
+        this.skipBossIntroCutscene();
       }
     });
 
@@ -670,11 +759,8 @@ export class GameApp {
     this.renderer.camera.fov = initialFov;
     this.renderer.camera.updateProjectionMatrix();
 
-    const storedFinish = this.readStorage(WARDROBE_STORAGE_KEY) as WardrobeFinish | null;
-    this.wardrobeFinish =
-      storedFinish === 'oro' || storedFinish === 'verde' ? storedFinish : 'rosso';
-    this.player.setWardrobeFinish(this.wardrobeFinish);
-    this.level.setDioramaFinish(this.wardrobeFinish);
+    const { loadout: initialLoadout, migratedFromLegacy } = this.loadWardrobeLoadout();
+    this.applyWardrobeLoadout(initialLoadout, migratedFromLegacy);
 
     // Warmup Wave 0 Skip shortcuts (G or Tab)
     this.input.onKeyAction('KeyG', () => {
@@ -770,10 +856,22 @@ export class GameApp {
         },
         onMuteToggle: toggleMute,
         onWardrobeChange: (finish) => {
-          this.wardrobeFinish = finish;
-          this.player.setWardrobeFinish(finish);
-          this.level.setDioramaFinish(finish);
-          this.writeStorage(WARDROBE_STORAGE_KEY, finish);
+          const mappedPopgun: PopgunVariantId =
+            finish === 'oro'
+              ? 'champagne_cannon'
+              : finish === 'verde'
+                ? 'taped_street_bottle'
+                : 'classic_bottle';
+          this.applyWardrobeLoadout({
+            ...this.wardrobeLoadout,
+            popgun: mappedPopgun,
+          });
+        },
+        onWardrobeLoadoutChange: (loadout) => {
+          this.applyWardrobeLoadout(loadout, true);
+        },
+        onWardrobeUnlockRequest: (_item) => {
+          // Reserved hook for future Poki/CrazyGames coin or rewarded-ad unlocks.
         },
       },
       {
@@ -782,6 +880,8 @@ export class GameApp {
         volume: initialVol,
         muted: storedMute,
         finish: this.wardrobeFinish,
+        wardrobeLoadout: this.wardrobeLoadout,
+        unlockedWardrobeIds: this.unlockedWardrobeIds,
       }
     );
     this.syncMetaHud();
@@ -796,6 +896,7 @@ export class GameApp {
         this.input.setTouchGameplayActive(false);
       }
       this.hud.updateInfraredVisor(false);
+      this.hud.updateStragglerIndicators(_stragglerIndicators, 0);
       this.clearThermalHighlights();
     }
     this.hud.setScreen(next, this.input.isPointerLocked());
@@ -847,6 +948,7 @@ export class GameApp {
   }
 
   private quitToTitle(): void {
+    this.cancelBossIntroCutscene();
     this.clearFallbackTimer();
     this.input.setFallbackActive(false);
     if (this.input.isTouchDevice()) {
@@ -919,6 +1021,78 @@ export class GameApp {
       window.localStorage.setItem(key, value);
     } catch {
       // Ignore storage errors in sandboxed contexts
+    }
+  }
+
+  private validateWardrobeLoadout(raw: Partial<WardrobeLoadout> | null | undefined): WardrobeLoadout {
+    const isValidPopgun = (id: unknown): id is PopgunVariantId =>
+      typeof id === 'string' &&
+      WARDROBE_CATALOG.some((item) => item.category === 'popgun' && item.id === id);
+    const isValidShiv = (id: unknown): id is ShivVariantId =>
+      typeof id === 'string' &&
+      WARDROBE_CATALOG.some((item) => item.category === 'shiv' && item.id === id);
+    const isValidWingBling = (id: unknown): id is WingBlingId =>
+      typeof id === 'string' &&
+      WARDROBE_CATALOG.some((item) => item.category === 'wingBling' && item.id === id);
+
+    return {
+      popgun: isValidPopgun(raw?.popgun) ? raw.popgun : DEFAULT_WARDROBE_LOADOUT.popgun,
+      shiv: isValidShiv(raw?.shiv) ? raw.shiv : DEFAULT_WARDROBE_LOADOUT.shiv,
+      wingBling: isValidWingBling(raw?.wingBling)
+        ? raw.wingBling
+        : DEFAULT_WARDROBE_LOADOUT.wingBling,
+    };
+  }
+
+  private loadWardrobeLoadout(): { loadout: WardrobeLoadout; migratedFromLegacy: boolean } {
+    const rawV2 = this.readStorage(WARDROBE_LOADOUT_STORAGE_KEY);
+    if (rawV2) {
+      try {
+        const parsed = JSON.parse(rawV2) as Partial<WardrobeLoadout> | null;
+        if (parsed && typeof parsed === 'object') {
+          return {
+            loadout: this.validateWardrobeLoadout(parsed),
+            migratedFromLegacy: false,
+          };
+        }
+      } catch {
+        // Fall through to legacy migration / defaults
+      }
+    }
+
+    const legacyFinish = this.readStorage(WARDROBE_STORAGE_KEY);
+    if (legacyFinish === 'oro' || legacyFinish === 'verde' || legacyFinish === 'rosso') {
+      const popgun: PopgunVariantId =
+        legacyFinish === 'oro'
+          ? 'champagne_cannon'
+          : legacyFinish === 'verde'
+            ? 'taped_street_bottle'
+            : 'classic_bottle';
+      return {
+        loadout: {
+          ...DEFAULT_WARDROBE_LOADOUT,
+          popgun,
+        },
+        migratedFromLegacy: true,
+      };
+    }
+
+    return {
+      loadout: { ...DEFAULT_WARDROBE_LOADOUT },
+      migratedFromLegacy: false,
+    };
+  }
+
+  private applyWardrobeLoadout(loadout: WardrobeLoadout, persist: boolean = true): void {
+    const validated = this.validateWardrobeLoadout(loadout);
+    this.wardrobeLoadout = validated;
+    this.wardrobeFinish = resolveDioramaFinish(validated);
+    this.player.setWardrobeFinish(this.wardrobeFinish);
+    this.player.setWardrobeLoadout(validated);
+    this.viewmodel.applyWardrobeLoadout(validated);
+    this.level.setDioramaFinish(this.wardrobeFinish);
+    if (persist) {
+      this.writeStorage(WARDROBE_LOADOUT_STORAGE_KEY, JSON.stringify(validated));
     }
   }
 
@@ -1718,10 +1892,16 @@ export class GameApp {
       isFrenzy
     );
 
+    const startedBossIntro =
+      announce && this.gameMode === 'survival' && this.activeBosses.length > 0;
+    if (startedBossIntro) {
+      this.startBossIntroCutscene();
+    }
+
     if (announce) {
-      if (bossBannerText) {
+      if (bossBannerText && !startedBossIntro) {
         this.showStatusBanner(bossBannerText, 2800);
-      } else {
+      } else if (!startedBossIntro) {
         this.hud.showWaveBanner(this.wave, isFrenzy);
       }
       audioSynth.playWaveStart();
@@ -1919,6 +2099,7 @@ export class GameApp {
     }
 
     this.hud.updateWaveProgress(0, this.bots.length, this.waveTotalToSpawn, false);
+    this.hud.updateStragglerIndicators(_stragglerIndicators, 0);
     if (announce) {
       this.hud.showWaveBanner(0, false);
     }
@@ -2139,6 +2320,10 @@ export class GameApp {
     direction: THREE.Vector3,
     mode: 'snap' | 'railgun' | 'classic'
   ): void {
+    if (this.bossIntroActive || this.bossIntroJustSkippedTimer > 0) {
+      this.restorePlayerAmmoAfterBossIntro();
+      return;
+    }
     if (mode === 'railgun') {
       audioSynth.playRailgunFire();
     }
@@ -3683,6 +3868,10 @@ export class GameApp {
     direction: THREE.Vector3,
     isWhirlwind: boolean = false
   ): void {
+    if (this.bossIntroActive || this.bossIntroJustSkippedTimer > 0) {
+      this.player.velocity.set(0, 0, 0);
+      return;
+    }
     audioSynth.playToothpickStab();
 
     const hasSonicParry = this.hasPerk('sonic_uncork_parry');
@@ -4253,7 +4442,18 @@ export class GameApp {
     this.showStatusBanner('SECOND UNCORK // FIGHT ON!');
   }
 
+  public dispose(): void {
+    this.cancelBossIntroCutscene();
+    this.clearArenaEntities();
+    this.player.dispose();
+    this.particles.dispose();
+    this.input.dispose();
+    this.level.dispose();
+    this.renderer.dispose();
+  }
+
   private clearArenaEntities(): void {
+    this.cancelBossIntroCutscene();
     for (const c of this.playerCorks) c.destroy(false);
     this.playerCorks.length = 0;
     for (const c of this.botCorks) c.destroy(false);
@@ -4321,6 +4521,7 @@ export class GameApp {
   }
 
   private instantRestart(initialWave: number = 1): void {
+    this.cancelBossIntroCutscene();
     this.clearArenaEntities();
     this.switchWorldIfNeeded(initialWave > 0 ? initialWave : 1);
     this.level.resetToys();
@@ -4640,7 +4841,296 @@ export class GameApp {
     }
   }
 
+  private restorePlayerAmmoAfterBossIntro(): void {
+    this.player.fizzPressure = this.bossIntroSavedFizz;
+    this.player.hasCork = this.bossIntroSavedHasCork;
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+  }
+
+  private startBossIntroCutscene(): void {
+    if (this.activeBosses.length === 0) return;
+
+    this.bossIntroActive = true;
+    this.bossIntroElapsed = 0;
+    this.bossIntroDuration = 2.1;
+    this.bossIntroLanded = false;
+    this.bossIntroShakeTimer = 0;
+    this.bossIntroFlavor = this.currentWorldId;
+
+    this.bossIntroSavedPos.copy(this.player.position);
+    this.bossIntroSavedYaw = this.player.yaw;
+    this.bossIntroSavedPitch = this.player.pitch;
+    this.bossIntroCamYaw = this.player.yaw;
+    this.bossIntroCamPitch = this.player.pitch;
+    this.bossIntroSavedFizz = this.player.fizzPressure;
+    this.bossIntroSavedHasCork = this.player.hasCork;
+
+    this.player.velocity.set(0, 0, 0);
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+    this.hideRicochetPreview();
+    this.hud.updateInfraredVisor(false);
+    this.hud.showBossIntroOverlay(false);
+
+    if (this.bossIntroFlavor === 'venice') {
+      this.bossIntroKicker = 'VENICE CANAL DROP';
+    } else if (this.bossIntroFlavor === 'paris') {
+      this.bossIntroKicker = 'PARIS AWNING SLAM';
+    } else {
+      this.bossIntroKicker = 'CATHEDRAL RAFTERS SWOOP';
+    }
+
+    this.bossIntroBosses = [...this.activeBosses];
+    const dropDuration = this.bossIntroDuration * 0.68;
+
+    for (let i = 0; i < this.bossIntroBosses.length; i++) {
+      const boss = this.bossIntroBosses[i];
+      _bossIntroLandingPos.copy(boss.position);
+
+      const toLandingX = _bossIntroLandingPos.x - this.bossIntroSavedPos.x;
+      const toLandingZ = _bossIntroLandingPos.z - this.bossIntroSavedPos.z;
+      const distXZ = Math.hypot(toLandingX, toLandingZ) || 1;
+      const dirX = toLandingX / distXZ;
+      const dirZ = toLandingZ / distXZ;
+      const latX = -dirZ;
+      const latZ = dirX;
+
+      if (this.bossIntroFlavor === 'venice') {
+        const twinLat = i % 2 === 1 ? 3.2 : 0;
+        _bossIntroStartPos.set(
+          _bossIntroLandingPos.x - 4.5 + dirX * 2.5 + latX * twinLat,
+          _bossIntroLandingPos.y + 17.0,
+          _bossIntroLandingPos.z - 3.5 + dirZ * 2.5 + latZ * twinLat
+        );
+      } else if (this.bossIntroFlavor === 'paris') {
+        const lateralSign = i % 2 === 0 ? 1 : -1;
+        _bossIntroStartPos.set(
+          _bossIntroLandingPos.x + latX * 7.5 * lateralSign + dirX * 3.0,
+          _bossIntroLandingPos.y + 11.0,
+          _bossIntroLandingPos.z + latZ * 7.5 * lateralSign + dirZ * 3.0
+        );
+      } else {
+        const spread =
+          this.bossIntroBosses.length > 1 ? (i % 2 === 0 ? -3.2 : 3.2) : 0;
+        _bossIntroStartPos.set(
+          _bossIntroLandingPos.x + dirX * 6.5 + latX * spread,
+          _bossIntroLandingPos.y + 16.0,
+          _bossIntroLandingPos.z + dirZ * 6.5 + latZ * spread
+        );
+      }
+
+      boss.startIntroEntrance(_bossIntroStartPos, _bossIntroLandingPos, dropDuration);
+      if (i === 0) {
+        this.bossIntroSkyTarget.copy(_bossIntroStartPos);
+        this.bossIntroLandingPos.copy(_bossIntroLandingPos);
+      }
+    }
+  }
+
+  private triggerBossIntroLanding(): void {
+    if (this.bossIntroLanded) return;
+    this.bossIntroLanded = true;
+    this.bossIntroShakeTimer = 0.28;
+
+    for (let i = 0; i < this.bossIntroBosses.length; i++) {
+      const boss = this.bossIntroBosses[i];
+      if (boss.isInIntro()) {
+        boss.finishIntroImmediately();
+      }
+      _burstPos.copy(boss.position);
+      _burstPos.y += 0.25;
+
+      if (this.bossIntroFlavor === 'venice') {
+        this.spawnVisualRing(_burstPos, 9.5, 24.0, 0x7dd3fc);
+        this.particles.emitFeatherBurst(_burstPos, 20, 0x7dd3fc);
+        this.particles.emitFeatherBurst(_burstPos, 14, 0xe0f2fe);
+        this.particles.emitFeatherBurst(_burstPos, 18, 0xffd32a);
+        this.particles.emitBreadcrumbBurst(_burstPos, 16);
+      } else if (this.bossIntroFlavor === 'paris') {
+        this.spawnVisualRing(_burstPos, 9.5, 24.0, 0xfbbf24);
+        this.particles.emitBounceSpark(_burstPos, _wallNormal.set(0, 1, 0), 4);
+        this.particles.emitFeatherBurst(_burstPos, 18, 0xfbbf24);
+        this.particles.emitFeatherBurst(_burstPos, 14, 0xf97316);
+        this.particles.emitBreadcrumbBurst(_burstPos, 16);
+      } else {
+        this.spawnVisualRing(_burstPos, 10.5, 26.0, 0xffd32a);
+        this.particles.emitBounceSpark(_burstPos, _wallNormal.set(0, 1, 0), 4);
+        this.particles.emitFeatherBurst(_burstPos, 20, 0xffd32a);
+        this.particles.emitFeatherBurst(_burstPos, 16, 0xe11d48);
+        this.particles.emitBreadcrumbBurst(_burstPos, 18);
+      }
+    }
+
+    audioSynth.playDiveBombSlam();
+    if (this.bossIntroFlavor === 'paris') {
+      audioSynth.playAwningBounce();
+    } else {
+      audioSynth.playBellDong();
+    }
+
+    const leadBoss = this.bossIntroBosses[0];
+    if (leadBoss) {
+      const bossName =
+        leadBoss.breed === 'twin_roller' && this.bossIntroBosses.length > 1
+          ? 'TWIN ROLLER ELITES'
+          : leadBoss.title;
+      this.hud.showBossIntroOverlay(
+        true,
+        bossName,
+        leadBoss.subtitle,
+        this.bossIntroKicker
+      );
+    }
+  }
+
+  private stepBossIntroCutscene(dt: number): void {
+    this.input.consumeDeltas();
+    this.player.velocity.set(0, 0, 0);
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+
+    this.level.update(dt);
+    this.updateFizzWaves(dt);
+
+    this.bossIntroElapsed += dt;
+    const u = Math.min(1, this.bossIntroElapsed / Math.max(0.05, this.bossIntroDuration));
+
+    let allLanded = true;
+    for (let i = 0; i < this.bossIntroBosses.length; i++) {
+      const res = this.bossIntroBosses[i].updateIntroEntrance(dt);
+      if (!res.landed) {
+        allLanded = false;
+      }
+    }
+
+    if (!this.bossIntroLanded && (allLanded || u >= 0.68)) {
+      this.triggerBossIntroLanding();
+    }
+
+    const leadBoss = this.bossIntroBosses[0];
+    if (leadBoss) {
+      leadBoss.getTargetCenter(_botCenter);
+    } else {
+      _botCenter.copy(this.bossIntroLandingPos);
+      _botCenter.y += 1.1;
+    }
+
+    if (u < 0.25) {
+      const p = u / 0.25;
+      const ease = p * p * (3 - 2 * p);
+      computeLookAngles(this.bossIntroSavedPos, this.bossIntroSkyTarget, _bossIntroLook);
+      this.bossIntroCamYaw = lerpAngle(this.bossIntroSavedYaw, _bossIntroLook.yaw, ease);
+      this.bossIntroCamPitch = THREE.MathUtils.lerp(
+        this.bossIntroSavedPitch,
+        _bossIntroLook.pitch,
+        ease
+      );
+    } else if (u < 0.72) {
+      computeLookAngles(this.bossIntroSavedPos, _botCenter, _bossIntroLook);
+      const trackAlpha = 1 - Math.exp(-16 * dt);
+      this.bossIntroCamYaw = lerpAngle(this.bossIntroCamYaw, _bossIntroLook.yaw, trackAlpha);
+      this.bossIntroCamPitch = THREE.MathUtils.lerp(
+        this.bossIntroCamPitch,
+        _bossIntroLook.pitch,
+        trackAlpha
+      );
+    } else if (u < 0.85) {
+      computeLookAngles(this.bossIntroSavedPos, _botCenter, _bossIntroLook);
+      const holdAlpha = 1 - Math.exp(-12 * dt);
+      this.bossIntroCamYaw = lerpAngle(this.bossIntroCamYaw, _bossIntroLook.yaw, holdAlpha);
+      this.bossIntroCamPitch = THREE.MathUtils.lerp(
+        this.bossIntroCamPitch,
+        _bossIntroLook.pitch,
+        holdAlpha
+      );
+    } else {
+      const returnP = (u - 0.85) / 0.15;
+      const easeBack = returnP * returnP * (3 - 2 * returnP);
+      computeLookAngles(this.bossIntroSavedPos, _botCenter, _bossIntroLook);
+      this.bossIntroCamYaw = lerpAngle(_bossIntroLook.yaw, this.bossIntroSavedYaw, easeBack);
+      this.bossIntroCamPitch = THREE.MathUtils.lerp(
+        _bossIntroLook.pitch,
+        this.bossIntroSavedPitch,
+        easeBack
+      );
+    }
+
+    const cam = this.renderer.camera;
+    cam.position.copy(this.bossIntroSavedPos);
+    let shakeRoll = 0;
+    if (this.bossIntroShakeTimer > 0) {
+      this.bossIntroShakeTimer = Math.max(0, this.bossIntroShakeTimer - dt);
+      const shakeFrac = this.bossIntroShakeTimer / 0.28;
+      const shakeAmp = shakeFrac * 0.16;
+      cam.position.x += Math.sin(this.bossIntroElapsed * 68) * shakeAmp;
+      cam.position.y += Math.cos(this.bossIntroElapsed * 83) * shakeAmp * 0.85;
+      shakeRoll = Math.sin(this.bossIntroElapsed * 55) * shakeFrac * 0.022;
+    }
+
+    cam.rotation.order = 'YXZ';
+    cam.rotation.y = this.bossIntroCamYaw;
+    cam.rotation.x = this.bossIntroCamPitch;
+    cam.rotation.z = shakeRoll;
+
+    if (u >= 1) {
+      this.endBossIntroCutscene();
+    }
+  }
+
+  private skipBossIntroCutscene(): void {
+    if (!this.bossIntroActive) return;
+    for (let i = 0; i < this.bossIntroBosses.length; i++) {
+      this.bossIntroBosses[i].finishIntroImmediately();
+    }
+    this.bossIntroJustSkippedTimer = 0.12;
+    this.endBossIntroCutscene();
+  }
+
+  private endBossIntroCutscene(): void {
+    this.bossIntroActive = false;
+    this.bossIntroElapsed = 0;
+    this.bossIntroLanded = false;
+    this.bossIntroShakeTimer = 0;
+    this.bossIntroBosses = [];
+    this.hud.showBossIntroOverlay(false);
+
+    this.player.yaw = this.bossIntroSavedYaw;
+    this.player.pitch = this.bossIntroSavedPitch;
+    this.player.velocity.set(0, 0, 0);
+    this.restorePlayerAmmoAfterBossIntro();
+
+    const cam = this.renderer.camera;
+    cam.position.copy(this.bossIntroSavedPos);
+    cam.rotation.order = 'YXZ';
+    cam.rotation.y = this.bossIntroSavedYaw;
+    cam.rotation.x = this.bossIntroSavedPitch;
+    cam.rotation.z = 0;
+  }
+
+  private cancelBossIntroCutscene(): void {
+    if (this.bossIntroActive) {
+      for (let i = 0; i < this.bossIntroBosses.length; i++) {
+        this.bossIntroBosses[i].finishIntroImmediately();
+      }
+      this.endBossIntroCutscene();
+    } else {
+      this.hud.showBossIntroOverlay(false);
+    }
+  }
+
   private step(dt: number): void {
+    if (this.bossIntroJustSkippedTimer > 0) {
+      this.bossIntroJustSkippedTimer = Math.max(0, this.bossIntroJustSkippedTimer - dt);
+    }
+    if (this.bossIntroActive) {
+      this.stepBossIntroCutscene(dt);
+      return;
+    }
+
     const colliders = this.level.colliderSet;
     const isTouch = this.input.isTouchDevice();
 
@@ -4930,6 +5420,7 @@ export class GameApp {
         this.wave > 0 &&
         (this.wave % 5 === 0 || currentWaveInWorld === 12)
     );
+    this.updateStragglerLocator(remaining);
 
     if (
       this.waveSpawnedCount >= this.waveTotalToSpawn &&
@@ -5024,13 +5515,14 @@ export class GameApp {
             this.metaCrowns += 3;
             this.metaBreadcrumbs += 250;
             if (firstArchangelClear) {
-              this.wardrobeFinish = 'oro';
-              this.player.setWardrobeFinish('oro');
-              this.level.setDioramaFinish('oro');
-              this.writeStorage(WARDROBE_STORAGE_KEY, 'oro');
-              document.querySelectorAll<HTMLButtonElement>('.wardrobe-item').forEach((btn) => {
-                btn.classList.toggle('active', btn.dataset.finish === 'oro');
-              });
+              this.applyWardrobeLoadout(
+                {
+                  ...this.wardrobeLoadout,
+                  popgun: 'champagne_cannon',
+                },
+                true
+              );
+              this.hud.setWardrobeLoadout(this.wardrobeLoadout, this.unlockedWardrobeIds);
             }
             this.saveMetaProgress();
             this.syncMetaHud();
@@ -5491,6 +5983,79 @@ export class GameApp {
     }
 
     this.hud.updateThreatChevrons(_threatAngles, _threatIntensities);
+  }
+
+  private projectStragglerTarget(
+    cam: THREE.PerspectiveCamera,
+    pos: THREE.Vector3,
+    out: StragglerIndicator
+  ): void {
+    _stragglerWorld.set(pos.x, pos.y + 1.15, pos.z);
+    const distanceMeters = cam.position.distanceTo(_stragglerWorld);
+    _stragglerCam.copy(_stragglerWorld).applyMatrix4(cam.matrixWorldInverse);
+    const inFront = _stragglerCam.z < -0.15;
+    _stragglerNdc.copy(_stragglerWorld).project(cam);
+
+    if (
+      inFront &&
+      Math.abs(_stragglerNdc.x) <= 0.80 &&
+      Math.abs(_stragglerNdc.y) <= 0.76
+    ) {
+      out.screenX = 0.5 + _stragglerNdc.x * 0.5;
+      out.screenY = Math.max(0.10, Math.min(0.88, 0.5 - _stragglerNdc.y * 0.5));
+      out.angleRad = Math.PI;
+      out.distanceMeters = distanceMeters;
+      out.isOffscreen = false;
+      return;
+    }
+
+    let dxScreen: number;
+    let dyScreen: number;
+    if (inFront) {
+      dxScreen = _stragglerNdc.x;
+      dyScreen = -_stragglerNdc.y;
+    } else {
+      dxScreen = Math.abs(_stragglerCam.x) > 1e-3 ? _stragglerCam.x : 0.01;
+      dyScreen = 0.65;
+    }
+    const len = Math.hypot(dxScreen, dyScreen) || 1;
+    out.screenX = 0.5 + (dxScreen / len) * 0.42;
+    out.screenY = 0.5 + (dyScreen / len) * 0.39;
+    out.angleRad = Math.atan2(dxScreen, -dyScreen);
+    out.distanceMeters = distanceMeters;
+    out.isOffscreen = true;
+  }
+
+  private updateStragglerLocator(remaining: number): void {
+    if (
+      this.screen !== 'playing' ||
+      this.isGameOver ||
+      this.wave <= 0 ||
+      remaining <= 0 ||
+      remaining > 3
+    ) {
+      this.hud.updateStragglerIndicators(_stragglerIndicators, 0);
+      return;
+    }
+
+    const cam = this.renderer.camera;
+    cam.updateMatrixWorld();
+
+    let count = 0;
+    for (let i = 0; i < this.bots.length && count < 3; i++) {
+      const bot = this.bots[i];
+      if (bot.isDead || bot.isPassive) continue;
+      this.projectStragglerTarget(cam, bot.position, _stragglerIndicators[count]);
+      count += 1;
+    }
+    for (let i = 0; i < this.activeBosses.length && count < 3; i++) {
+      const boss = this.activeBosses[i];
+      if (boss.isDead) continue;
+      this.projectStragglerTarget(cam, boss.position, _stragglerIndicators[count]);
+      count += 1;
+    }
+
+    this.hud.updateStragglerIndicators(_stragglerIndicators, count);
   }
 
   // ---------------------------------------------------------------------------

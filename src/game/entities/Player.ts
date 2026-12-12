@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameConfig } from '../config/GameConfig.js';
+import { DEFAULT_WARDROBE_LOADOUT, GameConfig } from '../config/GameConfig.js';
 import { InputManager } from '../../engine/input/InputManager.js';
 import { audioSynth } from '../../engine/audio/AudioSynth.js';
 import { toColliderSet } from '../types/WorldTypes.js';
@@ -13,6 +13,7 @@ import type {
   MovementEvents,
   ProjectileTarget,
   WardrobeFinish,
+  WardrobeLoadout,
   WeaponActionCallbacks,
   WeaponSlot,
   WeaponUpgradeStats,
@@ -60,6 +61,7 @@ export class Player {
   public bottomlessFizzTimer: number = 0;
   public elevatedCampTimer: number = 0;
   public wardrobeFinish: WardrobeFinish = 'rosso';
+  public wardrobeLoadout: WardrobeLoadout = { ...DEFAULT_WARDROBE_LOADOUT };
 
   // Viewmodel (Popgun & Toothpick fallback + optional external IWeaponViewmodel)
   public weaponPivot: THREE.Group;
@@ -169,6 +171,7 @@ export class Player {
     isChargingRailgun: false,
     isGliding: false,
     wardrobeFinish: 'rosso',
+    wardrobeLoadout: { ...DEFAULT_WARDROBE_LOADOUT },
     isInfraredActive: false,
     focusSlowMoRatio: 1,
     weaponSlot: 'popgun',
@@ -290,6 +293,15 @@ export class Player {
 
   public setWardrobeFinish(finish: WardrobeFinish): void {
     this.wardrobeFinish = finish;
+  }
+
+  public setWardrobeLoadout(loadout: WardrobeLoadout): void {
+    this.wardrobeLoadout = { ...loadout };
+    this.viewmodelState.wardrobeLoadout = this.wardrobeLoadout;
+    const vm = this.viewmodel as (IWeaponViewmodel & {
+      applyWardrobeLoadout?: (loadout: WardrobeLoadout) => void;
+    }) | null;
+    vm?.applyWardrobeLoadout?.(this.wardrobeLoadout);
   }
 
   public getWorldTimeScale(): number {
@@ -1709,6 +1721,7 @@ export class Player {
       this.viewmodelState.isChargingRailgun = this.isChargingRailgun;
       this.viewmodelState.isGliding = this.isGliding;
       this.viewmodelState.wardrobeFinish = this.wardrobeFinish;
+      this.viewmodelState.wardrobeLoadout = this.wardrobeLoadout;
       this.viewmodelState.isInfraredActive = this.isInfraredActive;
       this.viewmodelState.focusSlowMoRatio = this.getFocusSlowMoRatio();
       this.viewmodelState.weaponSlot = this.weaponSlot;
@@ -1838,11 +1851,12 @@ export class Player {
     const totalDx = this.velocity.x * dt;
     const totalDz = this.velocity.z * dt;
     const moveDist = Math.hypot(totalDx, totalDz);
-    const maxStep = radius * 0.5;
-    const subSteps = Math.max(1, Math.ceil(moveDist / maxStep));
+    const maxStep = Math.min(radius * 0.35, 0.14);
+    const subSteps = Math.min(32, Math.max(1, Math.ceil(moveDist / maxStep)));
     const stepDx = totalDx / subSteps;
     const stepDz = totalDz / subSteps;
 
+    // Sits strictly behind solid perimeter palazzo walls on land sides (halfSize = 72m vs walls at ±64m)
     const boundLimit = Math.max(1, (colliderSet.halfSize ?? GameConfig.arena.halfSize) - radius);
 
     // Horizontal sub-stepped cylinder-vs-AABB sliding collision
@@ -1850,12 +1864,14 @@ export class Player {
       curX += stepDx;
       curZ += stepDz;
 
-      for (let iter = 0; iter < 4; iter++) {
+      for (let iter = 0; iter < 6; iter++) {
         for (let i = 0; i < boxes.length; i++) {
           const arenaBox = boxes[i];
           const box = arenaBox.box;
           const stepMargin =
-            arenaBox.isLowProp || arenaBox.isWalkable ? stepUpHeight : 0;
+            (arenaBox.isLowProp || arenaBox.isWalkable) && !arenaBox.isBankWall
+              ? stepUpHeight
+              : 0;
           if (box.max.y <= prevFootY + stepMargin || box.min.y >= prevHeadY) {
             continue;
           }
@@ -2114,8 +2130,24 @@ export class Player {
   public applyCanalUpdraft(pushX: number, liftY: number): boolean {
     if (this.canalUpdraftCooldown > 0) return false;
     this.canalUpdraftCooldown = 0.65;
-    this.velocity.y = Math.max(this.velocity.y, liftY);
-    this.velocity.x = Math.min(this.velocity.x, pushX);
+
+    const pushMag = Math.max(9.0, Math.abs(pushX));
+    // Bounce back toward the nearest quay/piazza bank (canal spine centers near x ≈ +2m)
+    if (this.position.x >= 2.0) {
+      this.velocity.x = Math.max(this.velocity.x, pushMag);
+    } else {
+      this.velocity.x = Math.min(this.velocity.x, -pushMag);
+    }
+    // Near North/South canal water-gates, also push inward toward the arena center
+    if (Math.abs(this.position.z) > 58) {
+      const inwardZ = -Math.sign(this.position.z) * pushMag * 0.75;
+      this.velocity.z =
+        this.position.z > 0
+          ? Math.min(this.velocity.z, inwardZ)
+          : Math.max(this.velocity.z, inwardZ);
+    }
+
+    this.velocity.y = Math.max(this.velocity.y, Math.max(liftY, 12.5));
     this.isGrounded = false;
     this.isDiveBombing = false;
     this.airFlapsRemaining = this.getMaxAirFlaps();

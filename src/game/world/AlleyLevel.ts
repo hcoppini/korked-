@@ -301,7 +301,7 @@ export class AlleyLevel {
     this.scene.add(this.rootGroup);
 
     this.debugKeyHandler = (e: KeyboardEvent): void => {
-      if (e.code === 'F2') {
+      if (e.code === 'F9' || e.code === 'F2') {
         e.preventDefault();
         if (!this.debugOverlayGroup && this.currentBlueprint) {
           this.buildDebugOverlay(this.currentBlueprint);
@@ -1304,17 +1304,48 @@ export class AlleyLevel {
     grid.position.y = 0.06;
     group.add(grid);
 
-    const wireMat = this.trackMat(
-      new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true })
-    );
-    for (const wall of this.colliderSet.bankWalls) {
-      if (wall instanceof THREE.Mesh && wall.geometry) {
-        const wire = new THREE.Mesh(wall.geometry, wireMat);
-        wire.position.copy(wall.position);
-        wire.rotation.copy(wall.rotation);
-        wire.scale.copy(wall.scale);
-        group.add(wire);
-      }
+    const unitEdges = this.trackGeo(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)));
+    const wallMat = this.trackMat(new THREE.LineBasicMaterial({ color: 0x22d3ee }));
+    const walkableMat = this.trackMat(new THREE.LineBasicMaterial({ color: 0x4ade80 }));
+    const bounceMat = this.trackMat(new THREE.LineBasicMaterial({ color: 0xfbbf24 }));
+    const lowPropMat = this.trackMat(new THREE.LineBasicMaterial({ color: 0xe879f9 }));
+    const hazardMat = this.trackMat(new THREE.LineBasicMaterial({ color: 0xf87171 }));
+
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+
+    for (const arenaBox of this.colliderSet.arenaBoxes) {
+      if (arenaBox.box.isEmpty()) continue;
+      arenaBox.box.getSize(size);
+      arenaBox.box.getCenter(center);
+      if (size.x <= 1e-4 || size.y <= 1e-4 || size.z <= 1e-4) continue;
+
+      const mat = arenaBox.isBouncePad
+        ? bounceMat
+        : arenaBox.isLowProp
+          ? lowPropMat
+          : arenaBox.isFloor || arenaBox.isWalkable
+            ? walkableMat
+            : wallMat;
+
+      const wire = new THREE.LineSegments(unitEdges, mat);
+      wire.position.copy(center);
+      wire.scale.copy(size);
+      wire.raycast = NOOP_RAYCAST;
+      group.add(wire);
+    }
+
+    for (const hz of this.colliderSet.hazardZones ?? []) {
+      if (hz.bounds.isEmpty()) continue;
+      hz.bounds.getSize(size);
+      hz.bounds.getCenter(center);
+      if (size.x <= 1e-4 || size.y <= 1e-4 || size.z <= 1e-4) continue;
+
+      const wire = new THREE.LineSegments(unitEdges, hazardMat);
+      wire.position.copy(center);
+      wire.scale.copy(size);
+      wire.raycast = NOOP_RAYCAST;
+      group.add(wire);
     }
 
     this.debugOverlayGroup = group;
@@ -1443,6 +1474,9 @@ export class AlleyLevel {
 
     // 7. Batch static visual meshes (and proxy-swap static collider visuals) to <240 draw calls
     this.batchStaticVisualMeshes(mat.proxy);
+
+    // 8. Wireframe debug overlay for all arenaBoxes & hazardZones (toggled via F9 / F2)
+    this.buildDebugOverlay(bp);
   }
 
   private prepareGeoForMerge(
@@ -1781,7 +1815,7 @@ export class AlleyLevel {
       });
     }
 
-    // 2. Walkable shallow canal bed (y = -0.82..-0.52, zero lethal HazardZone!)
+    // 2. Canal bed (y = -0.82..-0.52) + animated canal water + diegetic canal updraft HazardZones
     const canalRects = this.mergeRects(bp, (_c, gx, gz) => isCanalColumn(gx, gz));
     for (let i = 0; i < canalRects.length; i++) {
       const r = canalRects[i];
@@ -1799,6 +1833,17 @@ export class AlleyLevel {
         district: 'canal',
         geoOverride: this.createScaledBoxGeo(w, 0.3, d, 36),
         castShadow: false,
+      });
+
+      this.colliderSet.hazardZones?.push({
+        id: `venice_canal_hazard_${i}`,
+        kind: 'canal_water',
+        bounds: new THREE.Box3(
+          new THREE.Vector3(cx - w * 0.5, -1.5, cz - d * 0.5),
+          new THREE.Vector3(cx + w * 0.5, 1.65, cz + d * 0.5)
+        ),
+        updraftVelY: GameConfig.arena.canalUpdraftLiftY,
+        pushForce: Math.abs(GameConfig.arena.canalUpdraftPushX),
       });
 
       // Continuous animated Venetian Canal Water Plane (y = -0.22m, world-XZ shader waves)

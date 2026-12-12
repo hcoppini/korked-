@@ -118,8 +118,9 @@ export interface VeniceArchitecturalLayout {
  * 36x36 Venice Architectural Layout Blueprint (144m x 144m, 4m per tile, halfSize = 72m)
  * - Central sinuous walkable Grand Canal spine (WADING_QUAY, zero lethal deep water)
  * - 3 spaced open-arch crossings: North Ponte, Monumental Ponte di Rialto, South Ponte
- * - Tiered +0m / +6m / +12m verticality with flush multi-tile staircases and Bounce Awnings
- * - West Bank Mercato & Cloisters, East Bank Grand Sunlit Piazza & Centerpiece Fountain
+ * - Solid continuous perimeter palazzi ringing all playable land edges (gx 0..1, 34..35; gz 0..1, 34..35)
+ * - 3 intentional +6m flanking balconies (Rialto West, Mercato Balcony, Piazza Loggia)
+ * - Open ground-level corner campi & West Bank Mercato / East Bank Grand Sunlit Piazza
  */
 export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
   canalColumnBounds: [
@@ -169,57 +170,337 @@ export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
   ],
 
   bridges: [
-    { id: 'bridge_north', gx0: 15, gz0: 3, gw: 9, gd: 3, peakY: 4.0, westY: 0.0, eastY: 0.0, style: 'ponte' },
+    { id: 'bridge_north', gx0: 15, gz0: 4, gw: 9, gd: 2, peakY: 3.0, westY: 0.0, eastY: 0.0, style: 'ponte' },
     { id: 'bridge_rialto', gx0: 13, gz0: 16, gw: 11, gd: 3, peakY: 6.0, westY: 6.0, eastY: 0.0, style: 'rialto' },
-    { id: 'bridge_south', gx0: 16, gz0: 29, gw: 9, gd: 3, peakY: 4.0, westY: 0.0, eastY: 0.0, style: 'ponte' },
+    { id: 'bridge_south', gx0: 16, gz0: 30, gw: 9, gd: 2, peakY: 3.0, westY: 0.0, eastY: 0.0, style: 'ponte' },
   ],
 
   terraces: [
-    // Rialto West elevated bridgehead & Mercato +6m loggias
+    // 3 intentional +6m flanking balconies
     { id: 'terrace_rialto_west', gx0: 11, gz0: 16, gw: 2, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: '', district: 'canal' },
-    { id: 'terrace_mercato_n', gx0: 8, gz0: 12, gw: 3, gd: 4, topY: 6.0, openUnderneath: true, balustradeEdges: 'n', district: 'market' },
-    { id: 'terrace_mercato_s', gx0: 8, gz0: 19, gw: 3, gd: 4, topY: 6.0, openUnderneath: true, balustradeEdges: 's', district: 'market' },
-    { id: 'terrace_west_loggia', gx0: 2, gz0: 14, gw: 2, gd: 7, topY: 6.0, openUnderneath: true, balustradeEdges: 'e', district: 'market' },
-
-    // NW Tiered Cloister (+6m) -> Landing (+6m) -> NW Roof Terrace (+12m)
-    { id: 'terrace_nw_cloister', gx0: 5, gz0: 5, gw: 5, gd: 4, topY: 6.0, openUnderneath: true, balustradeEdges: 's', district: 'rooftops' },
-    { id: 'terrace_nw_loggia', gx0: 10, gz0: 7, gw: 3, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: 'es', district: 'rooftops' },
-    { id: 'terrace_nw_landing', gx0: 12, gz0: 3, gw: 1, gd: 4, topY: 6.0, openUnderneath: true, balustradeEdges: 'ne', district: 'rooftops' },
-    { id: 'terrace_nw_roof', gx0: 3, gz0: 2, gw: 6, gd: 3, topY: 12.0, openUnderneath: false, balustradeEdges: 'nws', district: 'rooftops' },
-
-    // SW Elevated Gallery (+6m) -> SW Roof Terrace (+12m)
-    { id: 'terrace_sw_gallery', gx0: 5, gz0: 25, gw: 4, gd: 2, topY: 6.0, openUnderneath: true, balustradeEdges: 'nw', district: 'rooftops' },
-    { id: 'terrace_sw_gallery_ext', gx0: 7, gz0: 27, gw: 2, gd: 2, topY: 6.0, openUnderneath: true, balustradeEdges: 'se', district: 'rooftops' },
-    { id: 'terrace_sw_roof', gx0: 3, gz0: 30, gw: 6, gd: 3, topY: 12.0, openUnderneath: false, balustradeEdges: 'swe', district: 'rooftops' },
-
-    // NE Mezzanine (+6m) -> NE Roof Terrace (+12m)
-    { id: 'terrace_ne_mezz', gx0: 24, gz0: 6, gw: 3, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: 'w', district: 'rooftops' },
-    { id: 'terrace_ne_mezz_ext', gx0: 27, gz0: 8, gw: 3, gd: 1, topY: 6.0, openUnderneath: true, balustradeEdges: 's', district: 'rooftops' },
-    { id: 'terrace_ne_roof', gx0: 30, gz0: 3, gw: 4, gd: 5, topY: 12.0, openUnderneath: false, balustradeEdges: 'nes', district: 'rooftops' },
-
-    // SE Mezzanine (+6m) -> SE Landing (+6m) -> SE Roof Terrace (+12m)
-    { id: 'terrace_se_mezz', gx0: 25, gz0: 27, gw: 4, gd: 2, topY: 6.0, openUnderneath: true, balustradeEdges: 'w', district: 'rooftops' },
-    { id: 'terrace_se_landing', gx0: 25, gz0: 29, gw: 1, gd: 2, topY: 6.0, openUnderneath: true, balustradeEdges: 'sw', district: 'rooftops' },
-    { id: 'terrace_se_roof', gx0: 29, gz0: 29, gw: 4, gd: 4, topY: 12.0, openUnderneath: false, balustradeEdges: 'sne', district: 'rooftops' },
+    { id: 'terrace_mercato_balcony', gx0: 8, gz0: 10, gw: 3, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: 'we', district: 'market' },
+    { id: 'terrace_piazza_loggia', gx0: 29, gz0: 10, gw: 3, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: 'ew', district: 'plaza' },
   ],
 
   stairs: [
-    { id: 'stair_rialto_nw', gx0: 11, gz0: 12, gw: 2, gd: 4, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'canal' },
-    { id: 'stair_rialto_sw', gx0: 11, gz0: 19, gw: 2, gd: 4, dir: 'N', startY: 0, endY: 6.0, balustrade: true, district: 'canal' },
-    { id: 'stair_west_loggia_n', gx0: 2, gz0: 11, gw: 2, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'market' },
-    { id: 'stair_west_loggia_s', gx0: 2, gz0: 21, gw: 2, gd: 3, dir: 'N', startY: 0, endY: 6.0, balustrade: true, district: 'market' },
-    { id: 'stair_nw_cloister_w', gx0: 2, gz0: 6, gw: 3, gd: 2, dir: 'E', startY: 0, endY: 6.0, balustrade: true, district: 'rooftops' },
-    { id: 'stair_nw_roof_up', gx0: 9, gz0: 3, gw: 3, gd: 2, dir: 'W', startY: 6.0, endY: 12.0, balustrade: true, district: 'rooftops' },
-    { id: 'stair_sw_gallery_e', gx0: 9, gz0: 25, gw: 3, gd: 2, dir: 'W', startY: 0, endY: 6.0, balustrade: true, district: 'rooftops' },
-    { id: 'stair_sw_roof_up', gx0: 5, gz0: 27, gw: 2, gd: 3, dir: 'S', startY: 6.0, endY: 12.0, balustrade: true, district: 'rooftops' },
-    { id: 'stair_ne_mezz_up', gx0: 24, gz0: 9, gw: 3, gd: 3, dir: 'N', startY: 0, endY: 6.0, balustrade: true, district: 'rooftops' },
-    { id: 'stair_ne_roof_up', gx0: 27, gz0: 6, gw: 3, gd: 2, dir: 'E', startY: 6.0, endY: 12.0, balustrade: true, district: 'rooftops' },
-    { id: 'stair_se_grand', gx0: 25, gz0: 24, gw: 4, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'plaza' },
-    { id: 'stair_se_roof_up', gx0: 26, gz0: 29, gw: 3, gd: 2, dir: 'E', startY: 6.0, endY: 12.0, balustrade: true, district: 'rooftops' },
+    { id: 'stair_rialto_nw', gx0: 11, gz0: 13, gw: 2, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'canal' },
+    { id: 'stair_rialto_sw', gx0: 11, gz0: 19, gw: 2, gd: 3, dir: 'N', startY: 0, endY: 6.0, balustrade: true, district: 'canal' },
+    { id: 'stair_mercato_balcony', gx0: 8, gz0: 7, gw: 2, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'market' },
+    { id: 'stair_piazza_loggia', gx0: 29, gz0: 7, gw: 2, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'plaza' },
   ],
 
   palazzi: [
-    // Mercato twin covered market halls (N-S central arcade at gx=7, E-W Grand Axis at gz=16..18)
+    // West Perimeter Palazzi (gx0: 0, gw: 2, gz: 0..35 continuous)
+    {
+      id: 'palazzo_west_01',
+      gx0: 0,
+      gz0: 0,
+      gw: 2,
+      gd: 5,
+      baseY: 0,
+      height: 9.5,
+      tone: 'rose',
+      roofStyle: 'hip',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_west_02',
+      gx0: 0,
+      gz0: 5,
+      gw: 2,
+      gd: 6,
+      baseY: 0,
+      height: 11.0,
+      tone: 'ochre',
+      roofStyle: 'gable_z',
+      hasDormers: true,
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_west_03',
+      gx0: 0,
+      gz0: 11,
+      gw: 2,
+      gd: 5,
+      baseY: 0,
+      height: 10.5,
+      tone: 'cream',
+      roofStyle: 'gable_z',
+      hasChimneys: true,
+      district: 'market',
+    },
+    {
+      id: 'palazzo_west_04',
+      gx0: 0,
+      gz0: 16,
+      gw: 2,
+      gd: 3,
+      baseY: 0,
+      height: 9.0,
+      tone: 'terracotta',
+      roofStyle: 'hip',
+      district: 'market',
+    },
+    {
+      id: 'palazzo_west_05',
+      gx0: 0,
+      gz0: 19,
+      gw: 2,
+      gd: 5,
+      baseY: 0,
+      height: 10.0,
+      tone: 'rose',
+      roofStyle: 'gable_z',
+      hasChimneys: true,
+      district: 'market',
+    },
+    {
+      id: 'palazzo_west_06',
+      gx0: 0,
+      gz0: 24,
+      gw: 2,
+      gd: 6,
+      baseY: 0,
+      height: 11.5,
+      tone: 'gold',
+      roofStyle: 'gable_z',
+      hasDormers: true,
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_west_07',
+      gx0: 0,
+      gz0: 30,
+      gw: 2,
+      gd: 6,
+      baseY: 0,
+      height: 9.5,
+      tone: 'ochre',
+      roofStyle: 'hip',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+
+    // East Perimeter Palazzi (gx0: 34, gw: 2, gz: 0..35 continuous, with recessed colonnade)
+    {
+      id: 'palazzo_east_01',
+      gx0: 34,
+      gz0: 0,
+      gw: 2,
+      gd: 6,
+      baseY: 0,
+      height: 9.0,
+      tone: 'terracotta',
+      roofStyle: 'hip',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_east_02',
+      gx0: 34,
+      gz0: 6,
+      gw: 2,
+      gd: 7,
+      baseY: 0,
+      height: 10.5,
+      tone: 'cream',
+      roofStyle: 'gable_z',
+      hasDormers: true,
+      district: 'plaza',
+    },
+    {
+      id: 'palazzo_east_colonnade',
+      gx0: 33,
+      gz0: 13,
+      gw: 3,
+      gd: 8,
+      baseY: 0,
+      height: 11.0,
+      tone: 'gold',
+      roofStyle: 'gable_z',
+      hasGroundArcade: 'w',
+      hasChimneys: true,
+      district: 'plaza',
+    },
+    {
+      id: 'palazzo_east_03',
+      gx0: 34,
+      gz0: 21,
+      gw: 2,
+      gd: 7,
+      baseY: 0,
+      height: 10.5,
+      tone: 'rose',
+      roofStyle: 'gable_z',
+      hasChimneys: true,
+      district: 'plaza',
+    },
+    {
+      id: 'palazzo_east_04',
+      gx0: 34,
+      gz0: 28,
+      gw: 2,
+      gd: 8,
+      baseY: 0,
+      height: 9.5,
+      tone: 'cream',
+      roofStyle: 'hip',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+
+    // North Land Perimeter Palazzi (gz0: 0, gd: 2, West bank gx: 2..15, East bank gx: 23..33)
+    {
+      id: 'palazzo_north_w1',
+      gx0: 2,
+      gz0: 0,
+      gw: 5,
+      gd: 2,
+      baseY: 0,
+      height: 10.0,
+      tone: 'cream',
+      roofStyle: 'gable_x',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_north_w2',
+      gx0: 7,
+      gz0: 0,
+      gw: 6,
+      gd: 2,
+      baseY: 0,
+      height: 11.0,
+      tone: 'terracotta',
+      roofStyle: 'gable_x',
+      hasDormers: true,
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_nw_canal_n',
+      gx0: 13,
+      gz0: 0,
+      gw: 3,
+      gd: 2,
+      baseY: 0,
+      height: 8.5,
+      tone: 'ochre',
+      roofStyle: 'hip',
+      hasChimneys: true,
+      district: 'canal',
+    },
+    {
+      id: 'palazzo_ne_canal',
+      gx0: 23,
+      gz0: 0,
+      gw: 3,
+      gd: 2,
+      baseY: 0,
+      height: 9.0,
+      tone: 'cream',
+      roofStyle: 'gable_x',
+      district: 'canal',
+    },
+    {
+      id: 'palazzo_north_e1',
+      gx0: 26,
+      gz0: 0,
+      gw: 4,
+      gd: 2,
+      baseY: 0,
+      height: 10.5,
+      tone: 'gold',
+      roofStyle: 'hip',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_north_e2',
+      gx0: 30,
+      gz0: 0,
+      gw: 4,
+      gd: 2,
+      baseY: 0,
+      height: 9.5,
+      tone: 'rose',
+      roofStyle: 'gable_x',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+
+    // South Land Perimeter Palazzi (gz0: 34, gd: 2, West bank gx: 2..16, East bank gx: 24..33)
+    {
+      id: 'palazzo_south_w1',
+      gx0: 2,
+      gz0: 34,
+      gw: 5,
+      gd: 2,
+      baseY: 0,
+      height: 9.5,
+      tone: 'rose',
+      roofStyle: 'gable_x',
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_south_w2',
+      gx0: 7,
+      gz0: 34,
+      gw: 5,
+      gd: 2,
+      baseY: 0,
+      height: 10.5,
+      tone: 'gold',
+      roofStyle: 'gable_x',
+      hasDormers: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'palazzo_sw_border',
+      gx0: 12,
+      gz0: 34,
+      gw: 5,
+      gd: 2,
+      baseY: 0,
+      height: 10.0,
+      tone: 'terracotta',
+      roofStyle: 'hip',
+      hasChimneys: true,
+      district: 'canal',
+    },
+    {
+      id: 'palazzo_se_border',
+      gx0: 24,
+      gz0: 34,
+      gw: 5,
+      gd: 2,
+      baseY: 0,
+      height: 10.0,
+      tone: 'rose',
+      roofStyle: 'gable_x',
+      hasChimneys: true,
+      district: 'canal',
+    },
+    {
+      id: 'palazzo_south_e1',
+      gx0: 29,
+      gz0: 34,
+      gw: 5,
+      gd: 2,
+      baseY: 0,
+      height: 11.0,
+      tone: 'ochre',
+      roofStyle: 'gable_x',
+      hasDormers: true,
+      hasChimneys: true,
+      district: 'rooftops',
+    },
+
+    // Mercato twin covered market halls & canal-side framing palazzi
     {
       id: 'palazzo_mercato_nw',
       gx0: 4,
@@ -246,60 +527,6 @@ export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
       hasGroundArcade: 'ew',
       district: 'market',
     },
-    // West Perimeter Palazzi (leaving open perimeter lanes at gz=6..10, gz=16..18, gz=24..27)
-    {
-      id: 'palazzo_west_border_n',
-      gx0: 0,
-      gz0: 12,
-      gw: 2,
-      gd: 4,
-      baseY: 0,
-      height: 10.5,
-      tone: 'cream',
-      roofStyle: 'gable_z',
-      hasChimneys: true,
-      district: 'market',
-    },
-    {
-      id: 'palazzo_west_border_s',
-      gx0: 0,
-      gz0: 19,
-      gw: 2,
-      gd: 4,
-      baseY: 0,
-      height: 10.0,
-      tone: 'rose',
-      roofStyle: 'gable_z',
-      hasChimneys: true,
-      district: 'market',
-    },
-    // NW & SW Canal Pavilions and Perimeter Framing
-    {
-      id: 'palazzo_nw_corner',
-      gx0: 0,
-      gz0: 3,
-      gw: 2,
-      gd: 2,
-      baseY: 0,
-      height: 9.0,
-      tone: 'rose',
-      roofStyle: 'hip',
-      hasChimneys: true,
-      district: 'rooftops',
-    },
-    {
-      id: 'palazzo_nw_canal_n',
-      gx0: 13,
-      gz0: 0,
-      gw: 3,
-      gd: 3,
-      baseY: 0,
-      height: 8.5,
-      tone: 'ochre',
-      roofStyle: 'hip',
-      hasChimneys: true,
-      district: 'canal',
-    },
     {
       id: 'palazzo_nw_canal_mid',
       gx0: 13,
@@ -324,154 +551,29 @@ export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
       roofStyle: 'hip',
       district: 'canal',
     },
-    {
-      id: 'palazzo_sw_border',
-      gx0: 10,
-      gz0: 33,
-      gw: 6,
-      gd: 3,
-      baseY: 0,
-      height: 10.5,
-      tone: 'terracotta',
-      roofStyle: 'gable_x',
-      hasChimneys: true,
-      district: 'rooftops',
-    },
-    {
-      id: 'palazzo_sw_corner',
-      gx0: 0,
-      gz0: 33,
-      gw: 2,
-      gd: 3,
-      baseY: 0,
-      height: 9.5,
-      tone: 'ochre',
-      roofStyle: 'hip',
-      hasChimneys: true,
-      district: 'rooftops',
-    },
-    // East Bank Grand Colonnaded Palazzo, NE & SE Palazzi
-    {
-      id: 'palazzo_east_colonnade',
-      gx0: 33,
-      gz0: 13,
-      gw: 3,
-      gd: 8,
-      baseY: 0,
-      height: 11.0,
-      tone: 'gold',
-      roofStyle: 'gable_z',
-      hasGroundArcade: 'w',
-      hasChimneys: true,
-      district: 'plaza',
-    },
-    {
-      id: 'palazzo_ne_canal',
-      gx0: 23,
-      gz0: 0,
-      gw: 3,
-      gd: 3,
-      baseY: 0,
-      height: 9.0,
-      tone: 'cream',
-      roofStyle: 'gable_x',
-      district: 'canal',
-    },
-    {
-      id: 'palazzo_ne_pavilion',
-      gx0: 26,
-      gz0: 2,
-      gw: 4,
-      gd: 4,
-      baseY: 0,
-      height: 9.5,
-      tone: 'gold',
-      roofStyle: 'hip',
-      hasGroundArcade: 's',
-      hasChimneys: true,
-      district: 'rooftops',
-    },
-    {
-      id: 'palazzo_ne_corner',
-      gx0: 34,
-      gz0: 0,
-      gw: 2,
-      gd: 3,
-      baseY: 0,
-      height: 9.0,
-      tone: 'terracotta',
-      roofStyle: 'hip',
-      hasChimneys: true,
-      district: 'rooftops',
-    },
-    {
-      id: 'palazzo_se_main',
-      gx0: 30,
-      gz0: 25,
-      gw: 6,
-      gd: 4,
-      baseY: 0,
-      height: 11.0,
-      tone: 'terracotta',
-      roofStyle: 'gable_x',
-      hasDormers: true,
-      hasChimneys: true,
-      district: 'rooftops',
-    },
-    {
-      id: 'palazzo_se_border',
-      gx0: 24,
-      gz0: 33,
-      gw: 6,
-      gd: 3,
-      baseY: 0,
-      height: 10.0,
-      tone: 'rose',
-      roofStyle: 'gable_x',
-      hasChimneys: true,
-      district: 'rooftops',
-    },
-    {
-      id: 'palazzo_se_corner',
-      gx0: 34,
-      gz0: 33,
-      gw: 2,
-      gd: 3,
-      baseY: 0,
-      height: 9.5,
-      tone: 'cream',
-      roofStyle: 'hip',
-      hasChimneys: true,
-      district: 'rooftops',
-    },
   ],
 
   towers: [
-    { id: 'tower_nw_bell', gx0: 10, gz0: 1, gw: 2, gd: 2, baseY: 0, height: 13.5, tone: 'terracotta', hasBelfry: true },
-    { id: 'tower_ne_bell', gx0: 32, gz0: 2, gw: 2, gd: 2, baseY: 12.0, height: 6.5, tone: 'ochre', hasBelfry: true },
-    { id: 'tower_sw_turret', gx0: 1, gz0: 28, gw: 2, gd: 2, baseY: 0, height: 15.5, tone: 'gold', hasBelfry: false },
+    { id: 'tower_nw_bell', gx0: 10, gz0: 2, gw: 2, gd: 2, baseY: 0, height: 13.5, tone: 'terracotta', hasBelfry: true },
+    { id: 'tower_ne_bell', gx0: 32, gz0: 2, gw: 2, gd: 2, baseY: 0, height: 15.0, tone: 'ochre', hasBelfry: true },
+    { id: 'tower_sw_turret', gx0: 2, gz0: 28, gw: 2, gd: 2, baseY: 0, height: 15.5, tone: 'gold', hasBelfry: false },
   ],
 
   stalls: [
-    // 3 canal-side ground-level Bounce Awnings
+    // 4 ground-level Bounce Awnings (canal-side & Mercato balcony flank)
     { id: 'stall_bounce_canal_nw', gx: 13, gz: 15, y: 0.0, yaw: 0, color: 'red', width: 3.4, depth: 3.4, isBouncePad: true },
     { id: 'stall_bounce_canal_sw', gx: 13, gz: 20, y: 0.0, yaw: 0, color: 'teal', width: 3.4, depth: 3.4, isBouncePad: true },
     { id: 'stall_bounce_canal_e', gx: 23, gz: 12, y: 0.0, yaw: 0, color: 'olive', width: 3.4, depth: 3.4, isBouncePad: true },
+    { id: 'stall_bounce_mercato', gx: 9, gz: 13, y: 0.0, yaw: 0, color: 'red', width: 3.4, depth: 3.4, isBouncePad: true },
 
     // 7 angled Piazza Market Stalls framing the centerpiece fountain (gx: 27.5, gz: 17)
     { id: 'stall_piazza_nw', gx: 24.5, gz: 13.5, y: 0.0, yaw: Math.PI * 0.25, color: 'red', width: 3.4, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_n', gx: 28.0, gz: 12.5, y: 0.0, yaw: 0.08, color: 'teal', width: 3.6, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_ne', gx: 31.0, gz: 14.0, y: 0.0, yaw: -Math.PI * 0.25, color: 'olive', width: 3.4, depth: 2.6, isBouncePad: true },
+    { id: 'stall_piazza_n', gx: 27.5, gz: 12.8, y: 0.0, yaw: 0.08, color: 'teal', width: 3.6, depth: 2.6, isBouncePad: true },
+    { id: 'stall_piazza_ne', gx: 30.8, gz: 13.4, y: 0.0, yaw: -Math.PI * 0.25, color: 'olive', width: 3.4, depth: 2.6, isBouncePad: true },
     { id: 'stall_piazza_e', gx: 31.5, gz: 17.5, y: 0.0, yaw: Math.PI * 0.5, color: 'red', width: 3.4, depth: 2.6, isBouncePad: true },
     { id: 'stall_piazza_se', gx: 30.8, gz: 20.5, y: 0.0, yaw: Math.PI * 0.25, color: 'teal', width: 3.4, depth: 2.6, isBouncePad: true },
     { id: 'stall_piazza_s', gx: 28.2, gz: 22.8, y: 0.0, yaw: -0.08, color: 'olive', width: 3.6, depth: 2.6, isBouncePad: true },
     { id: 'stall_piazza_sw', gx: 24.0, gz: 22.0, y: 0.0, yaw: -Math.PI * 0.25, color: 'red', width: 3.4, depth: 2.6, isBouncePad: true },
-
-    // 4 mid-tier (+6m) Bounce Awnings launching straight onto the 4 (+12m) Roof Terraces
-    { id: 'stall_bounce_nw_roof', gx: 6, gz: 5, y: 6.0, yaw: 0, color: 'red', width: 3.2, depth: 3.2, isBouncePad: true },
-    { id: 'stall_bounce_sw_roof', gx: 8, gz: 28, y: 6.0, yaw: 0, color: 'teal', width: 3.2, depth: 3.2, isBouncePad: true },
-    { id: 'stall_bounce_ne_roof', gx: 29, gz: 8, y: 6.0, yaw: 0, color: 'olive', width: 3.2, depth: 3.2, isBouncePad: true },
-    { id: 'stall_bounce_se_roof', gx: 28, gz: 28, y: 6.0, yaw: 0, color: 'red', width: 3.2, depth: 3.2, isBouncePad: true },
   ],
 
   gondolas: [
@@ -580,11 +682,11 @@ function buildVeniceTiles(arch: VeniceArchitecturalLayout): readonly (readonly G
 const VENICE_TILES: readonly (readonly GridTileCode[])[] = buildVeniceTiles(VENICE_ARCHITECTURE);
 
 export const VENICE_PROPS: readonly WorldPropPlacement[] = [
-  // 4 Murano Glass Chandelier targets (Rialto arch, North Bridge arch, South Bridge arch, NE Portico ceiling)
+  // 4 Murano Glass Chandelier targets (Rialto arch, North Bridge arch, South Bridge arch, Piazza Loggia ceiling)
   { id: 'venice_chandelier_rialto', kind: 'chandelier', gx: 18, gz: 17, y: 11.2 },
-  { id: 'venice_chandelier_north_bridge', kind: 'chandelier', gx: 19, gz: 4, y: 7.7 },
-  { id: 'venice_chandelier_south_bridge', kind: 'chandelier', gx: 20, gz: 30, y: 7.7 },
-  { id: 'venice_chandelier_ne_portico', kind: 'chandelier', gx: 27, gz: 7, y: 5.55 },
+  { id: 'venice_chandelier_north_bridge', kind: 'chandelier', gx: 19, gz: 4, y: 6.7 },
+  { id: 'venice_chandelier_south_bridge', kind: 'chandelier', gx: 20, gz: 30, y: 6.7 },
+  { id: 'venice_chandelier_ne_portico', kind: 'chandelier', gx: 30, gz: 11, y: 4.6 },
 
   // 5 angled wrought-iron Guild Sign ricochet mirrors
   { id: 'venice_sign_mercato_n', kind: 'guild_sign', gx: 7, gz: 11, y: 2.2, yaw: Math.PI * 0.25 },
@@ -594,17 +696,17 @@ export const VENICE_PROPS: readonly WorldPropPlacement[] = [
   { id: 'venice_sign_north_bridge', kind: 'guild_sign', gx: 14, gz: 4, y: 2.2, yaw: Math.PI * 0.5 },
 
   // 3 Bronze Bell sonic knockback targets
-  { id: 'venice_bell_nw_campanile', kind: 'bronze_bell', gx: 9, gz: 1, y: 2.0 },
-  { id: 'venice_bell_ne_terrace', kind: 'bronze_bell', gx: 31, gz: 4, y: 13.8 },
-  { id: 'venice_bell_rialto_piazza', kind: 'bronze_bell', gx: 24, gz: 22, y: 2.0 },
+  { id: 'venice_bell_nw_campanile', kind: 'bronze_bell', gx: 9, gz: 3, y: 2.0 },
+  { id: 'venice_bell_ne_terrace', kind: 'bronze_bell', gx: 31, gz: 11, y: 7.8 },
+  { id: 'venice_bell_rialto_piazza', kind: 'bronze_bell', gx: 24, gz: 19, y: 2.0 },
 
-  // 6 Prosecco Kegs (fizz_cooler) distributed across Mercato, Piazza, and +12m Roof Terraces
-  { id: 'venice_keg_mercato_w', kind: 'fizz_cooler', gx: 1, gz: 17, y: 0.0 },
+  // 6 Prosecco Kegs (fizz_cooler) distributed across Mercato, Piazza, Loggia Balcony, and SE Campo
+  { id: 'venice_keg_mercato_w', kind: 'fizz_cooler', gx: 2, gz: 17, y: 0.0 },
   { id: 'venice_keg_mercato_center', kind: 'fizz_cooler', gx: 7, gz: 14, y: 0.0 },
-  { id: 'venice_keg_piazza_n', kind: 'fizz_cooler', gx: 29, gz: 11, y: 0.0 },
-  { id: 'venice_keg_piazza_e', kind: 'fizz_cooler', gx: 32, gz: 17, y: 0.0 },
-  { id: 'venice_keg_nw_roof', kind: 'fizz_cooler', gx: 5, gz: 3, y: 12.0 },
-  { id: 'venice_keg_se_roof', kind: 'fizz_cooler', gx: 31, gz: 31, y: 12.0 },
+  { id: 'venice_keg_piazza_n', kind: 'fizz_cooler', gx: 26, gz: 11, y: 0.0 },
+  { id: 'venice_keg_piazza_e', kind: 'fizz_cooler', gx: 32, gz: 15, y: 0.0 },
+  { id: 'venice_keg_nw_roof', kind: 'fizz_cooler', gx: 9, gz: 11, y: 6.0 },
+  { id: 'venice_keg_se_roof', kind: 'fizz_cooler', gx: 30, gz: 30, y: 0.0 },
 ];
 
 export const VENICE_MAP_BLUEPRINT: WorldGridBlueprint = {
@@ -723,19 +825,21 @@ export function validateVeniceBlueprint(
     }
   }
 
-  // Verify perimeter gate openings along all 4 compass edges (at least 5 walkable openings per edge)
+  // Verify perimeter walkable ring along all 4 compass edges (inner ring gx/gz = 2 and gridSize - 3
+  // when outer perimeter tiles 0..1 and 34..35 are solid palazzi)
   const isWalkablePerimeter = (c: GridTileCode | undefined): boolean =>
     c === 'CAMPO_FLOOR' || c === 'MARBLE_PLAZA';
-  const maxIdx = bp.gridSize - 2;
+  const minInner = 2;
+  const maxInner = bp.gridSize - 3;
   let northOpen = 0;
   let southOpen = 0;
   let westOpen = 0;
   let eastOpen = 0;
-  for (let i = 1; i <= maxIdx; i++) {
-    if (isWalkablePerimeter(bp.tiles[1]?.[i])) northOpen++;
-    if (isWalkablePerimeter(bp.tiles[maxIdx]?.[i])) southOpen++;
-    if (isWalkablePerimeter(bp.tiles[i]?.[1])) westOpen++;
-    if (isWalkablePerimeter(bp.tiles[i]?.[maxIdx])) eastOpen++;
+  for (let i = minInner; i <= maxInner; i++) {
+    if (isWalkablePerimeter(bp.tiles[minInner]?.[i])) northOpen++;
+    if (isWalkablePerimeter(bp.tiles[maxInner]?.[i])) southOpen++;
+    if (isWalkablePerimeter(bp.tiles[i]?.[minInner])) westOpen++;
+    if (isWalkablePerimeter(bp.tiles[i]?.[maxInner])) eastOpen++;
   }
   if (northOpen < 5) warnings.push(`North perimeter has only ${northOpen} walkable openings`);
   if (southOpen < 5) warnings.push(`South perimeter has only ${southOpen} walkable openings`);

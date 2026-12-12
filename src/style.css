@@ -1479,21 +1479,97 @@ body {
   cursor: pointer;
 }
 
+#wardrobe-drawer {
+  gap: 16px;
+}
+
+.wardrobe-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wardrobe-tab {
+  background: rgba(253, 246, 233, 0.06);
+  color: var(--stone);
+  border: 2px solid rgba(230, 213, 184, 0.24);
+  padding: 9px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.wardrobe-tab:hover {
+  background: rgba(253, 246, 233, 0.14);
+  color: var(--cream);
+  border-color: var(--stone);
+}
+
+.wardrobe-tab.active {
+  background: var(--terracotta);
+  color: var(--cream);
+  border-color: var(--gold);
+}
+
+.wardrobe-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 10px;
+  padding-right: 2px;
+}
+
 .wardrobe-item {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px;
+  gap: 12px;
+  padding: 12px 13px;
   background: rgba(253, 246, 233, 0.06);
   color: var(--cream);
-  border: 2px solid transparent;
+  border: 2px solid rgba(230, 213, 184, 0.16);
+  border-left: 5px solid rgba(230, 213, 184, 0.35);
   cursor: pointer;
   text-align: left;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.wardrobe-item:hover:not(.locked) {
+  background: rgba(253, 246, 233, 0.12);
+  border-color: var(--stone);
+  transform: translateX(3px);
 }
 
 .wardrobe-item.active {
   border-color: var(--gold);
-  background: rgba(255, 211, 42, 0.12);
+  border-left-color: var(--gold);
+  background: rgba(255, 211, 42, 0.13);
+}
+
+.wardrobe-item.locked {
+  opacity: 0.62;
+  border-style: dashed;
+  border-left-style: solid;
+  border-left-color: rgba(220, 38, 38, 0.72);
+}
+
+.wardrobe-item-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wardrobe-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .wardrobe-item strong {
@@ -1501,19 +1577,51 @@ body {
   font-family: var(--font-display);
   font-size: 18px;
   letter-spacing: 0.06em;
+  line-height: 1.05;
+  text-transform: uppercase;
 }
 
 .wardrobe-item small {
   font-family: var(--font-ui);
   font-size: 12px;
+  line-height: 1.3;
   color: var(--stone);
 }
 
+.wardrobe-badge {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  text-transform: uppercase;
+}
+
+.wardrobe-badge.equipped {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+}
+
+.wardrobe-badge.locked {
+  background: rgba(220, 38, 38, 0.18);
+  color: #fca5a5;
+  border-color: rgba(220, 38, 38, 0.68);
+}
+
 .swatch {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   border: 2px solid var(--cream);
+  box-shadow: 2px 2px 0 rgba(15, 13, 12, 0.9);
+  background: linear-gradient(
+    135deg,
+    var(--swatch-primary, #8b2635) 50%,
+    var(--swatch-accent, #e0b86b) 50%
+  );
 }
 
 .swatch-rosso {
@@ -1524,6 +1632,57 @@ body {
 }
 .swatch-verde {
   background: linear-gradient(135deg, #064e3b 50%, #10b981 50%);
+}
+
+.wardrobe-loadout-summary {
+  flex-shrink: 0;
+  border-top: 2px solid rgba(253, 246, 233, 0.14);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wardrobe-summary-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--gold);
+}
+
+.wardrobe-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wardrobe-summary-chip {
+  background: rgba(253, 246, 233, 0.05);
+  border: 1px solid rgba(230, 213, 184, 0.22);
+  border-left: 3px solid var(--chip-accent, var(--terracotta));
+  padding: 5px 7px;
+  min-width: 0;
+}
+
+.wardrobe-summary-chip span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--stone);
+  opacity: 0.8;
+}
+
+.wardrobe-summary-chip strong {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cream);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ============================================================================
@@ -2349,4 +2508,182 @@ body {
   height: 100%;
   background: linear-gradient(90deg, var(--emerald), var(--gold));
   transition: width 0.05s linear;
+}
+
+/* ============================================================================
+   BOSS INTRO CUTSCENE COMIC-POSTER OVERLAY
+   ============================================================================ */
+
+.boss-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 24px 10.5vh;
+  overflow: hidden;
+}
+
+.boss-intro-overlay[hidden] {
+  display: none !important;
+}
+
+.boss-intro-letterbox {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 7.5vh;
+  max-height: 68px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(15, 13, 12, 0.96), rgba(15, 13, 12, 0.88));
+}
+
+.boss-intro-letterbox.top {
+  top: 0;
+  border-bottom: 2px solid rgba(255, 211, 42, 0.6);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+}
+
+.boss-intro-letterbox.bottom {
+  bottom: 0;
+  border-top: 2px solid rgba(220, 38, 38, 0.72);
+  box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.55);
+}
+
+.boss-intro-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+  max-width: min(760px, 92vw);
+  padding: 16px 34px 18px;
+  background:
+    linear-gradient(135deg, rgba(220, 38, 38, 0.22) 0%, rgba(15, 13, 12, 0.94) 36%, rgba(15, 13, 12, 0.96) 100%);
+  border: 3px solid var(--cream);
+  border-left: 10px solid var(--crimson);
+  border-right: 10px solid var(--gold);
+  box-shadow:
+    9px 9px 0 var(--crimson),
+    14px 14px 0 rgba(15, 13, 12, 0.94),
+    0 20px 44px rgba(0, 0, 0, 0.75);
+  transform: skewX(-6deg);
+}
+
+.boss-intro-overlay.is-slamming .boss-intro-card {
+  animation: boss-intro-slam 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.boss-intro-overlay.is-slamming .boss-intro-letterbox.top {
+  animation: boss-letterbox-top-in 0.22s ease-out forwards;
+}
+
+.boss-intro-overlay.is-slamming .boss-intro-letterbox.bottom {
+  animation: boss-letterbox-bottom-in 0.22s ease-out forwards;
+}
+
+.boss-intro-kicker {
+  display: inline-block;
+  padding: 3px 12px;
+  background: var(--gold);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.boss-intro-name {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 5.4vw, 62px);
+  line-height: 0.98;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cream);
+  text-shadow:
+    3px 3px 0 var(--crimson),
+    6px 6px 0 var(--ink);
+}
+
+.boss-intro-subtitle {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--stone);
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+.boss-intro-skip {
+  position: fixed;
+  bottom: calc(7.5vh + 12px);
+  right: 28px;
+  padding: 4px 10px;
+  background: rgba(15, 13, 12, 0.82);
+  border: 1px solid rgba(253, 246, 233, 0.28);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--stone);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+@keyframes boss-intro-slam {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1.72) skewX(-6deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.95) skewX(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) skewX(-6deg);
+  }
+}
+
+@keyframes boss-letterbox-top-in {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes boss-letterbox-bottom-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .boss-intro-overlay {
+    padding-bottom: 12vh;
+  }
+
+  .boss-intro-card {
+    padding: 12px 20px 14px;
+    border-left-width: 7px;
+    border-right-width: 7px;
+  }
+
+  .boss-intro-skip {
+    right: 50%;
+    transform: translateX(50%);
+    font-size: 10px;
+  }
 }

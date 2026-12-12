@@ -1074,6 +1074,7 @@ function buildArcadeEdgeRow(
       isBankWall: true,
       isLowProp: false,
       isWalkable: false,
+      registerArenaBox: true,
       district,
       castShadow: true,
       receiveShadow: true,
@@ -1087,12 +1088,24 @@ function buildArcadeEdgeRow(
     }
   }
 
+  // Solid overhead entablature beam collider along arcade header (3.25m..3.8m) so jumping/bouncing hits arches cleanly
+  const beamMidX = (startX + endX) * 0.5;
+  const beamMidZ = (startZ + endZ) * 0.5;
+  const beamW = axis === 'x' ? totalLen + pierSize : pierSize * 0.88;
+  const beamD = axis === 'z' ? totalLen + pierSize : pierSize * 0.88;
+  const beamH = Math.max(0.35, headroom - shaftH);
+  ctx.addBoxCollider(`${idPrefix}_header`, beamMidX, baseY + shaftH, beamMidZ, beamW, beamH, beamD, mats.proxy, {
+    isBankWall: true,
+    isLowProp: false,
+    isWalkable: false,
+    registerArenaBox: true,
+    district,
+    castShadow: false,
+    receiveShadow: false,
+  });
+
   if (ctx.isLowPowerGpu) {
-    const midX = (startX + endX) * 0.5;
-    const midZ = (startZ + endZ) * 0.5;
-    const bw = axis === 'x' ? totalLen + pierSize : pierSize * 0.88;
-    const bd = axis === 'z' ? totalLen + pierSize : pierSize * 0.88;
-    addMesh(parent, ctx.getBoxGeo(bw, 0.55, bd), mats.istrian, midX, baseY + headroom - 0.28, midZ);
+    addMesh(parent, ctx.getBoxGeo(beamW, beamH, beamD), mats.istrian, beamMidX, baseY + headroom - beamH * 0.5, beamMidZ);
     return;
   }
 
@@ -1151,6 +1164,7 @@ export function buildVenicePalazzo(ctx: VenicePrefabContext, spec: VenicePalazzo
       isBankWall: true,
       isLowProp: false,
       isWalkable: Boolean(spec.walkableRoof),
+      registerArenaBox: true,
       district: spec.district,
       castShadow: false,
       receiveShadow: false,
@@ -1177,6 +1191,7 @@ export function buildVenicePalazzo(ctx: VenicePrefabContext, spec: VenicePalazzo
         isBankWall: true,
         isLowProp: false,
         isWalkable: Boolean(spec.walkableRoof),
+        registerArenaBox: true,
         district: spec.district,
         castShadow: false,
         receiveShadow: false,
@@ -1207,6 +1222,7 @@ export function buildVenicePalazzo(ctx: VenicePrefabContext, spec: VenicePalazzo
         isBankWall: true,
         isLowProp: false,
         isWalkable: false,
+        registerArenaBox: true,
         district: spec.district,
         castShadow: false,
         receiveShadow: false,
@@ -1340,10 +1356,28 @@ export function buildVenicePalazzo(ctx: VenicePrefabContext, spec: VenicePalazzo
     // flat_terrace
     addMesh(group, ctx.getBoxGeo(w + 0.2, 0.18, d + 0.2), mats.piazzaInlay, cx, roofBaseY + 0.09, cz);
     const paraH = 0.72;
-    addMesh(group, ctx.getBoxGeo(w, paraH, 0.28), mats.istrian, cx, roofBaseY + paraH * 0.5, zMin + 0.14);
-    addMesh(group, ctx.getBoxGeo(w, paraH, 0.28), mats.istrian, cx, roofBaseY + paraH * 0.5, zMax - 0.14);
-    addMesh(group, ctx.getBoxGeo(0.28, paraH, d), mats.istrian, xMin + 0.14, roofBaseY + paraH * 0.5, cz);
-    addMesh(group, ctx.getBoxGeo(0.28, paraH, d), mats.istrian, xMax - 0.14, roofBaseY + paraH * 0.5, cz);
+    const paraThick = 0.36;
+    const paraEdges: Array<[string, number, number, number, number]> = [
+      ['n', cx, zMin + paraThick * 0.5, w, paraThick],
+      ['s', cx, zMax - paraThick * 0.5, w, paraThick],
+      ['w', xMin + paraThick * 0.5, cz, paraThick, d],
+      ['e', xMax - paraThick * 0.5, cz, paraThick, d],
+    ];
+    for (const [edgeKey, px, pz, pw, pd] of paraEdges) {
+      if (spec.walkableRoof) {
+        ctx.addBoxCollider(`${spec.id}_roof_para_${edgeKey}`, px, roofBaseY, pz, pw, paraH, pd, mats.istrian, {
+          isBankWall: false,
+          isLowProp: false,
+          isWalkable: false,
+          registerArenaBox: true,
+          district: spec.district,
+          castShadow: false,
+          receiveShadow: true,
+        });
+      } else {
+        addMesh(group, ctx.getBoxGeo(pw, paraH, pd), mats.istrian, px, roofBaseY + paraH * 0.5, pz);
+      }
+    }
   }
 
   if (spec.hasDormers && spec.roofStyle !== 'flat_terrace') {
@@ -1421,6 +1455,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         isLowProp: false,
         isWalkable: true,
         isBridge: true,
+        registerArenaBox: true,
         district: 'canal',
         castShadow: true,
         receiveShadow: true,
@@ -1445,6 +1480,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         isLowProp: true,
         isWalkable: true,
         isBridge: true,
+        registerArenaBox: true,
         district: 'canal',
         castShadow: false,
         receiveShadow: false,
@@ -1469,6 +1505,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         isLowProp: true,
         isWalkable: true,
         isBridge: true,
+        registerArenaBox: true,
         district: 'canal',
         castShadow: false,
         receiveShadow: false,
@@ -1503,9 +1540,31 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
           isBankWall: true,
           isLowProp: false,
           isWalkable: false,
+          registerArenaBox: true,
           district: 'canal',
           castShadow: true,
           receiveShadow: true,
+        }
+      );
+    }
+    if (westAbutTop > 4.6) {
+      ctx.addBoxCollider(
+        `${spec.id}_abut_w_header`,
+        abutCx,
+        4.55,
+        cz,
+        abutW,
+        westAbutTop - 4.55,
+        5.5,
+        mats.proxy,
+        {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: false,
+          registerArenaBox: true,
+          district: 'canal',
+          castShadow: false,
+          receiveShadow: false,
         }
       );
     }
@@ -1533,6 +1592,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         isBankWall: true,
         isLowProp: false,
         isWalkable: false,
+        registerArenaBox: true,
         district: 'canal',
         castShadow: true,
         receiveShadow: true,
@@ -1554,6 +1614,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         isBankWall: true,
         isLowProp: false,
         isWalkable: false,
+        registerArenaBox: true,
         district: 'canal',
         castShadow: true,
         receiveShadow: true,
@@ -1648,28 +1709,41 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
     const yMid = (y0 + y1) * 0.5;
     const slopeAngle = Math.atan2(y1 - y0, railSegW);
 
+    const colSubSegs = isRialto ? 3 : 2;
+    const subSegW = railSegW / colSubSegs;
+
     for (const sideSign of [-1, 1]) {
       const rz = cz + sideSign * railZOff;
-      // Low walkable curb collider along edge (zero obstruction inside walkway)
-      ctx.addBoxCollider(
-        `${spec.id}_rail_${sideSign > 0 ? 's' : 'n'}_${r}`,
-        rx,
-        yMid,
-        rz,
-        railSegW + 0.02,
-        0.82,
-        0.38,
-        mats.proxy,
-        {
-          isBankWall: false,
-          isLowProp: true,
-          isWalkable: true,
-          isBridge: true,
-          district: 'canal',
-          castShadow: false,
-          receiveShadow: false,
-        }
-      );
+      // Solid non-walkable balustrade colliders along North & South bridge parapets
+      for (let sub = 0; sub < colSubSegs; sub++) {
+        const st0 = t0 + (sub / colSubSegs) * (t1 - t0);
+        const st1 = t0 + ((sub + 1) / colSubSegs) * (t1 - t0);
+        const srx = xMin + ((st0 + st1) * 0.5) * spanLen;
+        const sy0 = deckYAt(st0);
+        const sy1 = deckYAt(st1);
+        const yMinSeg = Math.min(sy0, sy1);
+        const yMaxSeg = Math.max(sy0, sy1);
+        ctx.addBoxCollider(
+          `${spec.id}_rail_${sideSign > 0 ? 's' : 'n'}_${r}_${sub}`,
+          srx,
+          yMinSeg - 0.12,
+          rz,
+          subSegW + 0.04,
+          yMaxSeg - yMinSeg + 1.02,
+          0.42,
+          mats.proxy,
+          {
+            isBankWall: false,
+            isLowProp: false,
+            isWalkable: false,
+            isBridge: true,
+            registerArenaBox: true,
+            district: 'canal',
+            castShadow: false,
+            receiveShadow: false,
+          }
+        );
+      }
 
       // Visual sloped handrail coping + base curb + vertical balusters
       if (ctx.isLowPowerGpu) {
@@ -1699,14 +1773,33 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
 
   // Sculpted end-piers + brass sphere finials at bridge approaches
   const finialGeo = getCachedGeo(ctx, 'bridge_brass_finial', () => new THREE.SphereGeometry(0.22, 10, 8));
-  for (const [ex, et] of [
-    [xMin + 0.35, 0],
-    [xMax - 0.35, 1],
+  for (const [ex, et, endKey] of [
+    [xMin + 0.35, 0, 'w'],
+    [xMax - 0.35, 1, 'e'],
   ] as const) {
     const ey = deckYAt(et);
     for (const sideSign of [-1, 1]) {
       const ez = cz + sideSign * railZOff;
-      addMesh(group, ctx.getBoxGeo(0.68, 1.15, 0.68), mats.istrian, ex, ey + 0.575, ez, { castShadow: true });
+      ctx.addBoxCollider(
+        `${spec.id}_endpier_${endKey}_${sideSign > 0 ? 's' : 'n'}`,
+        ex,
+        ey,
+        ez,
+        0.68,
+        1.25,
+        0.68,
+        mats.istrian,
+        {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: false,
+          isBridge: true,
+          registerArenaBox: true,
+          district: 'canal',
+          castShadow: true,
+          receiveShadow: true,
+        }
+      );
       addMesh(group, ctx.getBoxGeo(0.76, 0.14, 0.76), mats.istrian, ex, ey + 1.18, ez);
       addMesh(group, finialGeo, mats.brass, ex, ey + 1.44, ez);
     }
@@ -1747,6 +1840,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
               isBankWall: true,
               isLowProp: false,
               isWalkable: false,
+              registerArenaBox: true,
               district: 'canal',
               castShadow: true,
             }
@@ -1776,6 +1870,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
           isBankWall: true,
           isLowProp: false,
           isWalkable: true,
+          registerArenaBox: true,
           district: 'rooftops',
           castShadow: true,
         }
@@ -1811,6 +1906,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
             isBankWall: true,
             isLowProp: true,
             isWalkable: true,
+            registerArenaBox: true,
             district: 'rooftops',
             castShadow: false,
             receiveShadow: false,
@@ -1860,6 +1956,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
           isBankWall: true,
           isLowProp: false,
           isWalkable: false,
+          registerArenaBox: true,
           district: 'canal',
           castShadow: true,
         });
@@ -1926,7 +2023,26 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
     const archH = 2.85;
     for (const sideSign of [-1, 1]) {
       const sz = cz + sideSign * railZOff;
-      addMesh(group, ctx.getBoxGeo(0.14, archH, 0.14), mats.iron, crownX, crownY + archH * 0.5, sz);
+      ctx.addBoxCollider(
+        `${spec.id}_lamp_post_${sideSign > 0 ? 's' : 'n'}`,
+        crownX,
+        crownY,
+        sz,
+        0.2,
+        archH,
+        0.2,
+        mats.iron,
+        {
+          isBankWall: false,
+          isLowProp: false,
+          isWalkable: false,
+          isBridge: true,
+          registerArenaBox: true,
+          district: 'canal',
+          castShadow: false,
+          receiveShadow: false,
+        }
+      );
     }
     const ironArchGeo = getArchRingGeo(ctx, railZOff, 1.25, 0.12, 0.12, 10);
     addMesh(group, ironArchGeo, mats.iron, crownX, crownY + archH - 0.1, cz, { ry: Math.PI * 0.5 });
@@ -1967,6 +2083,7 @@ export function buildVeniceTerrace(ctx: VenicePrefabContext, spec: VeniceTerrace
     isBankWall: true,
     isLowProp: false,
     isWalkable: true,
+    registerArenaBox: true,
     district: spec.district,
     castShadow: true,
     receiveShadow: true,
@@ -2005,6 +2122,7 @@ export function buildVeniceTerrace(ctx: VenicePrefabContext, spec: VeniceTerrace
         isBankWall: true,
         isLowProp: false,
         isWalkable: false,
+        registerArenaBox: true,
         district: spec.district,
         castShadow: true,
       });
@@ -2054,6 +2172,7 @@ export function buildVeniceTerrace(ctx: VenicePrefabContext, spec: VeniceTerrace
       isBankWall: true,
       isLowProp: false,
       isWalkable: false,
+      registerArenaBox: true,
       district: spec.district,
       castShadow: false,
       receiveShadow: false,
@@ -2080,7 +2199,7 @@ export function buildVeniceTerrace(ctx: VenicePrefabContext, spec: VeniceTerrace
 
   // Decorative Istrian stone baluster parapets ONLY on spec.balustradeEdges
   const paraH = 0.95;
-  const paraThick = 0.36;
+  const paraThick = 0.4;
   const edgeSpecs: Array<{
     key: 'n' | 's' | 'w' | 'e';
     bx: number;
@@ -2101,8 +2220,9 @@ export function buildVeniceTerrace(ctx: VenicePrefabContext, spec: VeniceTerrace
 
     ctx.addBoxCollider(`${spec.id}_bal_${es.key}`, es.bx, spec.topY, es.bz, es.bw, paraH, es.bd, mats.proxy, {
       isBankWall: false,
-      isLowProp: true,
-      isWalkable: true,
+      isLowProp: false,
+      isWalkable: false,
+      registerArenaBox: true,
       district: spec.district,
       castShadow: false,
       receiveShadow: false,
@@ -2146,6 +2266,15 @@ export function buildVeniceTerrace(ctx: VenicePrefabContext, spec: VeniceTerrace
       const urnGeo = getCachedGeo(ctx, 'terrace_urn', () => new THREE.CylinderGeometry(0.32, 0.2, 0.52, 6));
       const shrubGeo = getCachedGeo(ctx, 'balcony_shrub_low', () => new THREE.OctahedronGeometry(0.23, 0));
       const bloomGeo = getCachedGeo(ctx, 'balcony_bloom_low', () => new THREE.OctahedronGeometry(0.1, 0));
+      ctx.addBoxCollider(`${spec.id}_urn`, ux, spec.topY, uz, 0.6, 0.72, 0.6, mats.proxy, {
+        isBankWall: false,
+        isLowProp: true,
+        isWalkable: true,
+        registerArenaBox: true,
+        district: spec.district,
+        castShadow: false,
+        receiveShadow: false,
+      });
       addMesh(group, urnGeo, mats.istrian, ux, spec.topY + 0.26, uz, { castShadow: false });
       addMesh(group, shrubGeo, mats.foliage, ux, spec.topY + 0.58, uz);
       addMesh(group, bloomGeo, mats.blossom, ux + 0.1, spec.topY + 0.72, uz + 0.08);
@@ -2155,6 +2284,15 @@ export function buildVeniceTerrace(ctx: VenicePrefabContext, spec: VeniceTerrace
     if (spec.topY >= 10) {
       const crateX = cx + (spec.balustradeEdges.includes('e') ? w * 0.5 - 1.15 : -w * 0.5 + 1.15);
       const crateZ = cz + (spec.balustradeEdges.includes('s') ? d * 0.5 - 1.15 : -d * 0.5 + 1.15);
+      ctx.addBoxCollider(`${spec.id}_crate`, crateX, spec.topY, crateZ, 0.78, 0.62, 0.78, mats.proxy, {
+        isBankWall: false,
+        isLowProp: true,
+        isWalkable: true,
+        registerArenaBox: true,
+        district: spec.district,
+        castShadow: false,
+        receiveShadow: false,
+      });
       addMesh(group, ctx.getBoxGeo(0.75, 0.62, 0.75), mats.woodCrate, crateX, spec.topY + 0.31, crateZ, {
         ry: 0.24,
         castShadow: true,
@@ -2193,8 +2331,9 @@ export function buildVeniceStaircase(ctx: VenicePrefabContext, spec: VeniceStair
 
   // Step colliders with thickness <= 0.26m (safe for Player stepUpHeight 0.28 & BotSteering.isWalkableCurb!)
   const colliderThick = Math.min(0.26, Math.max(0.14, Math.abs(stepRise) + 0.02));
-  const treadInset = spec.balustrade ? 0.44 : 0.04;
+  const treadInset = spec.balustrade ? 0.72 : 0.04;
   const walkableWidth = Math.max(1.2, stairWidth - treadInset);
+  const underInset = Math.max(colliderThick, Math.abs(stepRise) + 0.03);
 
   for (let s = 0; s < steps; s++) {
     const topY = spec.startY + (s + 1) * stepRise;
@@ -2209,10 +2348,28 @@ export function buildVeniceStaircase(ctx: VenicePrefabContext, spec: VeniceStair
       isBankWall: false,
       isLowProp: true,
       isWalkable: true,
+      registerArenaBox: true,
       district: spec.district,
       castShadow: false,
       receiveShadow: false,
     });
+
+    // Solid under-carriage collider under tall staircases so players cannot clip through stair sides/backs
+    if (totalRise > 0.6) {
+      const underTopY = topY - underInset;
+      const underH = underTopY - spec.startY;
+      if (underH > 0.05) {
+        ctx.addBoxCollider(`${spec.id}_under_${s}`, sx, spec.startY, sz, sw, underH, sd, mats.proxy, {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: false,
+          registerArenaBox: true,
+          district: spec.district,
+          castShadow: false,
+          receiveShadow: false,
+        });
+      }
+    }
 
     // Visual Istrian stone step block (batch-ready in group; halved visual riser density on lowPower while keeping all 24 physics colliders)
     if (!ctx.isLowPowerGpu || s % 2 === 0 || s === steps - 1) {
@@ -2258,11 +2415,46 @@ export function buildVeniceStaircase(ctx: VenicePrefabContext, spec: VeniceStair
     const railSlope = Math.atan2(totalRise, runLen);
     const railLen = Math.hypot(runLen, totalRise);
     const midY = (spec.startY + spec.endY) * 0.5;
-    const sideOff = stairWidth * 0.5 - 0.16;
+    const sideOff = stairWidth * 0.5 - 0.18;
+    const railSegs = 6;
+    const segLen = runLen / railSegs;
 
     for (const sideSign of [-1, 1]) {
+      const sideTag = sideSign > 0 ? 'p' : 'n';
       const rx = alongZ ? cx + sideSign * sideOff : cx;
       const rz = alongZ ? cz : cz + sideSign * sideOff;
+
+      for (let r = 0; r < railSegs; r++) {
+        const t0 = r / railSegs;
+        const t1 = (r + 1) / railSegs;
+        const tMid = (t0 + t1) * 0.5;
+        const off = climbSign * (-runLen * 0.5 + tMid * runLen);
+        const bx = alongZ ? rx : cx + off;
+        const bz = alongZ ? cz + off : rz;
+        const y0 = spec.startY + t0 * totalRise;
+        const y1 = spec.startY + t1 * totalRise;
+        const ySegBottom = Math.max(spec.startY, Math.min(y0, y1) - 0.15);
+        const ySegTop = Math.max(y0, y1) + 0.98;
+        ctx.addBoxCollider(
+          `${spec.id}_bal_${sideTag}_${r}`,
+          bx,
+          ySegBottom,
+          bz,
+          alongZ ? 0.36 : segLen + 0.04,
+          ySegTop - ySegBottom,
+          alongZ ? segLen + 0.04 : 0.36,
+          mats.proxy,
+          {
+            isBankWall: false,
+            isLowProp: false,
+            isWalkable: false,
+            registerArenaBox: true,
+            district: spec.district,
+            castShadow: false,
+            receiveShadow: false,
+          }
+        );
+      }
 
       // Sloped stone coping stringer & handrail
       const railRotZ = alongZ ? 0 : climbSign * railSlope;
@@ -2296,14 +2488,22 @@ export function buildVeniceStaircase(ctx: VenicePrefabContext, spec: VeniceStair
       }
 
       // Square stone newel posts with caps at bottom & top of flight
-      for (const [nt, ny] of [
-        [0, spec.startY],
-        [1, spec.endY],
+      for (const [nt, ny, endTag] of [
+        [0, spec.startY, 'bot'],
+        [1, spec.endY, 'top'],
       ] as const) {
         const off = climbSign * (-runLen * 0.5 + nt * runLen);
         const nx = alongZ ? rx : cx + off;
         const nz = alongZ ? cz + off : rz;
-        addMesh(group, ctx.getBoxGeo(0.36, 1.05, 0.36), mats.istrian, nx, ny + 0.525, nz, { castShadow: true });
+        ctx.addBoxCollider(`${spec.id}_newel_${sideTag}_${endTag}`, nx, ny, nz, 0.4, 1.14, 0.4, mats.istrian, {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: false,
+          registerArenaBox: true,
+          district: spec.district,
+          castShadow: true,
+          receiveShadow: true,
+        });
         addMesh(group, ctx.getBoxGeo(0.44, 0.12, 0.44), mats.istrian, nx, ny + 1.08, nz);
       }
     }
@@ -2351,31 +2551,58 @@ export function buildPiazzaFountain(
   });
   addMesh(group, rimLatheGeo, mats.istrian, cx, 0, cz, { castShadow: true, receiveShadow: true });
 
-  // Walkable low-prop colliders approximating the circular fountain rim so players vault/slide right over
-  const stepBoxSize = (radius + 0.2) * 1.44;
-  ctx.addBoxCollider('fountain_step', cx, 0, cz, stepBoxSize, 0.24, stepBoxSize, mats.proxy, {
-    isBankWall: false,
-    isLowProp: true,
-    isWalkable: true,
-    district: 'plaza',
-    castShadow: false,
-    receiveShadow: false,
-  });
-  const rimBoxSize = radius * 1.38;
-  ctx.addBoxCollider('fountain_basin', cx, 0.24, cz, rimBoxSize, 0.34, rimBoxSize, mats.proxy, {
-    isBankWall: false,
-    isLowProp: true,
-    isWalkable: true,
-    district: 'plaza',
-    castShadow: false,
-    receiveShadow: false,
-  });
+  // Walkable low-prop octagonal colliders approximating the circular fountain rim so players cannot clip through the curb
+  const stepR = radius + 0.55;
+  const stepBoxes: Array<[string, number, number]> = [
+    ['fountain_step', stepR * 1.42, stepR * 1.42],
+    ['fountain_step_x', stepR * 1.86, stepR * 0.84],
+    ['fountain_step_z', stepR * 0.84, stepR * 1.86],
+  ];
+  for (const [id, bw, bd] of stepBoxes) {
+    ctx.addBoxCollider(id, cx, 0, cz, bw, 0.24, bd, mats.proxy, {
+      isBankWall: false,
+      isLowProp: true,
+      isWalkable: true,
+      registerArenaBox: true,
+      district: 'plaza',
+      castShadow: false,
+      receiveShadow: false,
+    });
+  }
 
-  // Central marble pedestal collider
+  const rimR = radius + 0.04;
+  const rimBoxes: Array<[string, number, number]> = [
+    ['fountain_basin', rimR * 1.42, rimR * 1.42],
+    ['fountain_basin_x', rimR * 1.86, rimR * 0.84],
+    ['fountain_basin_z', rimR * 0.84, rimR * 1.86],
+  ];
+  for (const [id, bw, bd] of rimBoxes) {
+    ctx.addBoxCollider(id, cx, 0.24, cz, bw, 0.34, bd, mats.proxy, {
+      isBankWall: false,
+      isLowProp: true,
+      isWalkable: true,
+      registerArenaBox: true,
+      district: 'plaza',
+      castShadow: false,
+      receiveShadow: false,
+    });
+  }
+
+  // Central marble pedestal & wide lower scalloped bowl colliders
   ctx.addBoxCollider('fountain_pedestal', cx, 0.58, cz, 1.45, 2.75, 1.45, mats.proxy, {
     isBankWall: true,
     isLowProp: false,
     isWalkable: true,
+    registerArenaBox: true,
+    district: 'plaza',
+    castShadow: false,
+    receiveShadow: false,
+  });
+  ctx.addBoxCollider('fountain_lower_bowl', cx, 1.48, cz, 2.9, 0.3, 2.9, mats.proxy, {
+    isBankWall: true,
+    isLowProp: false,
+    isWalkable: true,
+    registerArenaBox: true,
     district: 'plaza',
     castShadow: false,
     receiveShadow: false,
@@ -2515,6 +2742,7 @@ export function buildCampanileTower(ctx: VenicePrefabContext, spec: VeniceTowerS
     isBankWall: true,
     isLowProp: false,
     isWalkable: false,
+    registerArenaBox: true,
     district: 'rooftops',
     castShadow: false,
     receiveShadow: false,
@@ -2650,6 +2878,7 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
     isBankWall: false,
     isLowProp: true,
     isWalkable: true,
+    registerArenaBox: true,
     district: spec.isBouncePad ? 'canal' : 'market',
     castShadow: false,
     receiveShadow: false,
@@ -2706,10 +2935,33 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
   // Carved timber corner posts + diagonal wooden knee braces
   const pxOff = width * 0.5 - 0.16;
   const pzOff = depth * 0.5 - 0.16;
+  const sinYaw = Math.sin(spec.yaw);
+  const cosYaw = Math.cos(spec.yaw);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const px = sx * pxOff;
       const pz = sz * pzOff;
+      const wx = cx + px * cosYaw + pz * sinYaw;
+      const wz = cz - px * sinYaw + pz * cosYaw;
+      ctx.addBoxCollider(
+        `${spec.id}_post_${sx > 0 ? 'e' : 'w'}_${sz > 0 ? 's' : 'n'}`,
+        wx,
+        spec.y,
+        wz,
+        0.18,
+        2.3,
+        0.18,
+        mats.proxy,
+        {
+          isBankWall: false,
+          isLowProp: false,
+          isWalkable: false,
+          registerArenaBox: true,
+          district: 'market',
+          castShadow: false,
+          receiveShadow: false,
+        }
+      );
       addMesh(frameGroup, ctx.getBoxGeo(0.14, 2.38, 0.14), mats.woodDark, px, 1.19, pz, { castShadow: true });
       if (!ctx.isLowPowerGpu) {
         addMesh(frameGroup, ctx.getBoxGeo(0.08, 0.55, 0.08), mats.woodDark, px - sx * 0.16, 2.02, pz, {
@@ -2733,6 +2985,17 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
   addMesh(canopyGroup, ctx.getBoxGeo(width + 0.34, 0.16, depth + 0.34), canopyMat, 0, -0.14, 0);
   addMesh(canopyGroup, ctx.getBoxGeo(width + 0.38, 0.05, depth + 0.38), mats.brass, 0, -0.22, 0);
 
+  const rawCanopyW = width + 0.14;
+  const rawCanopyD = depth + 0.14;
+  const canopyColW =
+    sinA > 0.35 && cosA > 0.35
+      ? Math.max(width, depth) * 0.92
+      : rawCanopyW * cosA + rawCanopyD * sinA;
+  const canopyColD =
+    sinA > 0.35 && cosA > 0.35
+      ? Math.max(width, depth) * 0.92
+      : rawCanopyW * sinA + rawCanopyD * cosA;
+
   if (spec.isBouncePad) {
     // Subtle golden chevron indicator atop bounce awning
     addMesh(canopyGroup, ctx.getBoxGeo(0.95, 0.05, 0.22), mats.gold, 0, 0.54, -0.2, { ry: 0.45 });
@@ -2743,14 +3006,15 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
       cx,
       spec.y + 2.28,
       cz,
-      width + 0.14,
+      canopyColW,
       0.32,
-      depth + 0.14,
+      canopyColD,
       mats.proxy,
       {
         isBankWall: false,
         isLowProp: false,
         isWalkable: true,
+        registerArenaBox: true,
         isBouncePad: true,
         bounceVelocity: GameConfig.player.awningBounceVelY,
         district: 'market',
@@ -2765,14 +3029,15 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
       cx,
       spec.y + 2.28,
       cz,
-      Math.max(width, depth) * 0.85,
+      canopyColW,
       0.3,
-      Math.max(width, depth) * 0.85,
+      canopyColD,
       mats.proxy,
       {
         isBankWall: false,
         isLowProp: false,
         isWalkable: true,
+        registerArenaBox: true,
         district: 'market',
         castShadow: false,
         receiveShadow: false,
@@ -2869,12 +3134,25 @@ function buildCandyPalina(
   parent: THREE.Object3D,
   x: number,
   z: number,
-  isRed: boolean
+  isRed: boolean,
+  colliderId?: string
 ): void {
   const { mats } = getCache(ctx);
   const stripeMat = isRed ? mats.palineRed : mats.palineBlue;
   const bandGeo = getCachedGeo(ctx, 'palina_band_low', () => new THREE.CylinderGeometry(0.11, 0.12, 0.52, 6));
   const finialGeo = getCachedGeo(ctx, 'palina_finial_low', () => new THREE.OctahedronGeometry(0.14, 0));
+
+  if (colliderId) {
+    ctx.addBoxCollider(colliderId, x, -0.55, z, 0.28, 3.1, 0.28, mats.proxy, {
+      isBankWall: false,
+      isLowProp: false,
+      isWalkable: false,
+      registerArenaBox: true,
+      district: 'canal',
+      castShadow: false,
+      receiveShadow: false,
+    });
+  }
 
   for (let b = 0; b < 6; b++) {
     const bandMat = b % 2 === 0 ? stripeMat : mats.istrian;
@@ -2888,11 +3166,24 @@ function buildVenetianStreetlamp(
   parent: THREE.Object3D,
   x: number,
   y: number,
-  z: number
+  z: number,
+  colliderId?: string
 ): void {
   const { mats } = getCache(ctx);
   const poleGeo = getCachedGeo(ctx, 'lamp_pole', () => new THREE.CylinderGeometry(0.05, 0.09, 3.2, 7));
   const capGeo = getCachedGeo(ctx, 'lamp_cap', () => new THREE.ConeGeometry(0.28, 0.24, 6));
+
+  if (colliderId) {
+    ctx.addBoxCollider(colliderId, x, y, z, 0.34, 3.85, 0.34, mats.proxy, {
+      isBankWall: false,
+      isLowProp: false,
+      isWalkable: false,
+      registerArenaBox: true,
+      district: 'plaza',
+      castShadow: false,
+      receiveShadow: false,
+    });
+  }
 
   addMesh(parent, ctx.getBoxGeo(0.32, 0.38, 0.32), mats.iron, x, y + 0.19, z);
   addMesh(parent, poleGeo, mats.iron, x, y + 1.85, z);
@@ -3052,8 +3343,89 @@ export function buildVeniceEnvironmentDressings(
     const pz = origin + (gz + 0.5) * ts;
     const westBankX = origin + minGx * ts + 0.55;
     const eastBankX = origin + (maxGx + 1) * ts - 0.55;
-    buildCandyPalina(ctx, envGroup, westBankX, pz, gz % 2 === 0);
-    buildCandyPalina(ctx, envGroup, eastBankX, pz, gz % 2 !== 0);
+    buildCandyPalina(ctx, envGroup, westBankX, pz, gz % 2 === 0, `canal_palina_w_${gz}`);
+    buildCandyPalina(ctx, envGroup, eastBankX, pz, gz % 2 !== 0, `canal_palina_e_${gz}`);
+  }
+
+  // 1b. Clear East & West Canal Bank Istrian Stone Quay Coping + Periodic Mooring Bollards & Balustrade Accents
+  const bollardBodyGeo = getCachedGeo(ctx, 'quay_bollard_body', () => new THREE.CylinderGeometry(0.13, 0.17, 0.56, 8));
+  const bollardCapGeo = getCachedGeo(ctx, 'quay_bollard_cap', () => new THREE.CylinderGeometry(0.15, 0.13, 0.08, 8));
+  const addMooringBollard = (id: string, bx: number, bz: number): void => {
+    ctx.addBoxCollider(id, bx, 0, bz, 0.4, 0.82, 0.4, mats.proxy, {
+      isBankWall: false,
+      isLowProp: false,
+      isWalkable: false,
+      registerArenaBox: true,
+      district: 'canal',
+      castShadow: false,
+      receiveShadow: false,
+    });
+    addMesh(envGroup, ctx.getBoxGeo(0.4, 0.18, 0.4), mats.istrian, bx, 0.09, bz);
+    addMesh(envGroup, bollardBodyGeo, mats.iron, bx, 0.46, bz, { castShadow: true });
+    addMesh(envGroup, bollardCapGeo, mats.brass, bx, 0.78, bz);
+  };
+
+  const addBankBalustradeAccent = (id: string, bx: number, bz: number): void => {
+    const len = 2.6;
+    ctx.addBoxCollider(id, bx, 0, bz, 0.4, 0.94, len + 0.16, mats.proxy, {
+      isBankWall: false,
+      isLowProp: false,
+      isWalkable: false,
+      registerArenaBox: true,
+      district: 'canal',
+      castShadow: false,
+      receiveShadow: false,
+    });
+    addMesh(envGroup, ctx.getBoxGeo(0.38, 0.16, len), mats.istrian, bx, 0.08, bz);
+    addMesh(envGroup, ctx.getBoxGeo(0.42, 0.14, len + 0.1), mats.istrian, bx, 0.79, bz);
+    for (const zOff of [-len * 0.5 + 0.12, len * 0.5 - 0.12]) {
+      addMesh(envGroup, ctx.getBoxGeo(0.44, 0.94, 0.44), mats.istrian, bx, 0.47, bz + zOff, { castShadow: true });
+    }
+    if (!ctx.isLowPowerGpu) {
+      for (const zOff of [-0.65, 0, 0.65]) {
+        addMesh(envGroup, ctx.getBoxGeo(0.14, 0.56, 0.14), mats.istrian, bx, 0.44, bz + zOff);
+      }
+    }
+  };
+
+  const bollardRows = new Set([6, 8, 14, 19, 26, 28, 32]);
+  const balustradeRows = new Set([2, 7, 27, 33]);
+
+  for (let gz = 0; gz < canalColumnBounds.length; gz++) {
+    const [minGx, maxGx] = canalColumnBounds[gz];
+    const rowZ = origin + (gz + 0.5) * ts;
+    const westEdgeX = origin + minGx * ts;
+    const eastEdgeX = origin + (maxGx + 1) * ts;
+
+    if (!skipStepRow(gz)) {
+      // Crisp raised Istrian stone quay coping along West & East bank edges
+      addMesh(envGroup, ctx.getBoxGeo(0.42, 0.14, ts + 0.06), mats.istrian, westEdgeX - 0.21, 0.05, rowZ);
+      addMesh(envGroup, ctx.getBoxGeo(0.42, 0.14, ts + 0.06), mats.istrian, eastEdgeX + 0.21, 0.05, rowZ);
+    }
+
+    // Transverse Istrian coping on jogged canal bank corners
+    if (gz > 0) {
+      const [prevMinGx, prevMaxGx] = canalColumnBounds[gz - 1];
+      const seamZ = origin + gz * ts;
+      if (prevMinGx !== minGx) {
+        const x0 = origin + Math.min(prevMinGx, minGx) * ts;
+        const x1 = origin + Math.max(prevMinGx, minGx) * ts;
+        addMesh(envGroup, ctx.getBoxGeo(x1 - x0 + 0.42, 0.14, 0.42), mats.istrian, (x0 + x1) * 0.5, 0.05, seamZ);
+      }
+      if (prevMaxGx !== maxGx) {
+        const x0 = origin + (Math.min(prevMaxGx, maxGx) + 1) * ts;
+        const x1 = origin + (Math.max(prevMaxGx, maxGx) + 1) * ts;
+        addMesh(envGroup, ctx.getBoxGeo(x1 - x0 + 0.42, 0.14, 0.42), mats.istrian, (x0 + x1) * 0.5, 0.05, seamZ);
+      }
+    }
+
+    if (bollardRows.has(gz)) {
+      addMooringBollard(`canal_bollard_w_${gz}`, westEdgeX - 0.26, rowZ);
+      addMooringBollard(`canal_bollard_e_${gz}`, eastEdgeX + 0.26, rowZ);
+    } else if (balustradeRows.has(gz)) {
+      addBankBalustradeAccent(`canal_balustrade_w_${gz}`, westEdgeX - 0.22, rowZ);
+      addBankBalustradeAccent(`canal_balustrade_e_${gz}`, eastEdgeX + 0.22, rowZ);
+    }
   }
 
   // 2. Piazza & Canal Wrought-Iron Venetian Streetlamps (flush outside walkable routes)
@@ -3067,8 +3439,9 @@ export function buildVeniceEnvironmentDressings(
     [origin + 15.8 * ts, 0, origin + 32.4 * ts],
     [origin + 25.2 * ts, 0, origin + 32.4 * ts],
   ];
-  for (const [lx, ly, lz] of lampSpots) {
-    buildVenetianStreetlamp(ctx, envGroup, lx, ly, lz);
+  for (let i = 0; i < lampSpots.length; i++) {
+    const [lx, ly, lz] = lampSpots[i];
+    buildVenetianStreetlamp(ctx, envGroup, lx, ly, lz, `venice_lamp_${i}`);
   }
 
   // 3. Overhead Venetian Festival Pennant Bunting anchored cleanly between real building facades (strictly y >= 8.2m)
@@ -3098,24 +3471,84 @@ export function buildVeniceEnvironmentDressings(
   makeLagoonQuad(apronThick, mapSpan, -(half + apronThick * 0.5), 0); // West
   makeLagoonQuad(apronThick, mapSpan, half + apronThick * 0.5, 0); // East
 
-  // 5. North & South Grand Canal Continuation Corridors + Wrought-Iron Water-Gates
+  // 5. North & South Grand Canal Continuation Corridors + Diegetic Stone & Wrought-Iron Water-Gates
   const [nMin, nMax] = canalColumnBounds[0];
   const [sMin, sMax] = canalColumnBounds[canalColumnBounds.length - 1];
   const nCanalCx = origin + ((nMin + nMax + 1) * 0.5) * ts;
   const sCanalCx = origin + ((sMin + sMax + 1) * 0.5) * ts;
 
-  const addWaterGate = (cx: number, z: number, span: number): void => {
+  const addWaterGate = (tag: string, cx: number, z: number, span: number, inwardSign: number): void => {
     for (const sideSign of [-1, 1]) {
       const px = cx + sideSign * (span * 0.5);
-      addMesh(envGroup, ctx.getBoxGeo(1.1, 4.4, 1.1), mats.istrian, px, 2.0, z);
+      ctx.addBoxCollider(
+        `canal_gate_${tag}_pillar_${sideSign > 0 ? 'e' : 'w'}`,
+        px,
+        -0.62,
+        z,
+        1.1,
+        5.02,
+        1.1,
+        mats.istrian,
+        {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: false,
+          registerArenaBox: true,
+          district: 'canal',
+          castShadow: true,
+          receiveShadow: true,
+        }
+      );
       addMesh(envGroup, ctx.getBoxGeo(1.3, 0.28, 1.3), mats.istrian, px, 4.3, z);
       addMesh(envGroup, ctx.getBoxGeo(0.28, 0.45, 0.28), mats.brass, px, 4.65, z);
+
+      // Flanking candy-striped paline mooring pile inside the canal gate
+      buildCandyPalina(
+        ctx,
+        envGroup,
+        px - sideSign * 1.35,
+        z + inwardSign * 0.9,
+        sideSign < 0,
+        `canal_gate_${tag}_palina_${sideSign > 0 ? 'e' : 'w'}`
+      );
     }
+
+    // Continuous Istrian stone quay bulkhead + coping + wrought-iron lock-gate grille across the playable canal end
+    const innerSpan = Math.max(4, span - 0.6);
+    ctx.addBoxCollider(`canal_gate_${tag}_bulkhead`, cx, -0.62, z, innerSpan, 2.15, 0.6, mats.proxy, {
+      isBankWall: true,
+      isLowProp: false,
+      isWalkable: false,
+      registerArenaBox: true,
+      district: 'canal',
+      castShadow: false,
+      receiveShadow: false,
+    });
+    addMesh(envGroup, ctx.getBoxGeo(innerSpan, 1.0, 0.56), mats.istrian, cx, -0.12, z, { castShadow: true });
+    addMesh(envGroup, ctx.getBoxGeo(innerSpan, 0.14, 0.68), mats.istrian, cx, 0.42, z);
+
+    // Intermediate stone balustrade piers along the water-gate bulkhead
+    for (let p = 1; p <= 3; p++) {
+      const px = cx - innerSpan * 0.5 + (p / 4) * innerSpan;
+      addMesh(envGroup, ctx.getBoxGeo(0.68, 1.85, 0.68), mats.istrian, px, 0.45, z, { castShadow: true });
+      addMesh(envGroup, ctx.getBoxGeo(0.78, 0.14, 0.78), mats.istrian, px, 1.42, z);
+      addMesh(envGroup, ctx.getBoxGeo(0.24, 0.24, 0.24), mats.brass, px, 1.6, z);
+    }
+
+    // Wrought-iron canal barrier rails & vertical pickets (y = 0.45..1.45m)
+    addMesh(envGroup, ctx.getBoxGeo(innerSpan, 0.1, 0.12), mats.iron, cx, 1.42, z);
+    addMesh(envGroup, ctx.getBoxGeo(innerSpan, 0.08, 0.1), mats.iron, cx, 0.92, z);
+    const picketCount = Math.max(8, Math.floor(innerSpan / 0.85));
+    for (let k = 1; k < picketCount; k++) {
+      const kx = cx - innerSpan * 0.5 + (k / picketCount) * innerSpan;
+      addMesh(envGroup, ctx.getBoxGeo(0.06, 0.96, 0.06), mats.iron, kx, 0.95, z);
+    }
+
     const gateArch = getArchRingGeo(ctx, span * 0.5, 2.2, 0.22, 0.24, 12);
     addMesh(envGroup, gateArch, mats.iron, cx, 3.8, z);
   };
-  addWaterGate(nCanalCx, -half + 0.3, (nMax - nMin + 1) * ts);
-  addWaterGate(sCanalCx, half - 0.3, (sMax - sMin + 1) * ts);
+  addWaterGate('north', nCanalCx, -half + 0.28, (nMax - nMin + 1) * ts, 1);
+  addWaterGate('south', sCanalCx, half - 0.28, (sMax - sMin + 1) * ts, -1);
 
   const distantPlasterMats = [
     mats.plasterCream,
@@ -3292,6 +3725,7 @@ export function buildRicochetPillar(
     isBankWall: true,
     isLowProp: false,
     isWalkable: true,
+    registerArenaBox: true,
     district,
   });
 
@@ -3355,6 +3789,7 @@ export function buildCanalQuay(
     isBankWall: false,
     isLowProp: true,
     isWalkable: true,
+    registerArenaBox: true,
     district: 'canal',
     castShadow: false,
   });

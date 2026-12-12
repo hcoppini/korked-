@@ -20,6 +20,43 @@ export type CorkMode =
   | 'boss_chakram';
 export type WeaponSlot = 'popgun' | 'glacier' | 'prism' | 'shiv';
 export type WardrobeFinish = 'rosso' | 'oro' | 'verde';
+export type WardrobeCategory = 'popgun' | 'shiv' | 'wingBling';
+export type PopgunVariantId =
+  | 'classic_bottle'
+  | 'crushed_soda_can'
+  | 'taped_street_bottle'
+  | 'champagne_cannon';
+export type ShivVariantId =
+  | 'classic_toothpick'
+  | 'rusty_tin_shiv'
+  | 'pretzel_stick'
+  | 'bent_fork';
+export type WingBlingId =
+  | 'none'
+  | 'bottle_cap_ring'
+  | 'rubber_band_bracelet'
+  | 'bread_crust_charm'
+  | 'foil_cuff';
+export type WardrobeItemId = PopgunVariantId | ShivVariantId | WingBlingId;
+
+export interface WardrobeLoadout {
+  popgun: PopgunVariantId;
+  shiv: ShivVariantId;
+  wingBling: WingBlingId;
+}
+
+export interface WardrobeItemMeta {
+  id: WardrobeItemId;
+  category: WardrobeCategory;
+  name: string;
+  tagline: string;
+  swatchPrimary: string;
+  swatchAccent: string;
+  unlockedByDefault: boolean;
+  unlockSource?: 'free' | 'coins' | 'rewarded_ad';
+  unlockCost?: number;
+  dioramaFinish?: WardrobeFinish;
+}
 
 export interface WeaponUpgradeStats {
   snapPopFireRateMult: number;
@@ -293,6 +330,7 @@ export interface WeaponViewmodelState {
   isChargingRailgun: boolean;
   isGliding: boolean;
   wardrobeFinish?: WardrobeFinish;
+  wardrobeLoadout?: WardrobeLoadout;
   isInfraredActive?: boolean;
   focusSlowMoRatio?: number;
   weaponSlot?: WeaponSlot;

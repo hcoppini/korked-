@@ -1,3 +1,163 @@
+import type {
+  WardrobeFinish,
+  WardrobeItemMeta,
+  WardrobeLoadout,
+} from '../types/CombatTypes.js';
+
+export const DEFAULT_WARDROBE_LOADOUT: WardrobeLoadout = {
+  popgun: 'classic_bottle',
+  shiv: 'classic_toothpick',
+  wingBling: 'none',
+};
+
+export const WARDROBE_CATALOG: readonly WardrobeItemMeta[] = [
+  // Popgun Variants
+  {
+    id: 'classic_bottle',
+    category: 'popgun',
+    name: 'Classic Fizz Bottle',
+    tagline: 'Vintage trattoria glass. Shaken, uncorked, never stirred.',
+    swatchPrimary: '#8b2635',
+    swatchAccent: '#e0b86b',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+    dioramaFinish: 'rosso',
+  },
+  {
+    id: 'crushed_soda_can',
+    category: 'popgun',
+    name: 'Crushed Cola Can',
+    tagline: 'Dented aluminum with a precision pull-tab iron sight.',
+    swatchPrimary: '#d62828',
+    swatchAccent: '#cfd8dc',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+    dioramaFinish: 'rosso',
+  },
+  {
+    id: 'taped_street_bottle',
+    category: 'popgun',
+    name: 'Taped Street Bottle',
+    tagline: 'Alley-reinforced green glass held together by pure duct tape.',
+    swatchPrimary: '#2e7d4f',
+    swatchAccent: '#9aa5b1',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+    dioramaFinish: 'verde',
+  },
+  {
+    id: 'champagne_cannon',
+    category: 'popgun',
+    name: 'Champagne Cork-Cannon',
+    tagline: 'Gold-foil neck, wire cage, and zero respect for piazza noise laws.',
+    swatchPrimary: '#d4a024',
+    swatchAccent: '#fff3c4',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+    dioramaFinish: 'oro',
+  },
+  // Toothpick / Shiv Variants
+  {
+    id: 'classic_toothpick',
+    category: 'shiv',
+    name: 'Classic Olive Pick',
+    tagline: 'Liberated from a rooftop aperitivo platter. Pointy end forward.',
+    swatchPrimary: '#f5cd79',
+    swatchAccent: '#7a9e3e',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  {
+    id: 'rusty_tin_shiv',
+    category: 'shiv',
+    name: 'Rusty Tin-Can Shiv',
+    tagline: 'Serrated sardine-tin lid wrapped in emergency grip tape.',
+    swatchPrimary: '#7b848c',
+    swatchAccent: '#a6532e',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  {
+    id: 'pretzel_stick',
+    category: 'shiv',
+    name: 'Stale Pretzel Spike',
+    tagline: 'Three-week-old bakery pretzel cured to structural concrete hardness.',
+    swatchPrimary: '#a6632b',
+    swatchAccent: '#f2efe9',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  {
+    id: 'bent_fork',
+    category: 'shiv',
+    name: 'Bent Espresso Fork',
+    tagline: 'Swiped from a sidewalk cafe table. Three tines, maximum attitude.',
+    swatchPrimary: '#b8c2cc',
+    swatchAccent: '#5c6773',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  // Wing Bling
+  {
+    id: 'none',
+    category: 'wingBling',
+    name: 'Bare Pinions',
+    tagline: 'All-natural street-pigeon aerodynamics. Zero extra drag.',
+    swatchPrimary: '#9aa4b2',
+    swatchAccent: '#dce1e7',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  {
+    id: 'bottle_cap_ring',
+    category: 'wingBling',
+    name: 'Bottle-Cap Signet',
+    tagline: 'Crimped crown cap hammered onto the wingtip like royal brass.',
+    swatchPrimary: '#e09f3e',
+    swatchAccent: '#c2410c',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  {
+    id: 'rubber_band_bracelet',
+    category: 'wingBling',
+    name: 'Rubber-Band Cuff',
+    tagline: 'Triple-looped post-office elastic for high-tension wing swagger.',
+    swatchPrimary: '#e63946',
+    swatchAccent: '#f4a261',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  {
+    id: 'bread_crust_charm',
+    category: 'wingBling',
+    name: 'Baguette Crust Charm',
+    tagline: 'Lucky toasted ciabatta heel tied with twine. Emergency snack included.',
+    swatchPrimary: '#d4924c',
+    swatchAccent: '#f3d5a5',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+  {
+    id: 'foil_cuff',
+    category: 'wingBling',
+    name: 'Foil Wrapper Cuff',
+    tagline: 'Crinkled panini foil catching every golden-hour piazza sunbeam.',
+    swatchPrimary: '#d8dee9',
+    swatchAccent: '#ffd166',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
+];
+
+/** Maps the equipped popgun variant to its legacy AlleyLevel diorama bottle tint. */
+export function resolveDioramaFinish(loadout: WardrobeLoadout): WardrobeFinish {
+  const match = WARDROBE_CATALOG.find(
+    (item) => item.category === 'popgun' && item.id === loadout.popgun
+  );
+  return match?.dioramaFinish ?? 'rosso';
+}
+
 export const GameConfig = {
   player: {
     baseSpeed: 7.8,

@@ -62,6 +62,18 @@
         </div>
       </div>
 
+      <!-- Boss Intro Cutscene Comic-Poster Overlay (hidden outside boss entrance) -->
+      <div id="boss-intro-overlay" class="boss-intro-overlay" hidden aria-live="polite">
+        <div class="boss-intro-letterbox top" aria-hidden="true"></div>
+        <div class="boss-intro-letterbox bottom" aria-hidden="true"></div>
+        <div class="boss-intro-card">
+          <div id="boss-intro-kicker" class="boss-intro-kicker">VENICE CANAL DROP</div>
+          <div id="boss-intro-name" class="boss-intro-name">THE JACOBIN</div>
+          <div id="boss-intro-subtitle" class="boss-intro-subtitle">Wave 6 Mini-Boss</div>
+        </div>
+        <div class="boss-intro-skip">CLICK OR [SPACE] TO SKIP</div>
+      </div>
+
       <!-- Frameless Top-Right: Wave Progress, Style Multiplier & Compact Kill Ticks -->
       <div class="top-right-hud">
         <div class="wave-head">
@@ -362,6 +374,7 @@
         <div class="pause-actions">
           <button id="btn-resume" class="poster-btn primary" type="button">RESUME</button>
           <button id="btn-pause-restart" class="poster-btn" type="button">RESTART RUN</button>
+          <button id="btn-pause-wardrobe" class="poster-btn" type="button">TRASH WARDROBE</button>
           <button id="btn-pause-settings" class="poster-btn" type="button">SETTINGS</button>
           <button id="btn-quit-title" class="poster-btn danger" type="button">QUIT TO TITLE</button>
         </div>
@@ -446,35 +459,45 @@
     <aside id="wardrobe-drawer" class="side-drawer" hidden aria-label="Trash Wardrobe">
       <div class="drawer-header">
         <div>
-          <span class="drawer-kicker">BOTTLE &amp; SNEAKER FINISH</span>
+          <span class="drawer-kicker">TRASH-CRAFT COSMETICS</span>
           <h3>TRASH WARDROBE</h3>
         </div>
         <button id="btn-close-wardrobe" class="drawer-close" type="button">CLOSE</button>
       </div>
 
-      <div class="drawer-body wardrobe-list">
-        <button class="wardrobe-item active" data-finish="rosso" type="button">
-          <span class="swatch swatch-rosso"></span>
-          <span>
-            <strong>ROSSO CORSA</strong>
-            <small>Emerald Magnum • Classic Red High-Tops</small>
-          </span>
+      <div class="wardrobe-tabs" role="tablist" aria-label="Wardrobe Categories">
+        <button
+          class="wardrobe-tab active"
+          data-wardrobe-tab="popgun"
+          type="button"
+          role="tab"
+          aria-selected="true"
+        >
+          POPGUN
         </button>
-        <button class="wardrobe-item" data-finish="oro" type="button">
-          <span class="swatch swatch-oro"></span>
-          <span>
-            <strong>ORO IMPERIALE</strong>
-            <small>Gilded Champagne • Sunburst Gold Kicks</small>
-          </span>
+        <button
+          class="wardrobe-tab"
+          data-wardrobe-tab="shiv"
+          type="button"
+          role="tab"
+          aria-selected="false"
+        >
+          SHIV
         </button>
-        <button class="wardrobe-item" data-finish="verde" type="button">
-          <span class="swatch swatch-verde"></span>
-          <span>
-            <strong>VERDE PIAZZA</strong>
-            <small>Tuscan Reserve • Mint-Emerald Sneakers</small>
-          </span>
+        <button
+          class="wardrobe-tab"
+          data-wardrobe-tab="wingBling"
+          type="button"
+          role="tab"
+          aria-selected="false"
+        >
+          WING BLING
         </button>
       </div>
+
+      <div id="wardrobe-list" class="drawer-body wardrobe-list" role="tabpanel"></div>
+
+      <div id="wardrobe-loadout-summary" class="wardrobe-loadout-summary" aria-live="polite"></div>
     </aside>
 
     <!-- 0.2s Ghostrunner Instant-Retry Freeze-Frame -->

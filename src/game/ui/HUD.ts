@@ -1,4 +1,8 @@
-import { GameConfig } from '../config/GameConfig.js';
+import {
+  DEFAULT_WARDROBE_LOADOUT,
+  GameConfig,
+  WARDROBE_CATALOG,
+} from '../config/GameConfig.js';
 import type { InputManager } from '../../engine/input/InputManager.js';
 import {
   FIZZ_PERK_CATALOG,
@@ -9,8 +13,15 @@ import {
   type GameScreen,
   type HitFeedbackKind,
   type KillSource,
+  type PopgunVariantId,
+  type ShivVariantId,
+  type WardrobeCategory,
   type WardrobeFinish,
+  type WardrobeItemId,
+  type WardrobeItemMeta,
+  type WardrobeLoadout,
   type WeaponSlot,
+  type WingBlingId,
 } from '../types/CombatTypes.js';
 
 const ARC_LEN = 90;
@@ -24,6 +35,129 @@ const FEATHER_SVG =
   '<path d="M20.2 3.8c-4.7.2-9.6 2.8-12.7 7.1-1.9 2.6-2.9 5.5-3.2 8.4l-.8 1.9 1.4.6.9-2.1c2.8-.3 5.7-1.4 8.2-3.3 4.2-3.2 6.5-8 6.2-12.6z" fill="#fdf6e9" stroke="#0f0d0c" stroke-width="1.4" stroke-linejoin="round"/>' +
   '<path d="M6.2 17.8L17.4 6.6" stroke="#d95d39" stroke-width="1.5" stroke-linecap="round"/>' +
   '</svg>';
+
+export interface StragglerIndicator {
+  screenX: number;
+  screenY: number;
+  angleRad: number;
+  distanceMeters: number;
+  isOffscreen: boolean;
+}
+
+const MAX_STRAGGLER_PIPS = 3;
+
+const PIGEONS_HUD_STYLE = `
+.birds-left-counter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  padding: 2px 10px;
+  background: var(--ink-panel, rgba(15, 13, 12, 0.88));
+  color: var(--cream, #fdf6e9);
+  border-left: 3px solid var(--gold, #ffd32a);
+  border-right: 3px solid var(--gold, #ffd32a);
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.25;
+  text-shadow: 1px 1px 0 rgba(15, 13, 12, 0.95);
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.birds-left-counter[hidden] {
+  display: none !important;
+}
+
+.birds-left-counter[data-straggler='true'] {
+  color: var(--gold, #ffd32a);
+  border-left-color: var(--orange, #f97316);
+  border-right-color: var(--orange, #f97316);
+  animation: birds-left-straggler-pulse 0.85s ease-in-out infinite alternate;
+}
+
+.birds-left-counter[data-clear='true'] {
+  color: var(--emerald, #34d399);
+  border-left-color: var(--emerald, #34d399);
+  border-right-color: var(--emerald, #34d399);
+  animation: none;
+}
+
+@keyframes birds-left-straggler-pulse {
+  from {
+    box-shadow: 0 0 0 rgba(249, 115, 22, 0);
+  }
+  to {
+    box-shadow: 0 0 12px rgba(255, 211, 42, 0.45);
+  }
+}
+
+.straggler-locator-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+  overflow: hidden;
+}
+
+.straggler-pip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  color: #ffd32a;
+  filter: drop-shadow(0 1px 2px rgba(15, 13, 12, 0.95));
+  animation: straggler-pip-pulse 1.1s ease-in-out infinite alternate;
+}
+
+.straggler-pip[hidden] {
+  display: none !important;
+}
+
+.straggler-pip-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  transform-origin: center center;
+}
+
+.straggler-pip.is-offscreen .straggler-pip-arrow {
+  color: #f97316;
+}
+
+.straggler-pip-dist {
+  padding: 1px 5px;
+  background: rgba(15, 13, 12, 0.82);
+  border: 1px solid rgba(255, 211, 42, 0.55);
+  color: #ffd32a;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.straggler-pip.is-offscreen .straggler-pip-dist {
+  border-color: rgba(249, 115, 22, 0.72);
+  color: #fdf6e9;
+}
+
+@keyframes straggler-pip-pulse {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+`;
 
 export interface DraftCardView extends FizzPerkCard {
   isAwaken?: boolean;
@@ -46,7 +180,9 @@ export interface HUDMenuCallbacks {
   onSensitivityChange: (sens: number) => void;
   onVolumeChange: (vol: number) => void;
   onMuteToggle: () => void;
-  onWardrobeChange: (finish: WardrobeFinish) => void;
+  onWardrobeChange?: (finish: WardrobeFinish) => void;
+  onWardrobeLoadoutChange: (loadout: WardrobeLoadout) => void;
+  onWardrobeUnlockRequest?: (item: WardrobeItemMeta) => void;
 }
 
 export class HUD {
@@ -59,6 +195,8 @@ export class HUD {
   private wavePrefixEl: HTMLElement | null;
   private waveValueEl: HTMLElement | null;
   private waveProgressFill: HTMLElement | null;
+  private birdsLeftCounterEl: HTMLElement | null = null;
+  private stragglerPips: Array<{ root: HTMLElement; arrow: HTMLElement; dist: HTMLElement }> = [];
   private waveFrenzyPill: HTMLElement | null;
   private skipWarmupBtn: HTMLButtonElement | null;
   private waveBannerEl: HTMLElement | null;
@@ -71,6 +209,14 @@ export class HUD {
   private pauseMenuEl: HTMLElement | null;
   private settingsDrawerEl: HTMLElement | null;
   private wardrobeDrawerEl: HTMLElement | null;
+  private wardrobeListEl: HTMLElement | null;
+  private wardrobeLoadoutSummaryEl: HTMLElement | null;
+  private wardrobeTabBtns: HTMLButtonElement[] = [];
+  private activeWardrobeTab: WardrobeCategory = 'popgun';
+  private wardrobeLoadout: WardrobeLoadout = { ...DEFAULT_WARDROBE_LOADOUT };
+  private unlockedWardrobeIds: Set<WardrobeItemId> = new Set(
+    WARDROBE_CATALOG.filter((item) => item.unlockedByDefault).map((item) => item.id)
+  );
   private deathScreenEl: HTMLElement | null;
   private deathWaveEl: HTMLElement | null;
   private deathScoreEl: HTMLElement | null;
@@ -92,6 +238,11 @@ export class HUD {
   private bossSubtitleEl: HTMLElement | null;
   private bossHpFillEl: HTMLElement | null;
   private bossPhaseTagEl: HTMLElement | null;
+
+  private bossIntroOverlayEl: HTMLElement | null;
+  private bossIntroKickerEl: HTMLElement | null;
+  private bossIntroNameEl: HTMLElement | null;
+  private bossIntroSubtitleEl: HTMLElement | null;
 
   private perkSlotEls: HTMLElement[] = [];
 
@@ -189,6 +340,11 @@ export class HUD {
     this.pauseMenuEl = document.getElementById('pause-menu');
     this.settingsDrawerEl = document.getElementById('settings-drawer');
     this.wardrobeDrawerEl = document.getElementById('wardrobe-drawer');
+    this.wardrobeListEl = document.getElementById('wardrobe-list');
+    this.wardrobeLoadoutSummaryEl = document.getElementById('wardrobe-loadout-summary');
+    this.wardrobeTabBtns = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('#wardrobe-drawer button[data-wardrobe-tab]')
+    );
     this.deathScreenEl = document.getElementById('death-screen');
     this.deathWaveEl = document.getElementById('death-wave');
     this.deathScoreEl = document.getElementById('death-score');
@@ -212,6 +368,11 @@ export class HUD {
     this.bossSubtitleEl = document.getElementById('boss-subtitle');
     this.bossHpFillEl = document.getElementById('boss-hp-fill');
     this.bossPhaseTagEl = document.getElementById('boss-phase-tag');
+
+    this.bossIntroOverlayEl = document.getElementById('boss-intro-overlay');
+    this.bossIntroKickerEl = document.getElementById('boss-intro-kicker');
+    this.bossIntroNameEl = document.getElementById('boss-intro-name');
+    this.bossIntroSubtitleEl = document.getElementById('boss-intro-subtitle');
 
     this.perkSlotEls = Array.from(
       document.querySelectorAll<HTMLElement>('#perk-slots-hud .perk-hud-slot')
@@ -267,6 +428,7 @@ export class HUD {
     this.touchSwapBtn = document.getElementById('touch-btn-swap') as HTMLButtonElement | null;
 
     this.isTouchDevice = this.detectTouchDevice();
+    this.initPigeonsHudElements();
     this.initTouchDeviceWatchers();
     this.initClickIsolation();
     this.updateTouchControlsVisibility(false);
@@ -275,6 +437,77 @@ export class HUD {
       : GameConfig.player.maxFeathers;
     this.updateFeathers(defaultMaxFeathers, defaultMaxFeathers);
     this.updateWeaponStance('popgun', true);
+  }
+
+  private initPigeonsHudElements(): void {
+    if (typeof document === 'undefined') return;
+
+    if (!document.getElementById('corked-pigeons-hud-style')) {
+      const styleEl = document.createElement('style');
+      styleEl.id = 'corked-pigeons-hud-style';
+      styleEl.textContent = PIGEONS_HUD_STYLE;
+      document.head.appendChild(styleEl);
+    }
+
+    const existingCounter = document.getElementById('birds-left-counter');
+    if (existingCounter) {
+      this.birdsLeftCounterEl = existingCounter;
+    } else {
+      const counter = document.createElement('div');
+      counter.id = 'birds-left-counter';
+      counter.className = 'birds-left-counter';
+      counter.hidden = true;
+      counter.textContent = '0 LEFT';
+      const topRightHud = this.hudOverlay.querySelector('.top-right-hud');
+      const waveTrack = topRightHud?.querySelector('.wave-progress-track');
+      if (waveTrack) {
+        waveTrack.insertAdjacentElement('afterend', counter);
+      } else if (topRightHud) {
+        topRightHud.appendChild(counter);
+      }
+      this.birdsLeftCounterEl = counter;
+    }
+
+    const existingLayer = document.getElementById('straggler-locator-layer');
+    const layer = existingLayer ?? document.createElement('div');
+    if (!existingLayer) {
+      layer.id = 'straggler-locator-layer';
+      layer.className = 'straggler-locator-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      this.hudOverlay.appendChild(layer);
+    }
+    this.stragglerPips.length = 0;
+
+    const existingPips = Array.from(layer.querySelectorAll<HTMLElement>('.straggler-pip'));
+    for (let i = 0; i < MAX_STRAGGLER_PIPS; i++) {
+      let pip = existingPips[i];
+      if (!pip) {
+        pip = document.createElement('div');
+        pip.className = 'straggler-pip';
+        pip.hidden = true;
+        const arrow = document.createElement('span');
+        arrow.className = 'straggler-pip-arrow';
+        arrow.innerHTML =
+          '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+          '<path d="M8 1.5L14 12.5L8 9.5L2 12.5Z" fill="currentColor" stroke="#0f0d0c" stroke-width="1.4" stroke-linejoin="round"/>' +
+          '</svg>';
+        const dist = document.createElement('span');
+        dist.className = 'straggler-pip-dist';
+        dist.textContent = '0M';
+        pip.appendChild(arrow);
+        pip.appendChild(dist);
+        layer.appendChild(pip);
+        this.stragglerPips.push({ root: pip, arrow, dist });
+      } else {
+        const arrow =
+          pip.querySelector<HTMLElement>('.straggler-pip-arrow') ?? document.createElement('span');
+        const dist =
+          pip.querySelector<HTMLElement>('.straggler-pip-dist') ?? document.createElement('span');
+        pip.hidden = true;
+        this.stragglerPips.push({ root: pip, arrow, dist });
+      }
+    }
+    this.hudOverlay.dataset.stragglerCount = '0';
   }
 
   private detectTouchDevice(): boolean {
@@ -362,6 +595,8 @@ export class HUD {
       this.rushVignette.classList.remove('active');
       this.updateInfraredVisor(false);
       this.updateSpeedLines(0);
+      this.updateStragglerIndicators([], 0);
+      this.showBossIntroOverlay(false);
     }
   }
 
@@ -392,7 +627,19 @@ export class HUD {
     this.wardrobeDrawerEl.hidden = !open;
     if (open) {
       this.openSettingsDrawer(false);
+      this.renderWardrobeDrawer();
     }
+  }
+
+  public setWardrobeLoadout(
+    loadout: WardrobeLoadout,
+    unlockedWardrobeIds?: readonly WardrobeItemId[]
+  ): void {
+    this.wardrobeLoadout = { ...loadout };
+    if (unlockedWardrobeIds !== undefined) {
+      this.unlockedWardrobeIds = new Set(unlockedWardrobeIds);
+    }
+    this.renderWardrobeDrawer();
   }
 
   public bindMenuActions(
@@ -402,7 +649,9 @@ export class HUD {
       sens: number;
       volume: number;
       muted: boolean;
-      finish: WardrobeFinish;
+      finish?: WardrobeFinish;
+      wardrobeLoadout: WardrobeLoadout;
+      unlockedWardrobeIds?: readonly WardrobeItemId[];
     }
   ): void {
     this.callbacks = callbacks;
@@ -425,7 +674,7 @@ export class HUD {
       if (this.volumeValueEl) this.volumeValueEl.textContent = `${pct}%`;
     }
     this.setMuted(initial.muted);
-    this.highlightWardrobeFinish(initial.finish);
+    this.setWardrobeLoadout(initial.wardrobeLoadout, initial.unlockedWardrobeIds);
 
     if (this.menusBound) return;
     this.menusBound = true;
@@ -460,6 +709,9 @@ export class HUD {
     });
     document.getElementById('btn-pause-restart')?.addEventListener('click', () => {
       this.callbacks?.onRestart();
+    });
+    document.getElementById('btn-pause-wardrobe')?.addEventListener('click', () => {
+      this.openWardrobeDrawer(true);
     });
     document.getElementById('btn-pause-settings')?.addEventListener('click', () => {
       this.openSettingsDrawer(true);
@@ -542,19 +794,183 @@ export class HUD {
       this.volumeSlider.addEventListener('change', onVol);
     }
 
-    document.querySelectorAll<HTMLButtonElement>('.wardrobe-item').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const fin = (btn.dataset.finish as WardrobeFinish) ?? 'rosso';
-        this.highlightWardrobeFinish(fin);
-        this.callbacks?.onWardrobeChange(fin);
+    this.wardrobeTabBtns.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tab = btn.dataset.wardrobeTab as WardrobeCategory | undefined;
+        if (!tab) return;
+        this.setActiveWardrobeTab(tab);
       });
     });
   }
 
-  private highlightWardrobeFinish(finish: WardrobeFinish): void {
-    document.querySelectorAll<HTMLButtonElement>('.wardrobe-item').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.finish === finish);
+  private setActiveWardrobeTab(tab: WardrobeCategory): void {
+    this.activeWardrobeTab = tab;
+    this.renderWardrobeDrawer();
+  }
+
+  private isWardrobeItemUnlocked(item: WardrobeItemMeta): boolean {
+    return this.unlockedWardrobeIds.has(item.id);
+  }
+
+  private isWardrobeItemEquipped(item: WardrobeItemMeta): boolean {
+    switch (item.category) {
+      case 'popgun':
+        return this.wardrobeLoadout.popgun === item.id;
+      case 'shiv':
+        return this.wardrobeLoadout.shiv === item.id;
+      case 'wingBling':
+        return this.wardrobeLoadout.wingBling === item.id;
+    }
+  }
+
+  private equipWardrobeItem(item: WardrobeItemMeta): void {
+    if (!this.isWardrobeItemUnlocked(item)) {
+      this.callbacks?.onWardrobeUnlockRequest?.(item);
+      return;
+    }
+
+    if (item.category === 'popgun') {
+      this.wardrobeLoadout = {
+        ...this.wardrobeLoadout,
+        popgun: item.id as PopgunVariantId,
+      };
+    } else if (item.category === 'shiv') {
+      this.wardrobeLoadout = {
+        ...this.wardrobeLoadout,
+        shiv: item.id as ShivVariantId,
+      };
+    } else {
+      this.wardrobeLoadout = {
+        ...this.wardrobeLoadout,
+        wingBling: item.id as WingBlingId,
+      };
+    }
+
+    this.renderWardrobeDrawer();
+    this.callbacks?.onWardrobeLoadoutChange({ ...this.wardrobeLoadout });
+    if (item.category === 'popgun' && item.dioramaFinish) {
+      this.callbacks?.onWardrobeChange?.(item.dioramaFinish);
+    }
+  }
+
+  private renderWardrobeDrawer(): void {
+    this.wardrobeTabBtns.forEach((btn) => {
+      const isActive = btn.dataset.wardrobeTab === this.activeWardrobeTab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
     });
+    this.renderWardrobeItems();
+    this.renderWardrobeSummary();
+  }
+
+  private renderWardrobeItems(): void {
+    if (!this.wardrobeListEl) return;
+    this.wardrobeListEl.replaceChildren();
+
+    const items = WARDROBE_CATALOG.filter(
+      (item) => item.category === this.activeWardrobeTab
+    );
+
+    items.forEach((item) => {
+      const equipped = this.isWardrobeItemEquipped(item);
+      const unlocked = this.isWardrobeItemUnlocked(item);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wardrobe-item';
+      if (equipped) btn.classList.add('active');
+      if (!unlocked) btn.classList.add('locked');
+
+      btn.dataset.wardrobeId = item.id;
+      btn.dataset.wardrobeCategory = item.category;
+      btn.dataset.equipped = String(equipped);
+      btn.dataset.unlocked = String(unlocked);
+      if (item.dioramaFinish) {
+        btn.dataset.finish = item.dioramaFinish;
+      }
+      btn.setAttribute('aria-pressed', String(equipped));
+
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.setAttribute('aria-hidden', 'true');
+      swatch.style.setProperty('--swatch-primary', item.swatchPrimary);
+      swatch.style.setProperty('--swatch-accent', item.swatchAccent);
+
+      const copy = document.createElement('span');
+      copy.className = 'wardrobe-item-copy';
+
+      const topRow = document.createElement('span');
+      topRow.className = 'wardrobe-item-top';
+
+      const title = document.createElement('strong');
+      title.textContent = item.name;
+      topRow.appendChild(title);
+
+      if (equipped) {
+        const badge = document.createElement('span');
+        badge.className = 'wardrobe-badge equipped';
+        badge.textContent = 'EQUIPPED';
+        topRow.appendChild(badge);
+      } else if (!unlocked) {
+        const badge = document.createElement('span');
+        badge.className = 'wardrobe-badge locked';
+        badge.textContent = 'LOCKED';
+        topRow.appendChild(badge);
+      }
+
+      const tagline = document.createElement('small');
+      tagline.textContent = item.tagline;
+
+      copy.append(topRow, tagline);
+      btn.append(swatch, copy);
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.equipWardrobeItem(item);
+      });
+
+      this.wardrobeListEl!.appendChild(btn);
+    });
+  }
+
+  private renderWardrobeSummary(): void {
+    if (!this.wardrobeLoadoutSummaryEl) return;
+    this.wardrobeLoadoutSummaryEl.replaceChildren();
+
+    const kicker = document.createElement('div');
+    kicker.className = 'wardrobe-summary-kicker';
+    kicker.textContent = 'ACTIVE WING KIT';
+
+    const grid = document.createElement('div');
+    grid.className = 'wardrobe-summary-grid';
+
+    const slots: Array<{ label: string; category: WardrobeCategory; id: WardrobeItemId }> = [
+      { label: 'POPGUN', category: 'popgun', id: this.wardrobeLoadout.popgun },
+      { label: 'SHIV', category: 'shiv', id: this.wardrobeLoadout.shiv },
+      { label: 'BLING', category: 'wingBling', id: this.wardrobeLoadout.wingBling },
+    ];
+
+    slots.forEach((slot) => {
+      const meta = WARDROBE_CATALOG.find(
+        (item) => item.category === slot.category && item.id === slot.id
+      );
+      const chip = document.createElement('div');
+      chip.className = 'wardrobe-summary-chip';
+      chip.style.setProperty('--chip-accent', meta?.swatchPrimary ?? '#d95d39');
+
+      const labelEl = document.createElement('span');
+      labelEl.textContent = slot.label;
+
+      const nameEl = document.createElement('strong');
+      nameEl.textContent = meta?.name ?? String(slot.id);
+      nameEl.title = meta?.name ?? String(slot.id);
+
+      chip.append(labelEl, nameEl);
+      grid.appendChild(chip);
+    });
+
+    this.wardrobeLoadoutSummaryEl.append(kicker, grid);
   }
 
   public updateFeathers(
@@ -889,6 +1305,33 @@ export class HUD {
     this.updateWaveProgress(wave, 1, 1, wave > 0 && wave % 5 === 0);
   }
 
+  public updateStragglerIndicators(
+    items: readonly StragglerIndicator[],
+    count: number
+  ): void {
+    const activeCount =
+      this.currentScreen === 'playing'
+        ? Math.max(0, Math.min(MAX_STRAGGLER_PIPS, count, items.length))
+        : 0;
+    this.hudOverlay.dataset.stragglerCount = String(activeCount);
+    for (let i = 0; i < this.stragglerPips.length; i++) {
+      const pip = this.stragglerPips[i];
+      if (i < activeCount) {
+        const item = items[i];
+        pip.root.hidden = false;
+        pip.root.style.left = `${(item.screenX * 100).toFixed(2)}%`;
+        pip.root.style.top = `${(item.screenY * 100).toFixed(2)}%`;
+        pip.root.classList.toggle('is-offscreen', item.isOffscreen);
+        pip.root.classList.toggle('is-onscreen', !item.isOffscreen);
+        const deg = (item.angleRad * 180) / Math.PI;
+        pip.arrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+        pip.dist.textContent = `${Math.max(1, Math.round(item.distanceMeters))}M`;
+      } else {
+        pip.root.hidden = true;
+      }
+    }
+  }
+
   public updateWaveProgress(
     wave: number,
     remaining: number,
@@ -896,8 +1339,10 @@ export class HUD {
     isFrenzy: boolean
   ): void {
     const w = Math.max(0, Math.round(wave));
+    const safeRemaining = Math.max(0, Math.round(remaining));
     const str = String(w);
     this.hudOverlay.dataset.wave = str;
+    this.hudOverlay.dataset.birdsLeft = String(safeRemaining);
     if (w === 0) {
       if (this.wavePrefixEl) this.wavePrefixEl.hidden = true;
       if (this.waveValueEl) {
@@ -910,6 +1355,12 @@ export class HUD {
       if (this.skipWarmupBtn) {
         this.skipWarmupBtn.hidden = false;
       }
+      if (this.birdsLeftCounterEl) {
+        this.birdsLeftCounterEl.hidden = true;
+        this.birdsLeftCounterEl.dataset.birdsLeft = String(safeRemaining);
+        this.birdsLeftCounterEl.dataset.straggler = 'false';
+        this.birdsLeftCounterEl.dataset.clear = 'false';
+      }
     } else {
       if (this.wavePrefixEl) this.wavePrefixEl.hidden = false;
       if (this.waveValueEl) {
@@ -921,6 +1372,15 @@ export class HUD {
       }
       if (this.skipWarmupBtn) {
         this.skipWarmupBtn.hidden = true;
+      }
+      if (this.birdsLeftCounterEl) {
+        this.birdsLeftCounterEl.hidden = false;
+        this.birdsLeftCounterEl.textContent = `${safeRemaining} LEFT`;
+        this.birdsLeftCounterEl.dataset.birdsLeft = String(safeRemaining);
+        this.birdsLeftCounterEl.dataset.straggler = String(
+          safeRemaining > 0 && safeRemaining <= 3
+        );
+        this.birdsLeftCounterEl.dataset.clear = String(safeRemaining === 0);
       }
     }
     if (this.waveProgressFill) {
@@ -1343,6 +1803,35 @@ export class HUD {
     }
   }
 
+  public showBossIntroOverlay(
+    visible: boolean,
+    name?: string,
+    subtitle?: string,
+    kicker?: string
+  ): void {
+    if (!this.bossIntroOverlayEl) return;
+    if (!visible) {
+      this.bossIntroOverlayEl.hidden = true;
+      this.bossIntroOverlayEl.classList.remove('is-slamming');
+      return;
+    }
+
+    if (kicker !== undefined && this.bossIntroKickerEl) {
+      this.bossIntroKickerEl.textContent = kicker;
+    }
+    if (name !== undefined && this.bossIntroNameEl) {
+      this.bossIntroNameEl.textContent = name;
+    }
+    if (subtitle !== undefined && this.bossIntroSubtitleEl) {
+      this.bossIntroSubtitleEl.textContent = subtitle;
+    }
+
+    this.bossIntroOverlayEl.hidden = false;
+    this.bossIntroOverlayEl.classList.remove('is-slamming');
+    void this.bossIntroOverlayEl.offsetWidth;
+    this.bossIntroOverlayEl.classList.add('is-slamming');
+  }
+
   public updatePerkSlots(equipped: readonly EquippedPerk[]): void {
     for (let i = 0; i < this.perkSlotEls.length; i++) {
       const slotEl = this.perkSlotEls[i];
@@ -1692,6 +2181,7 @@ export class HUD {
     }
     this.hidePerkDraft();
     this.updateBossHud(false);
+    this.showBossIntroOverlay(false);
     this.updatePerkSlots([]);
     this.hudOverlay.dataset.kills = '0';
     this.updateInfraredVisor(false);
@@ -1702,6 +2192,7 @@ export class HUD {
     this.updateScore(0);
     this.updateStyle(1, 'STRADA', 0);
     this.updateWaveProgress(1, 1, 1, false);
+    this.updateStragglerIndicators([], 0);
     const defaultMaxFeathers = this.isTouchDevice
       ? GameConfig.mobile.maxFeathers
       : GameConfig.player.maxFeathers;
