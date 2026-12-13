@@ -127,6 +127,14 @@ interface ResolvedMaterials {
   citrusOrange: THREE.Material;
   citrusLemon: THREE.Material;
   wineBottle: THREE.Material;
+  displayGlassMat: THREE.Material;
+  gelatoPink: THREE.Material;
+  gelatoMint: THREE.Material;
+  gelatoCream: THREE.Material;
+  pastryGold: THREE.Material;
+  stripedAwningRed: THREE.Material;
+  stripedAwningTeal: THREE.Material;
+  stripedAwningOlive: THREE.Material;
   pennantMats: THREE.Material[];
   distantWarmMat: THREE.Material;
   distantRoseMat: THREE.Material;
@@ -254,6 +262,46 @@ function createTerraceHerringboneMat(ctx: VenicePrefabContext): THREE.Material {
   });
 }
 
+function createStripedAwningMat(
+  ctx: VenicePrefabContext,
+  primaryHex: string,
+  fallbackColor: number
+): THREE.Material {
+  if (typeof document === 'undefined') {
+    return makeStdMat(ctx, { color: fallbackColor, roughness: 0.82, side: THREE.DoubleSide });
+  }
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const c2d = canvas.getContext('2d');
+  if (!c2d) {
+    return makeStdMat(ctx, { color: fallbackColor, roughness: 0.82, side: THREE.DoubleSide });
+  }
+  const stripeW = size / 4;
+  for (let i = 0; i < 4; i++) {
+    c2d.fillStyle = i % 2 === 0 ? primaryHex : '#f8f1e3';
+    c2d.fillRect(i * stripeW, 0, stripeW, size);
+    // Subtle woven fabric seam line
+    c2d.fillStyle = 'rgba(30, 20, 10, 0.09)';
+    c2d.fillRect(i * stripeW, 0, 2, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  return makeStdMat(ctx, {
+    color: 0xffffff,
+    map: tex,
+    roughness: 0.84,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+}
+
 function getCache(ctx: VenicePrefabContext): PrefabCache {
   const existing = PREFAB_CACHE.get(ctx.materials.istrian);
   if (existing) return existing;
@@ -330,6 +378,22 @@ function getCache(ctx: VenicePrefabContext): PrefabCache {
     citrusOrange: makeStdMat(ctx, { color: 0xf97316, roughness: 0.65 }),
     citrusLemon: makeStdMat(ctx, { color: 0xfacc15, roughness: 0.65 }),
     wineBottle: makeStdMat(ctx, { color: 0x15803d, roughness: 0.18, metalness: 0.15 }),
+    displayGlassMat: makeStdMat(ctx, {
+      color: 0xe0f2fe,
+      roughness: 0.08,
+      metalness: 0.16,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    gelatoPink: makeStdMat(ctx, { color: 0xf472b6, roughness: 0.55 }),
+    gelatoMint: makeStdMat(ctx, { color: 0x4ade80, roughness: 0.55 }),
+    gelatoCream: makeStdMat(ctx, { color: 0xfef3c7, roughness: 0.55 }),
+    pastryGold: makeStdMat(ctx, { color: 0xd97706, roughness: 0.68 }),
+    stripedAwningRed: createStripedAwningMat(ctx, '#b91c1c', 0xb91c1c),
+    stripedAwningTeal: createStripedAwningMat(ctx, '#0f766e', 0x0f766e),
+    stripedAwningOlive: createStripedAwningMat(ctx, '#4d7c0f', 0x4d7c0f),
     pennantMats: [
       makeStdMat(ctx, { color: 0xc2410c, roughness: 0.85, side: THREE.DoubleSide }),
       makeStdMat(ctx, { color: 0xeab308, roughness: 0.85, side: THREE.DoubleSide }),
@@ -1422,31 +1486,65 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
   ctx.rootGroup.add(group);
 
   const isRialto = spec.style === 'rialto';
+  const rialtoCrestMin = 0.43;
+  const rialtoCrestMax = 0.57;
 
   const deckYAt = (t: number): number => {
     const clamped = Math.max(0, Math.min(1, t));
     if (isRialto) {
-      // Smooth sweeping ramp rising from eastY=0.0 (t=1) to peakY=6.0 at t=0.50, level 6.0 across t=0..0.50
-      if (clamped <= 0.5) return spec.westY;
-      const rampT = (1 - clamped) / 0.5; // 0 at t=1 (East) -> 1 at t=0.50 (crest)
-      return spec.eastY + (spec.peakY - spec.eastY) * rampT;
+      // Strictly symmetrical Grand Rialto profile: mirror-symmetric W/E approach stairs + level central crest
+      if (clamped <= rialtoCrestMin) {
+        const rampT = clamped / rialtoCrestMin;
+        return spec.westY + (spec.peakY - spec.westY) * rampT;
+      }
+      if (clamped >= rialtoCrestMax) {
+        const rampT = (1 - clamped) / (1 - rialtoCrestMax);
+        return spec.eastY + (spec.peakY - spec.eastY) * rampT;
+      }
+      return spec.peakY;
     }
     // Symmetrical Venetian humpback stone arch: smooth rise & crown with <= 0.26m step delta
     const hump = 1 - Math.pow(Math.abs(2 * clamped - 1), 1.2);
     return spec.westY + (spec.peakY - spec.westY) * hump;
   };
 
-  // 1. Bridge Deck & Steps (ONLY 0.55m thick over canal span t in [0.16, 0.84]!)
+  // 1. Bridge Deck & Mirror-Symmetric Approach Stairs
   if (isRialto) {
-    // Level Western Vault Deck (t = 0 .. 0.50)
-    const westSpan = spanLen * 0.5;
-    const westCx = xMin + westSpan * 0.5;
+    // Mirror-symmetric Western Approach Ramp/Stairs (t = 0 .. rialtoCrestMin, 20 smooth steps)
+    const rampSteps = 20;
+    const westRampLen = spanLen * rialtoCrestMin;
+    const westStepW = westRampLen / rampSteps;
+    for (let s = 0; s < rampSteps; s++) {
+      const tStep = ((s + 0.5) / rampSteps) * rialtoCrestMin;
+      const topY = Math.round(deckYAt(tStep) * 1000) / 1000;
+      const thickness = 0.55;
+      const yBottom = topY - thickness;
+      const sx = xMin + (s + 0.5) * westStepW;
+      ctx.addBoxCollider(`${spec.id}_step_${s}`, sx, yBottom, cz, westStepW + 0.04, thickness, crossLen, mats.proxy, {
+        isBankWall: true,
+        isLowProp: true,
+        isWalkable: true,
+        isBridge: true,
+        registerArenaBox: true,
+        district: 'canal',
+        castShadow: false,
+        receiveShadow: false,
+      });
+      addMesh(group, ctx.getBoxGeo(westStepW + 0.04, thickness, crossLen), mats.istrian, sx, yBottom + thickness * 0.5, cz, {
+        castShadow: s % 3 === 0,
+        receiveShadow: true,
+      });
+    }
+
+    // Level Central Crest Vault Deck (t = rialtoCrestMin .. rialtoCrestMax)
+    const crestSpan = spanLen * (rialtoCrestMax - rialtoCrestMin);
+    const crestDeckCx = xMin + spanLen * 0.5;
     ctx.addBoxCollider(
-      `${spec.id}_west_deck`,
-      westCx,
-      spec.westY - 0.55,
+      `${spec.id}_crest_deck`,
+      crestDeckCx,
+      spec.peakY - 0.55,
       cz,
-      westSpan + 0.04,
+      crestSpan + 0.08,
       0.55,
       crossLen,
       mats.istrian,
@@ -1461,21 +1559,19 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         receiveShadow: true,
       }
     );
-    // Decorative Piazza-style masegni walkway inlay on top
-    addMesh(group, ctx.getBoxGeo(westSpan - 0.2, 0.04, crossLen - 3.8), mats.piazzaInlay, westCx, spec.westY + 0.015, cz);
+    addMesh(group, ctx.getBoxGeo(crestSpan - 0.2, 0.04, crossLen - 3.8), mats.piazzaInlay, crestDeckCx, spec.peakY + 0.015, cz);
 
-    // Sweeping Eastern Monumental Ramp (t = 0.50 .. 1.0, 26 smooth ~0.23m steps)
-    const rampSteps = 26;
-    const rampStart = xMin + westSpan;
-    const rampLen = spanLen * 0.5;
-    const stepW = rampLen / rampSteps;
+    // Mirror-symmetric Eastern Approach Ramp/Stairs (t = rialtoCrestMax .. 1.0, 20 smooth steps)
+    const eastRampStart = xMin + spanLen * rialtoCrestMax;
+    const eastRampLen = spanLen * (1 - rialtoCrestMax);
+    const eastStepW = eastRampLen / rampSteps;
     for (let s = 0; s < rampSteps; s++) {
-      const tStep = 0.5 + ((s + 0.5) / rampSteps) * 0.5;
+      const tStep = rialtoCrestMax + ((s + 0.5) / rampSteps) * (1 - rialtoCrestMax);
       const topY = Math.round(deckYAt(tStep) * 1000) / 1000;
       const thickness = 0.55;
       const yBottom = topY - thickness;
-      const sx = rampStart + (s + 0.5) * stepW;
-      ctx.addBoxCollider(`${spec.id}_step_${s}`, sx, yBottom, cz, stepW + 0.04, thickness, crossLen, mats.proxy, {
+      const sx = eastRampStart + (s + 0.5) * eastStepW;
+      ctx.addBoxCollider(`${spec.id}_step_${rampSteps + s}`, sx, yBottom, cz, eastStepW + 0.04, thickness, crossLen, mats.proxy, {
         isBankWall: true,
         isLowProp: true,
         isWalkable: true,
@@ -1485,7 +1581,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         castShadow: false,
         receiveShadow: false,
       });
-      addMesh(group, ctx.getBoxGeo(stepW + 0.04, thickness, crossLen), mats.istrian, sx, yBottom + thickness * 0.5, cz, {
+      addMesh(group, ctx.getBoxGeo(eastStepW + 0.04, thickness, crossLen), mats.istrian, sx, yBottom + thickness * 0.5, cz, {
         castShadow: s % 3 === 0,
         receiveShadow: true,
       });
@@ -1517,68 +1613,11 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
     }
   }
 
-  // 2. Solid Bank Abutment Piers ONLY outside the central canal (t < 0.14 and t > 0.86)
+  // 2. Mirror-Symmetric Bank Abutment Piers ONLY outside the central canal (t < 0.14 and t > 0.86)
   const abutW = spanLen * 0.13;
   const abutCx = xMin + abutW * 0.5;
-  const westAbutTop = Math.max(0.35, deckYAt(0.065) - 0.52);
-  if (isRialto) {
-    // Open 5.5m wide x 4.7m high vaulted Mercato-to-Canal walkthrough tunnel under West abutment
-    for (const [sideKey, pierZ] of [
-      ['n', cz - 4.35],
-      ['s', cz + 4.35],
-    ] as const) {
-      ctx.addBoxCollider(
-        `${spec.id}_abut_w_${sideKey}`,
-        abutCx,
-        -1.2,
-        pierZ,
-        abutW,
-        westAbutTop + 1.2,
-        3.2,
-        mats.istrian,
-        {
-          isBankWall: true,
-          isLowProp: false,
-          isWalkable: false,
-          registerArenaBox: true,
-          district: 'canal',
-          castShadow: true,
-          receiveShadow: true,
-        }
-      );
-    }
-    if (westAbutTop > 4.6) {
-      ctx.addBoxCollider(
-        `${spec.id}_abut_w_header`,
-        abutCx,
-        4.55,
-        cz,
-        abutW,
-        westAbutTop - 4.55,
-        5.5,
-        mats.proxy,
-        {
-          isBankWall: true,
-          isLowProp: false,
-          isWalkable: false,
-          registerArenaBox: true,
-          district: 'canal',
-          castShadow: false,
-          receiveShadow: false,
-        }
-      );
-    }
-    const tunnelArchGeo = getArchRingGeo(ctx, 2.75, 2.1, 0.38, abutW, 14);
-    addMesh(group, tunnelArchGeo, mats.istrian, abutCx, 2.6, cz, {
-      ry: Math.PI * 0.5,
-      castShadow: true,
-    });
-    const tunnelSpandrelGeo = getArchSpandrelGeo(ctx, 2.75, 2.1, westAbutTop - 2.6, abutW - 0.08, 14);
-    addMesh(group, tunnelSpandrelGeo, mats.istrian, abutCx, 2.6, cz, {
-      ry: Math.PI * 0.5,
-      castShadow: true,
-    });
-  } else {
+  const westAbutTop = Math.max(0.2, deckYAt(0.065) - 0.52);
+  if (westAbutTop > -0.8) {
     ctx.addBoxCollider(
       `${spec.id}_abut_w`,
       abutCx,
@@ -1622,7 +1661,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
     );
   }
 
-  // 3. Sculpted Open Vaulted Arch Underneath (voussoir stone arch rings + soffit + keystone)
+  // 3. Strictly Symmetrical Open Vaulted Arch Underneath (voussoir stone arch rings + soffit + centered keystone)
   const archT0 = 0.14;
   const archT1 = 0.86;
   const archX0 = xMin + spanLen * archT0;
@@ -1630,16 +1669,12 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
   const archSpan = archX1 - archX0;
   const springY = 0.35;
   const crownCenterY = isRialto ? spec.peakY - 0.62 : spec.peakY - 0.58;
-  const archSegments = ctx.isLowPowerGpu ? 9 : 14;
+  const archSegments = ctx.isLowPowerGpu ? 10 : 14;
 
   const archCurveY = (u: number): number => {
-    if (isRialto) {
-      // Asymmetric grand arch peaking near t=0.45..0.50 and sweeping down smoothly toward East bank
-      const localDeck = deckYAt(archT0 + u * (archT1 - archT0)) - 0.56;
-      const sineArch = springY + (crownCenterY - springY) * Math.sin(Math.PI * Math.pow(u, 0.78));
-      return Math.min(localDeck, sineArch);
-    }
-    return springY + (crownCenterY - springY) * Math.sin(Math.PI * u);
+    const localDeck = deckYAt(archT0 + u * (archT1 - archT0)) - 0.56;
+    const sineArch = springY + (crownCenterY - springY) * Math.sin(Math.PI * u);
+    return Math.min(localDeck, sineArch);
   };
 
   const segArcLen = (archSpan / archSegments) * 1.18;
@@ -1686,8 +1721,8 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
     }
   }
 
-  // Sculpted keystone medallions at arch crown (N & S)
-  const keyU = isRialto ? 0.44 : 0.5;
+  // Sculpted keystone medallions centered symmetrically at arch crown (N & S)
+  const keyU = 0.5;
   const keyX = archX0 + keyU * archSpan;
   const keyY = archCurveY(keyU) + 0.18;
   for (const sz of [cz - crossLen * 0.5 + 0.28, cz + crossLen * 0.5 - 0.28]) {
@@ -1771,7 +1806,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
     }
   }
 
-  // Sculpted end-piers + brass sphere finials at bridge approaches
+  // Sculpted end-piers + brass sphere finials + balanced corner Venetian lanterns at all 4 bridge approaches
   const finialGeo = getCachedGeo(ctx, 'bridge_brass_finial', () => new THREE.SphereGeometry(0.22, 10, 8));
   for (const [ex, et, endKey] of [
     [xMin + 0.35, 0, 'w'],
@@ -1802,6 +1837,11 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
       );
       addMesh(group, ctx.getBoxGeo(0.76, 0.14, 0.76), mats.istrian, ex, ey + 1.18, ez);
       addMesh(group, finialGeo, mats.brass, ex, ey + 1.44, ez);
+      // Balanced wrought-iron & amber glass corner lantern perched atop every approach pier
+      addMesh(group, ctx.getBoxGeo(0.1, 0.82, 0.1), mats.iron, ex, ey + 1.92, ez);
+      addMesh(group, ctx.getBoxGeo(0.32, 0.38, 0.32), mats.amberGlow, ex, ey + 2.46, ez);
+      addMesh(group, ctx.getBoxGeo(0.4, 0.08, 0.4), mats.brass, ex, ey + 2.68, ez);
+      addMesh(group, ctx.getBoxGeo(0.22, 0.12, 0.22), mats.iron, ex, ey + 2.76, ez);
     }
   }
 
@@ -1850,77 +1890,58 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         }
       }
 
-      // Portico Arcade Arches & Walkable Terracotta Portico Roofs (West flat + East sloped) joining central pavilion cleanly
-      const westRoofStartX = xMin + 0.12 * spanLen;
-      const westRoofEndX = crestX - 2.4;
-      const westRoofLen = westRoofEndX - westRoofStartX;
-      const westRoofCx = (westRoofStartX + westRoofEndX) * 0.5;
+      // Mirror-symmetric West & East sloped portico entablatures & terracotta roofs joining central pavilion cleanly
       const pzMid = cz + sideSign * porticoOffsetZ;
-
-      ctx.addBoxCollider(
-        `${spec.id}_portico_roof_w_${sideSign > 0 ? 's' : 'n'}`,
-        westRoofCx,
-        spec.westY + colH,
-        pzMid,
-        westRoofLen,
-        0.34,
-        porticoW,
-        mats.istrian,
-        {
-          isBankWall: true,
-          isLowProp: false,
-          isWalkable: true,
-          registerArenaBox: true,
-          district: 'rooftops',
-          castShadow: true,
-        }
-      );
-      const wRoofGeo = getGabledRoofSlopesGeo(ctx, westRoofLen, porticoW, 0.72, 0.18, 'x');
-      addMesh(group, wRoofGeo, mats.roofTile, westRoofCx, spec.westY + colH + 0.32, pzMid, { castShadow: true });
-
-      // East sloped portico entablature & terracotta roof following the Rialto ramp
-      const eastRoofStartT = (crestX + 2.4 - xMin) / spanLen;
+      const westRoofStartT = 0.12;
+      const westRoofEndT = (crestX - 2.95 - xMin) / spanLen;
+      const eastRoofStartT = (crestX + 2.95 - xMin) / spanLen;
       const eastRoofEndT = 0.88;
-      const eSegs = 6;
-      for (let e = 0; e < eSegs; e++) {
-        const et0 = eastRoofStartT + (e / eSegs) * (eastRoofEndT - eastRoofStartT);
-        const et1 = eastRoofStartT + ((e + 1) / eSegs) * (eastRoofEndT - eastRoofStartT);
-        const etMid = (et0 + et1) * 0.5;
-        const ex = xMin + etMid * spanLen;
-        const segW = (et1 - et0) * spanLen;
-        const ey0 = deckYAt(et0) + colH;
-        const ey1 = deckYAt(et1) + colH;
-        const eyMid = (ey0 + ey1) * 0.5;
-        const eTilt = Math.atan2(ey1 - ey0, segW);
+      const pSegs = 6;
 
-        ctx.addBoxCollider(
-          `${spec.id}_portico_roof_e_${sideSign > 0 ? 's' : 'n'}_${e}`,
-          ex,
-          eyMid,
-          pzMid,
-          segW + 0.06,
-          0.32,
-          porticoW,
-          mats.proxy,
-          {
-            isBankWall: true,
-            isLowProp: true,
-            isWalkable: true,
-            registerArenaBox: true,
-            district: 'rooftops',
-            castShadow: false,
-            receiveShadow: false,
-          }
-        );
-        addMesh(group, ctx.getBoxGeo(segW + 0.1, 0.28, porticoW - 0.04), mats.istrian, ex, eyMid + 0.14, pzMid, {
-          rz: eTilt,
-          castShadow: true,
-          receiveShadow: true,
-        });
-        addMesh(group, ctx.getBoxGeo(segW + 0.14, 0.24, porticoW + 0.28), mats.roofTile, ex, eyMid + 0.36, pzMid, {
-          rz: eTilt,
-          castShadow: true,
-        });
+      for (const [roofTag, rT0, rT1] of [
+        ['w', westRoofStartT, westRoofEndT],
+        ['e', eastRoofStartT, eastRoofEndT],
+      ] as const) {
+        for (let s = 0; s < pSegs; s++) {
+          const st0 = rT0 + (s / pSegs) * (rT1 - rT0);
+          const st1 = rT0 + ((s + 1) / pSegs) * (rT1 - rT0);
+          const stMid = (st0 + st1) * 0.5;
+          const sx = xMin + stMid * spanLen;
+          const segW = (st1 - st0) * spanLen;
+          const sy0 = deckYAt(st0) + colH;
+          const sy1 = deckYAt(st1) + colH;
+          const syMid = (sy0 + sy1) * 0.5;
+          const sTilt = Math.atan2(sy1 - sy0, segW);
+
+          ctx.addBoxCollider(
+            `${spec.id}_portico_roof_${roofTag}_${sideSign > 0 ? 's' : 'n'}_${s}`,
+            sx,
+            syMid,
+            pzMid,
+            segW + 0.06,
+            0.32,
+            porticoW,
+            mats.proxy,
+            {
+              isBankWall: true,
+              isLowProp: true,
+              isWalkable: true,
+              registerArenaBox: true,
+              district: 'rooftops',
+              castShadow: false,
+              receiveShadow: false,
+            }
+          );
+          addMesh(group, ctx.getBoxGeo(segW + 0.1, 0.28, porticoW - 0.04), mats.istrian, sx, syMid + 0.14, pzMid, {
+            rz: sTilt,
+            castShadow: true,
+            receiveShadow: true,
+          });
+          addMesh(group, ctx.getBoxGeo(segW + 0.14, 0.24, porticoW + 0.28), mats.roofTile, sx, syMid + 0.36, pzMid, {
+            rz: sTilt,
+            castShadow: true,
+          });
+        }
       }
 
       // Portico arches between columns
@@ -1939,13 +1960,13 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
       }
     }
 
-    // Monumental Central Triumphal Arch Pavilion (pedW = 5.2m along X, 4 paired corner piers, open 3.4m N/S canal views)
+    // Monumental Central Triumphal Arch Pavilion (pedW = 6.4m along X, 4 paired corner piers, open 4.8m N/S canal views)
     const crestY = spec.peakY;
-    const pedW = 5.2;
+    const pedW = 6.4;
     const archPierZ = crossLen * 0.5 - porticoW * 0.5;
     const pedColH = 5.4;
-    const pierW = 0.8;
-    const pierOffX = 2.1;
+    const pierW = 0.78;
+    const pierOffX = 2.75;
 
     for (const xSign of [-1, 1]) {
       const px = crestX + xSign * pierOffX;
@@ -1977,7 +1998,7 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
       addMesh(group, grandSpandrelGeo, mats.istrian, px, ewArchSpringY, cz, { ry: Math.PI * 0.5 });
     }
 
-    const nsArchHalfSpan = pierOffX - pierW * 0.5; // 1.7m -> 3.4m wide open canal view
+    const nsArchHalfSpan = pierOffX - pierW * 0.5; // ~2.36m -> 4.72m wide open canal view
     const nsArchSpringY = crestY + 3.45;
     const nsArchHeight = 1.7;
     const nsArchGeo = getArchRingGeo(ctx, nsArchHalfSpan, nsArchHeight, 0.42, pierW - 0.04, 12);
@@ -1988,8 +2009,8 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
       addMesh(group, nsSpandrelGeo, mats.istrian, crestX, nsArchSpringY, pz);
     }
 
-    // Broad entablature + classic pitched terracotta pediment roof (w = 5.6, d = crossLen + 0.6, roofH = 2.0, axis = 'x')
-    const pedRoofW = 5.6;
+    // Broad entablature + classic pitched terracotta pediment roof (w = 6.6, d = crossLen + 0.6, roofH = 2.0, axis = 'x')
+    const pedRoofW = 6.6;
     const pedRoofD = crossLen + 0.6;
     const pedRoofH = 2.0;
     const pedBaseY = crestY + pedColH + 0.48;
@@ -2857,24 +2878,26 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
   const cx = ctx.tileCenterX(spec.gx);
   const cz = ctx.tileCenterZ(spec.gz);
   const width = spec.width ?? 3.4;
-  const depth = spec.depth ?? 2.6;
+  const depth = spec.depth ?? 2.4;
+  const hasGlassDisplay = spec.hasGlassDisplay !== false;
   const canopyMat =
     spec.color === 'teal'
-      ? mats.awningTeal
+      ? mats.stripedAwningTeal
       : spec.color === 'olive'
-        ? mats.awningOlive
-        : mats.awningRed;
+        ? mats.stripedAwningOlive
+        : mats.stripedAwningRed;
 
   // Compute AABB-safe counter collider dimensions for rotated Piazza stalls
   const sinA = Math.abs(Math.sin(spec.yaw));
   const cosA = Math.abs(Math.cos(spec.yaw));
-  const rawW = width * 0.68;
+  const rawW = width * 0.72;
   const rawD = depth * 0.68;
   const colW = sinA > 0.35 && cosA > 0.35 ? Math.min(rawW, rawD) * 1.15 : rawW * cosA + rawD * sinA;
   const colD = sinA > 0.35 && cosA > 0.35 ? Math.min(rawW, rawD) * 1.15 : rawW * sinA + rawD * cosA;
 
-  // Low walkable rustic counter collider
-  ctx.addBoxCollider(`${spec.id}_counter`, cx, spec.y, cz, colW, 0.88, colD, mats.proxy, {
+  // Walkable wooden/marble counter & glass vitrine collider
+  const counterColH = hasGlassDisplay ? 1.42 : 0.88;
+  ctx.addBoxCollider(`${spec.id}_counter`, cx, spec.y, cz, colW, counterColH, colD, mats.proxy, {
     isBankWall: false,
     isLowProp: true,
     isWalkable: true,
@@ -2890,44 +2913,80 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
   frameGroup.rotation.y = spec.yaw;
   ctx.rootGroup.add(frameGroup);
 
-  // Carved timber counter + front apron + rustic display crates & Mediterranean produce
-  const ctrW = width * 0.72;
+  // Wooden/Marble Counter Base (Istrian marble plinth, carved wood body, marble countertop slab)
+  const ctrW = width * 0.74;
   const ctrD = depth * 0.66;
-  addMesh(frameGroup, ctx.getBoxGeo(ctrW, 0.84, ctrD), mats.woodCrate, 0, 0.42, 0, { castShadow: true });
-  addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.14, 0.08, ctrD + 0.14), mats.woodDark, 0, 0.86, 0);
+  addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.08, 0.12, ctrD + 0.08), mats.istrian, 0, 0.06, 0);
+  addMesh(frameGroup, ctx.getBoxGeo(ctrW, 0.72, ctrD), mats.woodDark, 0, 0.48, 0, { castShadow: true });
+  addMesh(frameGroup, ctx.getBoxGeo(ctrW - 0.16, 0.6, ctrD + 0.03), mats.woodCrate, 0, 0.48, 0);
+  addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.14, 0.1, ctrD + 0.14), mats.piazzaInlay, 0, 0.87, 0, { receiveShadow: true });
 
-  // Mediterranean produce crates on top of counter (citrus oranges, lemons, emerald wine bottles)
-  if (!ctx.isLowPowerGpu) {
+  if (hasGlassDisplay) {
+    // Translucent Glass Display Case (opacity: 0.45) showcasing gelato, pastries, & chilled champagne bottles
+    const caseW = ctrW * 0.9;
+    const caseD = ctrD * 0.76;
+    const caseH = 0.54;
+    const caseBaseY = 0.92;
+    const caseCenterY = caseBaseY + caseH * 0.5;
+
+    // Marble display bed + inner warm light bar
+    addMesh(frameGroup, ctx.getBoxGeo(caseW - 0.04, 0.04, caseD - 0.04), mats.istrian, 0, caseBaseY + 0.02, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(caseW - 0.14, 0.03, 0.06), mats.amberGlow, 0, caseBaseY + caseH - 0.04, 0);
+
+    // Brass display frame mullions & top/bottom trim rails
+    for (const bx of [-caseW * 0.5 + 0.02, caseW * 0.5 - 0.02]) {
+      for (const bz of [-caseD * 0.5 + 0.02, caseD * 0.5 - 0.02]) {
+        addMesh(frameGroup, ctx.getBoxGeo(0.045, caseH, 0.045), mats.brass, bx, caseCenterY, bz);
+      }
+    }
+    addMesh(frameGroup, ctx.getBoxGeo(caseW + 0.02, 0.035, caseD + 0.02), mats.brass, 0, caseBaseY + caseH, 0);
+
+    // Interior Display Goodies (Gelato scoops/tubs, Venetian pastries, and Champagne bottles)
+    const gelatoGeo = getCachedGeo(ctx, 'stall_gelato_scoop', () => new THREE.SphereGeometry(0.082, 8, 6));
+    const bottleGeo = getCachedGeo(ctx, 'stall_bottle_low', () => new THREE.CylinderGeometry(0.045, 0.055, 0.28, 6));
+    const bottleCapGeo = getCachedGeo(ctx, 'stall_bottle_cap', () => new THREE.CylinderGeometry(0.028, 0.032, 0.08, 6));
+    const pastryGeo = getCachedGeo(ctx, 'stall_pastry_bun', () => new THREE.CylinderGeometry(0.075, 0.09, 0.065, 7));
+
+    // Left section: Colorful Gelato Tubs & Scoops (Strawberry, Pistachio, Stracciatella, Lemon)
+    const gelatoMats = [mats.gelatoPink, mats.gelatoMint, mats.gelatoCream, mats.citrusLemon];
+    for (let g = 0; g < 4; g++) {
+      const gxOff = -caseW * 0.34 + (g % 2) * 0.22;
+      const gzOff = g < 2 ? -0.14 : 0.14;
+      addMesh(frameGroup, ctx.getBoxGeo(0.18, 0.06, 0.2), mats.ferroSilver, gxOff, caseBaseY + 0.07, gzOff);
+      addMesh(frameGroup, gelatoGeo, gelatoMats[g], gxOff, caseBaseY + 0.13, gzOff);
+    }
+
+    // Center section: Tiered Brass Pastry Stand with Artisanal Pastries & Citrus Tarts
+    addMesh(frameGroup, ctx.getBoxGeo(0.38, 0.025, 0.36), mats.brass, 0, caseBaseY + 0.08, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(0.05, 0.18, 0.05), mats.brass, 0, caseBaseY + 0.17, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(0.28, 0.025, 0.26), mats.brass, 0, caseBaseY + 0.26, 0);
+    for (const [px, pz] of [[-0.1, -0.08], [0.1, -0.08], [-0.08, 0.09], [0.09, 0.09]] as const) {
+      addMesh(frameGroup, pastryGeo, mats.pastryGold, px, caseBaseY + 0.125, pz);
+    }
+    addMesh(frameGroup, pastryGeo, mats.pastryGold, -0.05, caseBaseY + 0.305, 0);
+    addMesh(frameGroup, gelatoGeo, mats.citrusOrange, 0.07, caseBaseY + 0.3, 0.02);
+
+    // Right section: Chilled Champagne / Prosecco Bottles with Gold Foil Necks
+    for (const [bx, bz] of [
+      [caseW * 0.25, -0.12],
+      [caseW * 0.35, 0.04],
+      [caseW * 0.23, 0.14],
+      [caseW * 0.36, -0.14],
+    ] as const) {
+      addMesh(frameGroup, bottleGeo, mats.wineBottle, bx, caseBaseY + 0.18, bz);
+      addMesh(frameGroup, bottleCapGeo, mats.gold, bx, caseBaseY + 0.34, bz);
+    }
+
+    // Translucent Glass Display Case Enclosure (opacity: 0.45)
+    addMesh(frameGroup, ctx.getBoxGeo(caseW, caseH - 0.03, caseD), mats.displayGlassMat, 0, caseCenterY, 0);
+  } else if (!ctx.isLowPowerGpu) {
     const fruitGeo = getCachedGeo(ctx, 'stall_fruit_low', () => new THREE.OctahedronGeometry(0.088, 0));
     const bottleGeo = getCachedGeo(ctx, 'stall_bottle_low', () => new THREE.CylinderGeometry(0.045, 0.055, 0.28, 5));
-
-    // Crate 1 (Oranges)
     addMesh(frameGroup, ctx.getBoxGeo(0.54, 0.16, 0.44), mats.woodCrate, -ctrW * 0.25, 0.98, 0.06, { rz: 0.1 });
-    for (const [fx, fz] of [
-      [-0.14, -0.08],
-      [0.02, -0.08],
-      [0.16, -0.06],
-      [-0.08, 0.08],
-      [0.08, 0.09],
-    ] as const) {
+    for (const [fx, fz] of [[-0.14, -0.08], [0.02, -0.08], [0.16, -0.06], [-0.08, 0.08], [0.08, 0.09]] as const) {
       addMesh(frameGroup, fruitGeo, mats.citrusOrange, -ctrW * 0.25 + fx, 1.07, 0.06 + fz);
     }
-    // Crate 2 (Lemons)
-    addMesh(frameGroup, ctx.getBoxGeo(0.5, 0.16, 0.42), mats.woodCrate, 0.05, 0.98, -0.08, { rz: -0.08 });
-    for (const [fx, fz] of [
-      [-0.1, -0.06],
-      [0.06, -0.06],
-      [-0.04, 0.08],
-      [0.1, 0.07],
-    ] as const) {
-      addMesh(frameGroup, fruitGeo, mats.citrusLemon, 0.05 + fx, 1.07, -0.08 + fz);
-    }
-    // Wine bottles on right side
-    for (const [bx, bz] of [
-      [ctrW * 0.26, -0.1],
-      [ctrW * 0.34, 0.06],
-      [ctrW * 0.22, 0.14],
-    ] as const) {
+    for (const [bx, bz] of [[ctrW * 0.26, -0.1], [ctrW * 0.34, 0.06]] as const) {
       addMesh(frameGroup, bottleGeo, mats.wineBottle, bx, 1.04, bz);
     }
   }

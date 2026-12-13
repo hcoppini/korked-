@@ -23,6 +23,7 @@ import {
   type WeaponSlot,
   type WingBlingId,
 } from '../types/CombatTypes.js';
+import type { WorldId } from '../types/WorldTypes.js';
 
 const ARC_LEN = 90;
 const FOCUS_ARC_LEN = 56;
@@ -354,7 +355,274 @@ const PIGEONS_HUD_STYLE = `
     transform: translate(-50%, -50%) scale(1.06);
   }
 }
+
+/* Dynamic Wave Mutator Pill & Wave Banner Twist */
+.wave-mutator-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  margin-top: 4px;
+  padding: 4px 10px;
+  max-width: 248px;
+  background: linear-gradient(135deg, rgba(18, 15, 13, 0.94), rgba(32, 24, 16, 0.92));
+  border-left: 1px solid rgba(255, 211, 42, 0.35);
+  border-right: 3px solid var(--mutator-accent, #ffd32a);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  text-align: right;
+  pointer-events: none;
+}
+
+.wave-mutator-pill[hidden] {
+  display: none !important;
+}
+
+.wave-mutator-pill-name {
+  font-family: var(--font-display, sans-serif);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+  color: var(--mutator-accent, #ffd32a);
+  text-shadow: 1px 1px 0 rgba(15, 13, 12, 0.95);
+  text-transform: uppercase;
+}
+
+.wave-mutator-pill-effect {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  color: rgba(253, 246, 233, 0.88);
+}
+
+.wave-banner.has-mutator {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 30px;
+  border-left: 6px solid var(--mutator-accent, var(--gold, #ffd32a));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+
+.wave-banner-title {
+  line-height: 1.05;
+}
+
+.wave-banner-mutator {
+  font-family: var(--font-display, sans-serif);
+  font-size: 18px;
+  letter-spacing: 0.14em;
+  line-height: 1.15;
+  color: var(--mutator-accent, #ffd32a);
+  text-transform: uppercase;
+}
+
+.wave-banner-mutator-effect {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  line-height: 1.25;
+  color: var(--cream, #fdf6e9);
+  opacity: 0.92;
+}
+
+/* Boss Defeat Reward Showcase */
+.boss-reward-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 42%, rgba(42, 28, 6, 0.72), rgba(10, 9, 8, 0.84));
+  backdrop-filter: blur(5px);
+  pointer-events: auto;
+}
+
+.boss-reward-overlay[hidden] {
+  display: none !important;
+}
+
+.boss-reward-overlay.is-entering .boss-reward-card {
+  animation: boss-reward-slam 0.42s cubic-bezier(0.2, 1.15, 0.35, 1) forwards;
+}
+
+@keyframes boss-reward-slam {
+  from {
+    opacity: 0;
+    transform: scale(0.88) translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.boss-reward-card {
+  width: min(560px, 94vw);
+  padding: 22px 26px 18px;
+  background: linear-gradient(155deg, rgba(24, 19, 13, 0.98), rgba(12, 10, 8, 0.98));
+  border: 2px solid #ffd32a;
+  box-shadow:
+    0 0 38px rgba(255, 211, 42, 0.34),
+    inset 0 0 26px rgba(255, 211, 42, 0.1),
+    8px 8px 0 rgba(15, 13, 12, 0.94);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  color: #fdf6e9;
+}
+
+.boss-reward-kicker {
+  padding: 3px 12px;
+  background: linear-gradient(90deg, #ffd32a, #f59e0b);
+  color: #0f0d0c;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  box-shadow: 2px 2px 0 rgba(15, 13, 12, 0.9);
+}
+
+.boss-reward-title {
+  font-family: var(--font-display, sans-serif);
+  font-size: clamp(24px, 3.6vw, 34px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  color: #fef08a;
+  text-shadow: 2px 2px 0 rgba(15, 13, 12, 0.95);
+  text-transform: uppercase;
+}
+
+.boss-reward-currencies {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.boss-reward-currency-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: rgba(255, 211, 42, 0.12);
+  border: 1.5px solid rgba(255, 211, 42, 0.65);
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ffd32a;
+}
+
+.boss-reward-currency-pill.is-crown {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #ffd32a;
+  color: #fef08a;
+}
+
+.boss-reward-unlocks {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.boss-reward-unlock-card {
+  width: 100%;
+  padding: 10px 14px;
+  background: linear-gradient(90deg, rgba(255, 211, 42, 0.16), rgba(249, 115, 22, 0.12));
+  border: 1.5px solid #ffd32a;
+  border-left: 5px solid #ffd32a;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  box-shadow: 3px 3px 0 rgba(15, 13, 12, 0.85);
+}
+
+.boss-reward-unlock-tag {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #ffd32a;
+  text-transform: uppercase;
+}
+
+.boss-reward-unlock-name {
+  font-family: var(--font-display, sans-serif);
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fdf6e9;
+  text-transform: uppercase;
+}
+
+.boss-reward-next {
+  margin-top: 2px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: rgba(253, 246, 233, 0.78);
+  text-transform: uppercase;
+}
+
+.boss-reward-continue-btn {
+  margin-top: 2px;
+  padding: 8px 20px;
+  background: linear-gradient(90deg, #ffd32a, #f59e0b);
+  border: 2px solid #0f0d0c;
+  color: #0f0d0c;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 #0f0d0c;
+  transition: transform 0.1s ease;
+}
+
+.boss-reward-continue-btn:hover {
+  transform: translate(-1px, -1px);
+}
+
+.boss-reward-progress-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.boss-reward-progress-fill {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #ffd32a, #f97316);
+  transform-origin: left center;
+}
 `;
+
+export interface WaveMutatorHudInfo {
+  id: string;
+  name: string;
+  effect: string;
+  accentColor?: string;
+}
 
 export interface DraftCardView extends FizzPerkCard {
   isAwaken?: boolean;
@@ -369,7 +637,7 @@ export interface HUDMenuCallbacks {
   onRestart: () => void;
   onRetryCheckpoint?: () => void;
   onWatchAdRevive?: () => void;
-  onSelectWorldShortcut?: (worldId: 'venice' | 'paris' | 'cathedral') => void;
+  onSelectWorldShortcut?: (worldId: WorldId) => void;
   onSelectPerk?: (index: number) => void;
   onSwapPerkSlot?: (slotIndex: number) => void;
   onQuitToTitle: () => void;
@@ -380,6 +648,7 @@ export interface HUDMenuCallbacks {
   onWardrobeChange?: (finish: WardrobeFinish) => void;
   onWardrobeLoadoutChange: (loadout: WardrobeLoadout) => void;
   onWardrobeUnlockRequest?: (item: WardrobeItemMeta) => void;
+  onDismissBossReward?: () => void;
 }
 
 export class HUD {
@@ -393,6 +662,9 @@ export class HUD {
   private waveValueEl: HTMLElement | null;
   private waveProgressFill: HTMLElement | null;
   private birdsLeftCounterEl: HTMLElement | null = null;
+  private waveMutatorPillEl: HTMLElement | null = null;
+  private waveMutatorPillNameEl: HTMLElement | null = null;
+  private waveMutatorPillEffectEl: HTMLElement | null = null;
   private stragglerPips: Array<{ root: HTMLElement; arrow: HTMLElement; dist: HTMLElement }> = [];
   private waveFrenzyPill: HTMLElement | null;
   private skipWarmupBtn: HTMLButtonElement | null;
@@ -445,6 +717,13 @@ export class HUD {
   private bossIntroKickerEl: HTMLElement | null;
   private bossIntroNameEl: HTMLElement | null;
   private bossIntroSubtitleEl: HTMLElement | null;
+
+  private bossRewardOverlayEl: HTMLElement | null = null;
+  private bossRewardTitleEl: HTMLElement | null = null;
+  private bossRewardCurrenciesEl: HTMLElement | null = null;
+  private bossRewardUnlocksEl: HTMLElement | null = null;
+  private bossRewardNextEl: HTMLElement | null = null;
+  private bossRewardProgressFillEl: HTMLElement | null = null;
 
   private perkSlotEls: HTMLElement[] = [];
 
@@ -564,6 +843,13 @@ export class HUD {
     this.worldShortcutBtns = Array.from(
       document.querySelectorAll<HTMLButtonElement>('#world-shortcut-row button[data-world-shortcut]')
     );
+    this.worldShortcutBtns.forEach((btn) => {
+      if (btn.dataset.worldShortcut === 'cathedral') {
+        btn.dataset.worldShortcut = 'newyork';
+        btn.textContent = 'W3 NEW YORK';
+        btn.title = 'New York Rooftops';
+      }
+    });
 
     this.bossHudEl = document.getElementById('boss-hud');
     this.bossNameEl = document.getElementById('boss-name');
@@ -670,6 +956,39 @@ export class HUD {
       this.birdsLeftCounterEl = counter;
     }
 
+    const existingMutatorPill = document.getElementById('wave-mutator-pill');
+    if (existingMutatorPill) {
+      this.waveMutatorPillEl = existingMutatorPill;
+      this.waveMutatorPillNameEl = existingMutatorPill.querySelector('.wave-mutator-pill-name');
+      this.waveMutatorPillEffectEl = existingMutatorPill.querySelector('.wave-mutator-pill-effect');
+    } else {
+      const pill = document.createElement('div');
+      pill.id = 'wave-mutator-pill';
+      pill.className = 'wave-mutator-pill';
+      pill.hidden = true;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'wave-mutator-pill-name';
+      const effectEl = document.createElement('span');
+      effectEl.className = 'wave-mutator-pill-effect';
+      pill.append(nameEl, effectEl);
+
+      if (this.birdsLeftCounterEl) {
+        this.birdsLeftCounterEl.insertAdjacentElement('afterend', pill);
+      } else {
+        const topRightHud = this.hudOverlay.querySelector('.top-right-hud');
+        const waveTrack = topRightHud?.querySelector('.wave-progress-track');
+        if (waveTrack) {
+          waveTrack.insertAdjacentElement('afterend', pill);
+        } else if (topRightHud) {
+          topRightHud.appendChild(pill);
+        }
+      }
+      this.waveMutatorPillEl = pill;
+      this.waveMutatorPillNameEl = nameEl;
+      this.waveMutatorPillEffectEl = effectEl;
+    }
+
     const existingLayer = document.getElementById('straggler-locator-layer');
     const layer = existingLayer ?? document.createElement('div');
     if (!existingLayer) {
@@ -763,6 +1082,72 @@ export class HUD {
       this.hudOverlay.appendChild(goldFlash);
       this.goldProcFlashEl = goldFlash;
     }
+
+    // Boss Defeat Reward Showcase overlay
+    const existingReward = document.getElementById('boss-reward-overlay');
+    if (existingReward) {
+      this.bossRewardOverlayEl = existingReward;
+      this.bossRewardTitleEl = existingReward.querySelector('.boss-reward-title');
+      this.bossRewardCurrenciesEl = existingReward.querySelector('.boss-reward-currencies');
+      this.bossRewardUnlocksEl = existingReward.querySelector('.boss-reward-unlocks');
+      this.bossRewardNextEl = existingReward.querySelector('.boss-reward-next');
+      this.bossRewardProgressFillEl = existingReward.querySelector('.boss-reward-progress-fill');
+    } else {
+      const overlay = document.createElement('div');
+      overlay.id = 'boss-reward-overlay';
+      overlay.className = 'boss-reward-overlay';
+      overlay.hidden = true;
+      overlay.setAttribute('aria-live', 'polite');
+
+      const card = document.createElement('div');
+      card.className = 'boss-reward-card';
+
+      const kicker = document.createElement('div');
+      kicker.className = 'boss-reward-kicker';
+      kicker.textContent = 'BOSS VANQUISHED';
+
+      const title = document.createElement('div');
+      title.className = 'boss-reward-title';
+
+      const currencies = document.createElement('div');
+      currencies.className = 'boss-reward-currencies';
+
+      const unlocks = document.createElement('div');
+      unlocks.className = 'boss-reward-unlocks';
+
+      const nextEl = document.createElement('div');
+      nextEl.className = 'boss-reward-next';
+
+      const continueBtn = document.createElement('button');
+      continueBtn.type = 'button';
+      continueBtn.className = 'boss-reward-continue-btn';
+      continueBtn.textContent = '[SPACE / CLICK] CONTINUE';
+      continueBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.callbacks?.onDismissBossReward?.();
+      });
+
+      const progressTrack = document.createElement('div');
+      progressTrack.className = 'boss-reward-progress-track';
+      const progressFill = document.createElement('div');
+      progressFill.className = 'boss-reward-progress-fill';
+      progressTrack.appendChild(progressFill);
+
+      card.append(kicker, title, currencies, unlocks, nextEl, continueBtn, progressTrack);
+      overlay.appendChild(card);
+      overlay.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.callbacks?.onDismissBossReward?.();
+      });
+
+      this.hudOverlay.appendChild(overlay);
+      this.bossRewardOverlayEl = overlay;
+      this.bossRewardTitleEl = title;
+      this.bossRewardCurrenciesEl = currencies;
+      this.bossRewardUnlocksEl = unlocks;
+      this.bossRewardNextEl = nextEl;
+      this.bossRewardProgressFillEl = progressFill;
+    }
   }
 
   private detectTouchDevice(): boolean {
@@ -815,6 +1200,7 @@ export class HUD {
       this.titleScreenEl,
       this.skipWarmupBtn,
       this.perkDraftBannerEl,
+      this.bossRewardOverlayEl,
       this.touchControlsEl,
     ];
     for (const p of panels) {
@@ -852,6 +1238,7 @@ export class HUD {
       this.updateSpeedLines(0);
       this.updateStragglerIndicators([], 0);
       this.showBossIntroOverlay(false);
+      this.showBossRewardOverlay(false);
       if (this.bossOffscreenIndicatorEl) {
         this.bossOffscreenIndicatorEl.hidden = true;
       }
@@ -1003,7 +1390,11 @@ export class HUD {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (btn.disabled) return;
-        const worldId = btn.dataset.worldShortcut as 'venice' | 'paris' | 'cathedral' | undefined;
+        const rawWorld = btn.dataset.worldShortcut;
+        const worldId: WorldId | undefined =
+          rawWorld === 'cathedral'
+            ? 'newyork'
+            : (rawWorld as WorldId | undefined);
         if (!worldId) return;
         this.worldShortcutBtns.forEach((b) => {
           const active = b === btn;
@@ -1650,27 +2041,72 @@ export class HUD {
     }
   }
 
-  public showWaveBanner(wave: number, isFrenzy: boolean = wave > 0 && wave % 5 === 0): void {
+  public updateWaveMutator(mutator: WaveMutatorHudInfo | null): void {
+    this.hudOverlay.dataset.waveMutator = mutator ? mutator.id : '';
+    if (!this.waveMutatorPillEl) return;
+    if (!mutator) {
+      this.waveMutatorPillEl.hidden = true;
+      return;
+    }
+    const accent = mutator.accentColor ?? '#ffd32a';
+    this.waveMutatorPillEl.style.setProperty('--mutator-accent', accent);
+    if (this.waveMutatorPillNameEl) {
+      this.waveMutatorPillNameEl.textContent = mutator.name;
+    }
+    if (this.waveMutatorPillEffectEl) {
+      this.waveMutatorPillEffectEl.textContent = mutator.effect;
+    }
+    this.waveMutatorPillEl.hidden = false;
+  }
+
+  public showWaveBanner(
+    wave: number,
+    isFrenzy: boolean = wave > 0 && wave % 5 === 0,
+    mutator: WaveMutatorHudInfo | null = null
+  ): void {
     if (!this.waveBannerEl) return;
     if (this.waveBannerTimeoutId !== null) {
       window.clearTimeout(this.waveBannerTimeoutId);
     }
     const w = Math.max(0, Math.round(wave));
     if (w === 0) {
+      this.waveBannerEl.classList.remove('has-mutator');
+      this.waveBannerEl.style.removeProperty('--mutator-accent');
       this.waveBannerEl.textContent = 'WARMUP';
     } else {
       const label = w < 10 ? `0${w}` : String(w);
-      this.waveBannerEl.textContent = isFrenzy
-        ? `WAVE ${label} // FLOCK FRENZY`
-        : `WAVE ${label}`;
+      const titleText = isFrenzy ? `WAVE ${label} // FLOCK FRENZY` : `WAVE ${label}`;
+      if (mutator) {
+        const accent = mutator.accentColor ?? '#ffd32a';
+        this.waveBannerEl.classList.add('has-mutator');
+        this.waveBannerEl.style.setProperty('--mutator-accent', accent);
+        const titleEl = document.createElement('span');
+        titleEl.className = 'wave-banner-title';
+        titleEl.textContent = titleText;
+
+        const mutatorNameEl = document.createElement('span');
+        mutatorNameEl.className = 'wave-banner-mutator';
+        mutatorNameEl.textContent = `TWIST // ${mutator.name}`;
+
+        const mutatorEffectEl = document.createElement('span');
+        mutatorEffectEl.className = 'wave-banner-mutator-effect';
+        mutatorEffectEl.textContent = mutator.effect;
+
+        this.waveBannerEl.replaceChildren(titleEl, mutatorNameEl, mutatorEffectEl);
+      } else {
+        this.waveBannerEl.classList.remove('has-mutator');
+        this.waveBannerEl.style.removeProperty('--mutator-accent');
+        this.waveBannerEl.textContent = titleText;
+      }
     }
     this.waveBannerEl.classList.remove('show');
     void this.waveBannerEl.offsetWidth;
     this.waveBannerEl.classList.add('show');
+    const durationMs = w > 0 && mutator ? 2600 : 2000;
     this.waveBannerTimeoutId = window.setTimeout(() => {
       this.waveBannerEl?.classList.remove('show');
       this.waveBannerTimeoutId = null;
-    }, 2000);
+    }, durationMs);
   }
 
   public bindTouchControls(input: InputManager): void {
@@ -2015,8 +2451,8 @@ export class HUD {
   }
 
   public updateMetaShortcuts(
-    unlockedWorlds: readonly ('venice' | 'paris' | 'cathedral')[],
-    selectedWorld: 'venice' | 'paris' | 'cathedral',
+    unlockedWorlds: readonly WorldId[],
+    selectedWorld: WorldId,
     breadcrumbs: number,
     crowns: number
   ): void {
@@ -2027,7 +2463,9 @@ export class HUD {
     }
 
     this.worldShortcutBtns.forEach((btn) => {
-      const worldId = btn.dataset.worldShortcut as 'venice' | 'paris' | 'cathedral' | undefined;
+      const rawWorld = btn.dataset.worldShortcut;
+      const worldId: WorldId | undefined =
+        rawWorld === 'cathedral' ? 'newyork' : (rawWorld as WorldId | undefined);
       if (!worldId) return;
       const unlocked = unlockedWorlds.includes(worldId);
       const isActive = worldId === selectedWorld;
@@ -2149,6 +2587,84 @@ export class HUD {
     this.bossIntroOverlayEl.classList.add('is-slamming');
   }
 
+  public showBossRewardOverlay(
+    visible: boolean,
+    data?: {
+      bossTitle: string;
+      breadcrumbs: number;
+      crowns: number;
+      unlocks: string[];
+      nextLabel: string;
+    }
+  ): void {
+    if (!this.bossRewardOverlayEl) return;
+    if (!visible || !data) {
+      this.bossRewardOverlayEl.hidden = true;
+      this.bossRewardOverlayEl.classList.remove('is-entering');
+      return;
+    }
+
+    if (this.bossRewardTitleEl) {
+      this.bossRewardTitleEl.textContent = data.bossTitle;
+    }
+
+    if (this.bossRewardCurrenciesEl) {
+      this.bossRewardCurrenciesEl.replaceChildren();
+      if (data.breadcrumbs > 0) {
+        const bcPill = document.createElement('span');
+        bcPill.className = 'boss-reward-currency-pill';
+        bcPill.textContent = `+${Math.round(data.breadcrumbs)} BREADCRUMBS`;
+        this.bossRewardCurrenciesEl.appendChild(bcPill);
+      }
+      if (data.crowns > 0) {
+        const crownPill = document.createElement('span');
+        crownPill.className = 'boss-reward-currency-pill is-crown';
+        crownPill.textContent = `+${Math.round(data.crowns)} ${data.crowns === 1 ? 'CROWN' : 'CROWNS'}`;
+        this.bossRewardCurrenciesEl.appendChild(crownPill);
+      }
+    }
+
+    if (this.bossRewardUnlocksEl) {
+      this.bossRewardUnlocksEl.replaceChildren();
+      const items = data.unlocks.length > 0 ? data.unlocks : ['BOUNTY CLAIMED'];
+      for (const item of items) {
+        const card = document.createElement('div');
+        card.className = 'boss-reward-unlock-card';
+
+        const tag = document.createElement('span');
+        tag.className = 'boss-reward-unlock-tag';
+        tag.textContent = 'REWARD UNLOCKED';
+
+        const name = document.createElement('span');
+        name.className = 'boss-reward-unlock-name';
+        name.textContent = item;
+
+        card.append(tag, name);
+        this.bossRewardUnlocksEl.appendChild(card);
+      }
+    }
+
+    if (this.bossRewardNextEl) {
+      this.bossRewardNextEl.textContent = data.nextLabel;
+    }
+
+    this.updateBossRewardProgress(1);
+    this.bossRewardOverlayEl.hidden = false;
+    this.bossRewardOverlayEl.classList.remove('is-entering');
+    void this.bossRewardOverlayEl.offsetWidth;
+    this.bossRewardOverlayEl.classList.add('is-entering');
+  }
+
+  public updateBossRewardProgress(ratio: number): void {
+    if (!this.bossRewardProgressFillEl) return;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.bossRewardProgressFillEl.style.transform = `scaleX(${clamped.toFixed(3)})`;
+  }
+
+  public isBossRewardVisible(): boolean {
+    return Boolean(this.bossRewardOverlayEl && !this.bossRewardOverlayEl.hidden);
+  }
+
   public updatePerkSlots(equipped: readonly EquippedPerk[]): void {
     for (let i = 0; i < this.perkSlotEls.length; i++) {
       const slotEl = this.perkSlotEls[i];
@@ -2227,8 +2743,12 @@ export class HUD {
     const breadcrumbsEarned = Math.max(0, Math.round(opts.breadcrumbsEarned ?? 0));
 
     if (this.deathKickerEl) {
-      this.deathKickerEl.textContent = opts.worldTitle
-        ? `UNCORKED IN ${opts.worldTitle.toUpperCase()}`
+      const formattedWorld =
+        opts.worldTitle?.toLowerCase() === 'newyork'
+          ? 'NEW YORK ROOFTOPS'
+          : opts.worldTitle?.toUpperCase();
+      this.deathKickerEl.textContent = formattedWorld
+        ? `UNCORKED IN ${formattedWorld}`
         : 'UNCORKED IN ACTION';
     }
     if (this.deathBreadcrumbsEarnedEl) {
@@ -2528,6 +3048,7 @@ export class HUD {
     this.hidePerkDraft();
     this.updateBossHud(false);
     this.showBossIntroOverlay(false);
+    this.showBossRewardOverlay(false);
     this.updatePerkSlots([]);
     this.hudOverlay.dataset.kills = '0';
     this.updateInfraredVisor(false);
@@ -2538,6 +3059,7 @@ export class HUD {
     this.updateScore(0);
     this.updateStyle(1, 'STRADA', 0);
     this.updateWaveProgress(1, 1, 1, false);
+    this.updateWaveMutator(null);
     this.updateStragglerIndicators([], 0);
     const defaultMaxFeathers = this.isTouchDevice
       ? GameConfig.mobile.maxFeathers

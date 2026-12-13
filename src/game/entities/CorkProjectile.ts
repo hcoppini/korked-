@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GameConfig } from '../config/GameConfig.js';
 import { audioSynth } from '../../engine/audio/AudioSynth.js';
-import { toColliderSet, type ColliderSet } from '../types/WorldTypes.js';
+import { toColliderSet, type ArenaBox, type ColliderSet } from '../types/WorldTypes.js';
+import { evalRampSurfaceY, getRampMeta, type RampSurfaceMeta } from '../world/AlleyLevel.js';
 import type { CorkMode, DamageResult, HitMeta, ProjectileTarget } from '../types/CombatTypes.js';
 import type { IParticleSystem } from '../types/EffectsTypes.js';
 
@@ -236,6 +237,95 @@ interface CachedWallShape {
 }
 
 const _wallShapeCache = new WeakMap<THREE.Object3D, CachedWallShape>();
+const _arenaBoxMapCache = new WeakMap<readonly ArenaBox[], Map<string, ArenaBox>>();
+const _tmpRampArenaBox: ArenaBox = {
+  id: '',
+  box: new THREE.Box3(),
+  isBankWall: true,
+  isLowProp: false,
+  height: 0,
+};
+const _tmpFallbackWorldBox = new THREE.Box3();
+
+function getArenaBoxByWall(
+  wall: THREE.Object3D,
+  arenaBoxes?: readonly ArenaBox[]
+): ArenaBox | undefined {
+  if (!arenaBoxes || arenaBoxes.length === 0) return undefined;
+  let map = _arenaBoxMapCache.get(arenaBoxes);
+  if (!map) {
+    map = new Map<string, ArenaBox>();
+    for (let i = 0; i < arenaBoxes.length; i++) {
+      const ab = arenaBoxes[i];
+      if (ab.id) {
+        map.set(ab.id, ab);
+      }
+    }
+    _arenaBoxMapCache.set(arenaBoxes, map);
+  }
+  const key = wall.name || (wall.userData?.colliderId as string | undefined);
+  return key ? map.get(key) : undefined;
+}
+
+function shouldSkipWalkableOrRampWall(
+  wall: THREE.Object3D,
+  origin: THREE.Vector3,
+  shapeBox: THREE.Box3 | null,
+  candHitPoint: THREE.Vector3 | null,
+  candDist: number,
+  distanceTraveled: number,
+  arenaBoxes?: readonly ArenaBox[]
+): boolean {
+  const ab = getArenaBoxByWall(wall, arenaBoxes);
+  const meta =
+    (ab ? getRampMeta(ab) : undefined) ??
+    (wall.userData?.rampMeta as RampSurfaceMeta | undefined);
+  const isWalkableOrRamp = Boolean(
+    ab?.isWalkable || wall.userData?.isWalkable || meta
+  );
+  if (!isWalkableOrRamp) {
+    return false;
+  }
+
+  // Within first 0.75m of travel from origin, never clip walkable steps/ramps near the muzzle
+  if (distanceTraveled + candDist < 0.75) {
+    return true;
+  }
+
+  if (meta) {
+    let rampBox: ArenaBox | null = ab ?? null;
+    if (!rampBox) {
+      if (shapeBox) {
+        _tmpRampArenaBox.box.copy(shapeBox);
+      } else {
+        _tmpFallbackWorldBox.setFromObject(wall);
+        if (_tmpFallbackWorldBox.isEmpty()) {
+          return false;
+        }
+        _tmpRampArenaBox.box.copy(_tmpFallbackWorldBox);
+      }
+      rampBox = _tmpRampArenaBox;
+    }
+
+    const originSurfaceY = evalRampSurfaceY(rampBox, meta, origin.x, origin.z);
+    if (origin.y > originSurfaceY - 0.15) {
+      return true;
+    }
+    if (candHitPoint !== null) {
+      const hitSurfaceY = evalRampSurfaceY(
+        rampBox,
+        meta,
+        candHitPoint.x,
+        candHitPoint.z
+      );
+      if (candHitPoint.y > hitSurfaceY - 0.15) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 function isAxisAlignedMatrix(m: THREE.Matrix4): boolean {
   const e = m.elements;
@@ -1192,7 +1282,9 @@ function findClosestFrontWallHitShared(
   dir: THREE.Vector3,
   far: number,
   bankWalls: THREE.Object3D[],
-  outNormal: THREE.Vector3
+  outNormal: THREE.Vector3,
+  distanceTraveled: number = Infinity,
+  arenaBoxes?: readonly ArenaBox[]
 ): THREE.Intersection | null {
   if (bankWalls.length === 0) return null;
 
@@ -1204,6 +1296,19 @@ function findClosestFrontWallHitShared(
   for (let i = 0; i < hits.length; i++) {
     const hit = hits[i];
     if (!hit.face) continue;
+    if (
+      shouldSkipWalkableOrRampWall(
+        hit.object,
+        origin,
+        null,
+        hit.point,
+        hit.distance,
+        distanceTraveled,
+        arenaBoxes
+      )
+    ) {
+      continue;
+    }
     _tmpNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
     if (_tmpNormal.dot(dir) < -1e-4) {
       outNormal.copy(_tmpNormal);
@@ -1221,7 +1326,9 @@ function findClosestSweptWallHitShared(
   radius: number,
   bankWalls: THREE.Object3D[],
   outHitPoint: THREE.Vector3,
-  outNormal: THREE.Vector3
+  outNormal: THREE.Vector3,
+  distanceTraveled: number = Infinity,
+  arenaBoxes?: readonly ArenaBox[]
 ): number {
   _lastSharedHitWallObj = null;
   if (bankWalls.length === 0) return Infinity;
@@ -1261,7 +1368,18 @@ function findClosestSweptWallHitShared(
         _tmpCandPoint,
         _tmpCandNormal
       );
-      if (t < bestStopDist) {
+      if (
+        t < bestStopDist &&
+        !shouldSkipWalkableOrRampWall(
+          wall,
+          origin,
+          shape.box,
+          _tmpCandPoint,
+          t,
+          distanceTraveled,
+          arenaBoxes
+        )
+      ) {
         bestStopDist = t;
         outHitPoint.copy(_tmpCandPoint);
         outNormal.copy(_tmpCandNormal);
@@ -1282,10 +1400,23 @@ function findClosestSweptWallHitShared(
       if (tLocal < Infinity) {
         const tWorld = tLocal * shape.uniformScale;
         if (tWorld < bestStopDist) {
-          bestStopDist = tWorld;
-          outHitPoint.copy(_tmpCandPoint).applyMatrix4(shape.worldMatrix);
-          outNormal.copy(_tmpCandNormal).transformDirection(shape.worldMatrix);
-          _lastSharedHitWallObj = wall;
+          _tmpCandPoint.applyMatrix4(shape.worldMatrix);
+          if (
+            !shouldSkipWalkableOrRampWall(
+              wall,
+              origin,
+              null,
+              _tmpCandPoint,
+              tWorld,
+              distanceTraveled,
+              arenaBoxes
+            )
+          ) {
+            bestStopDist = tWorld;
+            outHitPoint.copy(_tmpCandPoint);
+            outNormal.copy(_tmpCandNormal).transformDirection(shape.worldMatrix);
+            _lastSharedHitWallObj = wall;
+          }
         }
       }
     } else {
@@ -1300,7 +1431,9 @@ function findClosestSweptWallHitShared(
       dir,
       maxDist + radius,
       _rayFallbackWalls,
-      _tmpCandNormal
+      _tmpCandNormal,
+      distanceTraveled,
+      arenaBoxes
     );
     _rayFallbackWalls.length = 0;
     if (rayHit) {
@@ -2383,6 +2516,7 @@ export class CorkProjectile {
     let simFloorGrazes =
       mode === 'snap' ? GameConfig.combat.snapPopFloorGrazes : 0;
     let stepCount = 0;
+    let simDistTraveled = 0;
     let lockedOnTarget = false;
 
     while (stepCount < outSteps.length) {
@@ -2396,7 +2530,8 @@ export class CorkProjectile {
         radius,
         bankWalls,
         _simHitPoint,
-        _simNormal
+        _simNormal,
+        simDistTraveled
       );
       const hitWallObj = _lastSharedHitWallObj;
       const hasWallHit = wallStopDist <= maxDist;
@@ -2450,6 +2585,7 @@ export class CorkProjectile {
       const isFloorSkim = isRailgunFloorSkim || isSnapFloorGraze;
       step.isFloorSkim = isFloorSkim;
       stepCount++;
+      simDistTraveled += wallStopDist;
 
       if (isFloorSkim) {
         if (isSnapFloorGraze) {
@@ -2852,7 +2988,8 @@ export class CorkProjectile {
     dir: THREE.Vector3,
     far: number,
     bankWalls: THREE.Object3D[],
-    outNormal: THREE.Vector3
+    outNormal: THREE.Vector3,
+    arenaBoxes?: readonly ArenaBox[]
   ): THREE.Intersection | null {
     if (bankWalls.length === 0) return null;
 
@@ -2864,6 +3001,19 @@ export class CorkProjectile {
     for (let i = 0; i < hits.length; i++) {
       const hit = hits[i];
       if (!hit.face) continue;
+      if (
+        shouldSkipWalkableOrRampWall(
+          hit.object,
+          spawnOrigin,
+          null,
+          hit.point,
+          0,
+          this.distanceTraveled,
+          arenaBoxes
+        )
+      ) {
+        continue;
+      }
       _tmpNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
       if (_tmpNormal.dot(dir) >= -1e-4) continue;
 
@@ -2883,7 +3033,8 @@ export class CorkProjectile {
     radius: number,
     bankWalls: THREE.Object3D[],
     outHitPoint: THREE.Vector3,
-    outNormal: THREE.Vector3
+    outNormal: THREE.Vector3,
+    arenaBoxes?: readonly ArenaBox[]
   ): number {
     const dist = findClosestSweptWallHitShared(
       this.raycaster,
@@ -2893,7 +3044,9 @@ export class CorkProjectile {
       radius,
       bankWalls,
       outHitPoint,
-      outNormal
+      outNormal,
+      this.distanceTraveled,
+      arenaBoxes
     );
     this.hitWallObj = _lastSharedHitWallObj;
     return dist;
@@ -3218,7 +3371,9 @@ export class CorkProjectile {
       return;
     }
 
-    const bankWalls = resolveColliderSet(colliders).bankWalls;
+    const colliderSet = resolveColliderSet(colliders);
+    const bankWalls = colliderSet.bankWalls;
+    const arenaBoxes = colliderSet.arenaBoxes;
     const corkRadius = this.projectileRadius;
     const minClearance = corkRadius + 0.005;
 
@@ -3241,7 +3396,8 @@ export class CorkProjectile {
           _tmpDir,
           NEAR_WALL_BACKTRACK + corkRadius,
           bankWalls,
-          _tmpBestNormal
+          _tmpBestNormal,
+          arenaBoxes
         );
 
         if (spawnWallHit) {
@@ -3301,7 +3457,8 @@ export class CorkProjectile {
         curRadius,
         bankWalls,
         _tmpBestHitPoint,
-        _tmpBestNormal
+        _tmpBestNormal,
+        arenaBoxes
       );
       const hasWallHit = wallStopDist <= remainingDist;
       const segLen = Math.min(remainingDist, wallStopDist);

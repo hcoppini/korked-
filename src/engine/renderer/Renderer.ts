@@ -248,16 +248,16 @@ export class Renderer {
         sidePanelB: 0x4b5c8a, // Twilight slate-blue bounce
         bottomPanel: 0x38324a,
       },
-      cathedral: {
-        zenith: 0x1c212c,
-        horizon: 0x5c6478,
-        nadir: 0x222733,
-        sunColor: 0xffe8a6,
-        sunIntensity: 2.8,
-        sunPos: [18, 30, 18],
-        sidePanelA: 0xd9a854, // Stormy gold-break bounce
-        sidePanelB: 0x434c5e, // Cool storm stone bounce
-        bottomPanel: 0x252b36,
+      newyork: {
+        zenith: 0x161b3d,
+        horizon: 0xd96b7c,
+        nadir: 0x181c2e,
+        sunColor: 0xffb37a,
+        sunIntensity: 3.4,
+        sunPos: [-24, 18, -22],
+        sidePanelA: 0xff6b8b, // Electric neon-rose billboard bounce
+        sidePanelB: 0x38bdf8, // Cyan-indigo twilight bounce
+        bottomPanel: 0x261f38, // Distant Midtown street-canyon amber bounce
       },
     };
 
@@ -472,28 +472,29 @@ export class Renderer {
         sunbeams: false,
         painterlyCumulus: false,
       },
-      cathedral: {
+      newyork: {
         stops: [
-          [0.0, '#1c212c'],
-          [0.26, '#2e3440'],
-          [0.44, '#3b4252'],
-          [0.53, '#5c6478'],
-          [0.66, '#434c5e'],
-          [1.0, '#222733'],
+          [0.0, '#0f1636'],
+          [0.22, '#242959'],
+          [0.38, '#5b396c'],
+          [0.49, '#c85a76'],
+          [0.57, '#f59e56'],
+          [0.74, '#362b4d'],
+          [1.0, '#121526'],
         ],
-        sunX: 335 * sx,
-        sunY: 86 * sy,
-        sunRadius: 12 * sx,
-        glowRadius: 96 * sx,
-        sunCore: '#fff6d1',
+        sunX: 345 * sx,
+        sunY: 118 * sy,
+        sunRadius: 13 * sx,
+        glowRadius: 108 * sx,
+        sunCore: '#ffd9a8',
         sunGlow: [
-          'rgba(255, 244, 198, 0.95)',
-          'rgba(255, 226, 138, 0.68)',
-          'rgba(240, 198, 108, 0.24)',
+          'rgba(255, 206, 152, 0.96)',
+          'rgba(244, 114, 148, 0.72)',
+          'rgba(94, 163, 232, 0.28)',
         ],
-        cloudRgb: '34, 40, 52',
-        cloudAlphas: [0.72, 0.64, 0.7, 0.58],
-        sunbeams: true,
+        cloudRgb: '245, 162, 168',
+        cloudAlphas: [0.32, 0.26, 0.3, 0.22],
+        sunbeams: false,
         painterlyCumulus: false,
       },
     };
@@ -697,7 +698,7 @@ export class Renderer {
     const fillColors: Record<WorldId, number> = {
       venice: 0x7fd8d2,
       paris: 0xa88cb8,
-      cathedral: 0x7a90ad,
+      newyork: 0x5ea3e8,
     };
     const resolvedFillColor = fillColors[resolvedWorldId];
     this.fillLight.color.setHex(resolvedFillColor);

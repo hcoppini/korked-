@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export type DistrictId = 'plaza' | 'market' | 'canal' | 'rooftops';
 export type BorderEdge = 'north' | 'south' | 'east' | 'west';
-export type WorldId = 'venice' | 'paris' | 'cathedral';
+export type WorldId = 'venice' | 'paris' | 'newyork';
 export type TargetPropKind = 'chandelier' | 'guild_sign' | 'bronze_bell';
 export type HazardKind = 'canal_water' | 'metro_updraft' | 'rooftop_abyss';
 
@@ -43,7 +43,14 @@ export type GridTileCode =
   | 'FLYING_BUTTRESS'
   | 'ABYSS_DROP'
   | 'BELL_TOWER'
-  | 'ALTAR_DAIS';
+  | 'ALTAR_DAIS'
+  | 'MONTMARTRE_TERRACE'
+  | 'ARCADE_WALL'
+  | 'SKYBRIDGE'
+  | 'STEAM_VENT'
+  | 'HVAC_UNIT'
+  | 'HELIPAD'
+  | 'WATER_TOWER';
 
 export interface WorldPropPlacement {
   id: string;
@@ -52,6 +59,8 @@ export interface WorldPropPlacement {
   gz: number;
   y: number;
   yaw?: number;
+  label?: string;
+  neonColor?: number;
 }
 
 export interface WorldLandmarkSpec {

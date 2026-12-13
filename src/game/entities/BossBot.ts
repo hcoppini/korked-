@@ -145,9 +145,11 @@ const POUTER_POP_WAVE_RADIUS = 11.0;
 const POUTER_EXHALE_WAVE_RADIUS = 10.5;
 const ROLLER_DODGE_COOLDOWN = 2.8;
 const ROLLER_BACKFLIP_DURATION = 0.65;
-const ARCHANGEL_WAVE_RADIUS = 15.0;
+const ARCHANGEL_WAVE_RADIUS = 16.5;
 const ARCHANGEL_PARRY_BONUS = 420;
 const ARCHANGEL_STAGGER_DURATION = 3.2;
+const ROLLER_DASH_COOLDOWN = 3.4;
+const ROLLER_DASH_DURATION = 0.55;
 
 let _nextBossId = 1;
 
@@ -226,13 +228,23 @@ export class BossBot implements ProjectileTarget {
   // Breed-specific animated parts
   private chestMesh: THREE.Mesh | null = null;
   private chestMat: THREE.MeshLambertMaterial | null = null;
+  private capeMesh: THREE.Mesh | null = null;
+  private iceShardRingGroup: THREE.Group | null = null;
+  private prismOrbitGroup: THREE.Group | null = null;
+  private readonly prismOctahedra: THREE.Mesh[] = [];
+  private readonly prismOctaMats: THREE.MeshLambertMaterial[] = [];
+  private prismAttackFlare: number = 0;
   private prismShieldMesh: THREE.Mesh | null = null;
   private prismShieldMat: THREE.MeshBasicMaterial | null = null;
   private haloMesh: THREE.Mesh | null = null;
   private haloMat: THREE.MeshLambertMaterial | null = null;
+  private readonly archangelHaloRings: THREE.Mesh[] = [];
+  private swordPivotGroup: THREE.Group | null = null;
+  private swordBladeMat: THREE.MeshLambertMaterial | null = null;
   private readonly leftWings: THREE.Group[] = [];
   private readonly rightWings: THREE.Group[] = [];
   private readonly ribbonStreamers: THREE.Mesh[] = [];
+  private readonly jetTrails: THREE.Mesh[] = [];
 
   // Runtime combat timers
   private animTime: number = 0;
@@ -241,6 +253,8 @@ export class BossBot implements ProjectileTarget {
   private staggerTimer: number = 0;
   private phaseTransitionTimer: number = 0;
   private hitFlashTimer: number = 0;
+  private wingFlareTimer: number = 0;
+  private landingSquashTimer: number = 0;
   private thermalState: 'none' | 'infrared' | 'locked' = 'none';
   private lastCallbacks: BossUpdateCallbacks | null = null;
   private pendingFriendlyWaves: number = 0;
@@ -265,12 +279,20 @@ export class BossBot implements ProjectileTarget {
   private shieldStage: number = 0;
   private nicobarVolleyCount: number = 0;
   private backflipTimer: number = 0;
+  private rollerDashTimer: number = 0;
+  private rollerDashCooldown: number = 2.6;
+  private readonly rollerDashDir = new THREE.Vector3();
   private dodgeSign: number = 1;
   private archangelCycleIndex: number = 0;
   private orbitalPhase: 'none' | 'ascend' | 'slam' = 'none';
   private orbitalTimer: number = 0;
   private spearVolleyRemaining: number = 0;
   private spearShotTimer: number = 0;
+  private swordAttackPhase: 'none' | 'crescent_windup' | 'crescent_swing' = 'none';
+  private swordAttackTimer: number = 0;
+  private swordAttackDuration: number = 0.45;
+  private swordHasFiredCrescent: boolean = false;
+  private minorAngelCooldown: number = 4.5;
 
   // Intro cutscene entrance state
   private introActive: boolean = false;
@@ -447,6 +469,8 @@ export class BossBot implements ProjectileTarget {
     this.steering.resetAnchor(this.position);
 
     if (wasInIntro) {
+      this.landingSquashTimer = 0.28;
+      this.wingFlareTimer = 0.45;
       if (this.breed === 'ice_pigeon') {
         this.particles?.emitFrostBurst?.(
           this.getTargetCenter(_tmpOrigin),
@@ -617,6 +641,7 @@ export class BossBot implements ProjectileTarget {
         this.isStaggered = true;
         this.staggerTimer = ARCHANGEL_STAGGER_DURATION;
         this.orbitalPhase = 'none';
+        this.swordAttackPhase = 'none';
         this.spearVolleyRemaining = 0;
         this.haloFlare = 0;
         armorBroken = true;
@@ -697,16 +722,20 @@ export class BossBot implements ProjectileTarget {
     this.updateIcePillars(stepDt);
     if (this.meleeCooldown > 0) this.meleeCooldown = Math.max(0, this.meleeCooldown - stepDt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - stepDt);
+    if (this.rollerDashCooldown > 0) this.rollerDashCooldown = Math.max(0, this.rollerDashCooldown - stepDt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - stepDt);
-    if (this.haloFlare > 0 && this.spearVolleyRemaining <= 0) {
+    if (this.wingFlareTimer > 0) this.wingFlareTimer = Math.max(0, this.wingFlareTimer - stepDt);
+    if (this.landingSquashTimer > 0) this.landingSquashTimer = Math.max(0, this.landingSquashTimer - stepDt);
+    if (this.prismAttackFlare > 0) this.prismAttackFlare = Math.max(0, this.prismAttackFlare - stepDt * 1.4);
+    if (this.haloFlare > 0 && this.spearVolleyRemaining <= 0 && this.swordAttackPhase === 'none') {
       this.haloFlare = Math.max(0, this.haloFlare - stepDt * 1.8);
     }
 
-    // Face player horizontally unless mid-backflip
+    // Face player horizontally unless mid-backflip or barrel-roll dash
     const dx = playerPos.x - this.position.x;
     const dz = playerPos.z - this.position.z;
     const horizDistSq = dx * dx + dz * dz;
-    if (horizDistSq > 1e-4 && this.backflipTimer <= 0) {
+    if (horizDistSq > 1e-4 && this.backflipTimer <= 0 && this.rollerDashTimer <= 0) {
       const targetYaw = Math.atan2(dx, dz);
       this.visualRoot.rotation.y = targetYaw;
     }
@@ -748,6 +777,8 @@ export class BossBot implements ProjectileTarget {
     // Movement integration (preserving vertical physics over BotSteering)
     if (this.breed === 'twin_roller' && this.backflipTimer > 0) {
       this.updateBackflipMotion(stepDt, colliders);
+    } else if (this.breed === 'twin_roller' && this.rollerDashTimer > 0) {
+      this.updateRollerDashMotion(stepDt, colliders);
     } else if (this.breed === 'ice_pigeon' && this.iceSwoopTimer > 0) {
       this.updateIcePigeonSwoopMotion(stepDt, colliders, callbacks);
     } else if (this.breed === 'archangel' && this.orbitalPhase !== 'none') {
@@ -774,6 +805,17 @@ export class BossBot implements ProjectileTarget {
       this.position.y = savedY;
       this.velocity.y = savedVy;
       this.integrateVerticalGravity(stepDt);
+    }
+
+    // Keep high-altitude Sky Arena bosses safely on the circular platform
+    if (this.groundY >= 30) {
+      const rSq = this.position.x * this.position.x + this.position.z * this.position.z;
+      const maxSkyR = 23.0;
+      if (rSq > maxSkyR * maxSkyR) {
+        const r = Math.sqrt(rSq);
+        this.position.x = (this.position.x / r) * maxSkyR;
+        this.position.z = (this.position.z / r) * maxSkyR;
+      }
     }
 
     // Melee strike when close and grounded
@@ -1036,6 +1078,33 @@ export class BossBot implements ProjectileTarget {
     }
   }
 
+  private updateRollerDashMotion(
+    stepDt: number,
+    colliders: ColliderSet | THREE.Object3D[]
+  ): void {
+    const dashSpeed = this.phase === 2 ? 17.5 : 14.5;
+    this.velocity.x = this.rollerDashDir.x * dashSpeed;
+    this.velocity.z = this.rollerDashDir.z * dashSpeed;
+    this.position.x += this.velocity.x * stepDt;
+    this.position.z += this.velocity.z * stepDt;
+    const savedY = this.position.y;
+    const savedVy = this.velocity.y;
+    this.steering.resolveCollisions(this.position, this.velocity, colliders);
+    this.position.y = savedY;
+    this.velocity.y = savedVy;
+    this.integrateVerticalGravity(stepDt);
+
+    this.rollerDashTimer = Math.max(0, this.rollerDashTimer - stepDt);
+    const progress = 1 - this.rollerDashTimer / ROLLER_DASH_DURATION;
+    this.visualRoot.rotation.z = this.dodgeSign * progress * Math.PI * 2;
+    this.visualRoot.rotation.x = 0.22;
+    if (this.rollerDashTimer <= 0) {
+      this.visualRoot.rotation.z = 0;
+      this.visualRoot.rotation.x = 0;
+      this.dodgeSign *= -1;
+    }
+  }
+
   private updateIcePigeonSwoopMotion(
     stepDt: number,
     colliders: ColliderSet | THREE.Object3D[],
@@ -1075,32 +1144,40 @@ export class BossBot implements ProjectileTarget {
   ): void {
     if (this.orbitalPhase === 'ascend') {
       this.orbitalTimer -= stepDt;
-      const targetHoverY = this.groundY + 2.8;
-      this.position.y += (targetHoverY - this.position.y) * Math.min(1, stepDt * 6);
+      this.haloFlare = 1.0;
+      const targetHoverY = this.groundY + 3.6;
+      this.position.y += (targetHoverY - this.position.y) * Math.min(1, stepDt * 6.5);
       this.velocity.set(0, 0, 0);
       if (this.orbitalTimer <= 0) {
         this.orbitalPhase = 'slam';
-        this.velocity.y = -20.0;
+        this.velocity.y = -24.0;
       }
       return;
     }
 
-    // Slam down
-    this.velocity.y -= GRAVITY * 1.4 * stepDt;
+    // Heaven's Judgment Plunge slam down
+    this.velocity.y -= GRAVITY * 1.6 * stepDt;
     this.position.y += this.velocity.y * stepDt;
     if (this.position.y <= this.groundY) {
       this.position.y = this.groundY;
       this.velocity.y = 0;
       this.orbitalPhase = 'none';
+      this.landingSquashTimer = 0.32;
+      this.wingFlareTimer = 0.45;
       callbacks.onGroundWave({
         origin: this.position.clone(),
         radius: ARCHANGEL_WAVE_RADIUS,
         isPlayerFriendly: false,
       });
+      this.particles?.emitFeatherBurst(
+        this.getTargetCenter(_tmpOrigin),
+        32,
+        0xffd32a
+      );
       this.particles?.emitBounceSpark(
         this.position,
         new THREE.Vector3(0, 1, 0),
-        3
+        4
       );
     }
   }
@@ -1112,8 +1189,12 @@ export class BossBot implements ProjectileTarget {
   ): void {
     if (this.breed === 'jacobin') {
       this.attackTimer -= stepDt;
+      if (this.attackTimer <= 0.35 && this.wingFlareTimer <= 0) {
+        this.wingFlareTimer = 0.35;
+      }
       if (this.attackTimer <= 0) {
         this.attackTimer = this.phase === 2 ? 1.5 : 2.3;
+        this.wingFlareTimer = 0.42;
         this.emitSpreadVolley(
           playerPos,
           callbacks,
@@ -1130,6 +1211,7 @@ export class BossBot implements ProjectileTarget {
       if (this.iceWindupTimer > 0) {
         this.iceWindupTimer = Math.max(0, this.iceWindupTimer - stepDt);
         this.haloFlare = 1.0;
+        this.wingFlareTimer = Math.max(this.wingFlareTimer, 0.25);
         if (this.iceWindupTimer <= 0) {
           this.nicobarVolleyCount++;
           const angles =
@@ -1182,9 +1264,11 @@ export class BossBot implements ProjectileTarget {
           1,
           this.inhaleProgress + (stepDt * inhaleRate) / POUTER_INHALE_DURATION
         );
+        this.wingFlareTimer = Math.max(this.wingFlareTimer, 0.2);
         if (this.inhaleProgress >= 1) {
           this.isInhaling = false;
           this.inhaleProgress = 0;
+          this.landingSquashTimer = 0.25;
           this.attackTimer = this.phase === 2 ? 2.1 : 3.0;
           this.emitSpreadVolley(
             playerPos,
@@ -1210,9 +1294,15 @@ export class BossBot implements ProjectileTarget {
 
     if (this.breed === 'nicobar_prism') {
       this.attackTimer -= stepDt;
+      if (this.attackTimer <= 0.4 && this.wingFlareTimer <= 0) {
+        this.wingFlareTimer = 0.4;
+        this.prismAttackFlare = Math.max(this.prismAttackFlare, 0.65);
+      }
       if (this.attackTimer <= 0) {
         this.attackTimer = this.phase === 2 ? 1.85 : 2.6;
         this.nicobarVolleyCount++;
+        this.prismAttackFlare = 1.0;
+        this.wingFlareTimer = 0.5;
         const usePrismMix =
           this.phase === 2 && this.nicobarVolleyCount % 2 === 0;
         if (usePrismMix) {
@@ -1231,16 +1321,76 @@ export class BossBot implements ProjectileTarget {
     }
 
     if (this.breed === 'twin_roller') {
-      if (this.backflipTimer > 0) return;
+      if (this.backflipTimer > 0 || this.rollerDashTimer > 0) return;
+
+      if (this.rollerDashCooldown <= 0) {
+        const dx = playerPos.x - this.position.x;
+        const dz = playerPos.z - this.position.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        // Diagonal lateral barrel-roll dash
+        const perpX = (-dz / dist) * this.dodgeSign;
+        const perpZ = (dx / dist) * this.dodgeSign;
+        this.rollerDashDir
+          .set(perpX * 0.85 + (dx / dist) * 0.35, 0, perpZ * 0.85 + (dz / dist) * 0.35)
+          .normalize();
+        this.rollerDashTimer = ROLLER_DASH_DURATION;
+        this.rollerDashCooldown = this.phase === 2 ? 2.5 : ROLLER_DASH_COOLDOWN;
+        this.velocity.y = 5.5;
+        this.position.y = Math.max(this.position.y, this.groundY + 0.05);
+        this.particles?.emitFeatherBurst(
+          this.getTargetCenter(_tmpOrigin),
+          8,
+          0xfbbf24
+        );
+        return;
+      }
+
       this.attackTimer -= stepDt;
       if (this.attackTimer <= 0) {
         this.attackTimer = this.phase === 2 ? 1.35 : 2.0;
+        this.wingFlareTimer = 0.32;
         this.emitSpreadVolley(playerPos, callbacks, 'enemy_orb', [-7, 7]);
       }
       return;
     }
 
-    // Archangel: 3-attack holy cycle
+    // THE ARCHANGEL: Golden Sword Attacks + Halo Chakrams + Spear Volley + Minor Angels
+    if (this.swordAttackPhase === 'crescent_windup') {
+      this.haloFlare = 1.0;
+      this.wingFlareTimer = Math.max(this.wingFlareTimer, 0.25);
+      this.swordAttackTimer += stepDt;
+      if (this.swordAttackTimer >= this.swordAttackDuration) {
+        this.swordAttackPhase = 'crescent_swing';
+        this.swordAttackTimer = 0;
+        this.swordAttackDuration = 0.34;
+        this.swordHasFiredCrescent = false;
+      }
+      return;
+    }
+
+    if (this.swordAttackPhase === 'crescent_swing') {
+      this.haloFlare = 1.0;
+      this.swordAttackTimer += stepDt;
+      if (!this.swordHasFiredCrescent && this.swordAttackTimer >= 0.08) {
+        this.swordHasFiredCrescent = true;
+        const crescentAngles =
+          this.phase === 2
+            ? [-36, -24, -12, 0, 12, 24, 36]
+            : [-28, -14, 0, 14, 28];
+        this.emitSpreadVolley(playerPos, callbacks, 'boss_spear', crescentAngles);
+        this.particles?.emitFeatherBurst(
+          this.getTargetCenter(_tmpOrigin),
+          18,
+          0xffd32a
+        );
+      }
+      if (this.swordAttackTimer >= this.swordAttackDuration) {
+        this.swordAttackPhase = 'none';
+        this.swordAttackTimer = 0;
+      }
+      return;
+    }
+
     if (this.spearVolleyRemaining > 0) {
       this.haloFlare = 1.0;
       this.spearShotTimer -= stepDt;
@@ -1256,24 +1406,68 @@ export class BossBot implements ProjectileTarget {
       return;
     }
 
+    // Periodic Minor Angel Summon during Phase 1 & Phase 2
+    if (callbacks.onSummonDecoys) {
+      this.minorAngelCooldown -= stepDt;
+      if (this.minorAngelCooldown <= 0) {
+        this.minorAngelCooldown = this.phase === 2 ? 8.5 : 11.5;
+        this.wingFlareTimer = 0.65;
+        this.haloFlare = 1.0;
+        const count = this.phase === 2 ? 3 : 2;
+        const summonPositions: THREE.Vector3[] = [];
+        for (let i = 0; i < count; i++) {
+          const ang = this.animTime + (i / count) * Math.PI * 2;
+          let sx = this.position.x + Math.cos(ang) * 5.2;
+          let sz = this.position.z + Math.sin(ang) * 5.2;
+          if (this.groundY >= 30) {
+            const r = Math.hypot(sx, sz);
+            if (r > 21.5) {
+              sx = (sx / r) * 21.5;
+              sz = (sz / r) * 21.5;
+            }
+          }
+          summonPositions.push(new THREE.Vector3(sx, this.groundY, sz));
+        }
+        callbacks.onSummonDecoys(summonPositions);
+        this.particles?.emitFeatherBurst(
+          this.getTargetCenter(_tmpOrigin),
+          20,
+          0xffd32a
+        );
+      }
+    }
+
     this.attackTimer -= stepDt;
     if (this.attackTimer <= 0) {
       const cycle = this.archangelCycleIndex;
-      this.archangelCycleIndex = (this.archangelCycleIndex + 1) % 3;
-      this.attackTimer = this.phase === 2 ? 1.55 : 2.4;
+      this.archangelCycleIndex = (this.archangelCycleIndex + 1) % 4;
+      this.attackTimer = this.phase === 2 ? 1.45 : 2.25;
 
       if (cycle === 0) {
-        // Attack A: Sweeping Orbital Light Wave
+        // Signature Sword Attack 1: Golden Crescent Slash
+        this.swordAttackPhase = 'crescent_windup';
+        this.swordAttackTimer = 0;
+        this.swordAttackDuration = this.phase === 2 ? 0.36 : 0.48;
+        this.swordHasFiredCrescent = false;
+        this.haloFlare = 1.0;
+        this.wingFlareTimer = 0.6;
+      } else if (cycle === 1) {
+        // Spinning Golden Halo Chakrams
+        this.wingFlareTimer = 0.45;
+        const angles = this.phase === 2 ? [-24, 0, 24] : [-16, 16];
+        this.emitSpreadVolley(playerPos, callbacks, 'boss_chakram', angles);
+      } else if (cycle === 2) {
+        // Signature Sword Attack 2: Heaven's Judgment Plunge
         this.orbitalPhase = 'ascend';
         this.orbitalTimer = 0.85;
-      } else if (cycle === 1) {
-        // Attack B: Spinning Golden Halo Chakrams (2 ricocheting chakrams)
-        this.emitSpreadVolley(playerPos, callbacks, 'boss_chakram', [-16, 16]);
+        this.haloFlare = 1.0;
+        this.wingFlareTimer = 0.9;
       } else {
-        // Attack C: Golden Spear Volley (3-spear parry window!)
+        // Golden Spear Volley (3-spear parry window!)
         this.spearVolleyRemaining = 3;
         this.spearShotTimer = 0;
         this.haloFlare = 1.0;
+        this.wingFlareTimer = 0.5;
       }
     }
   }
@@ -1312,38 +1506,148 @@ export class BossBot implements ProjectileTarget {
 
   private syncChestVisual(): void {
     if (!this.chestMesh || !this.chestMat) return;
-    const scale = 1.0 + 1.2 * this.inhaleProgress;
-    this.chestMesh.scale.setScalar(scale);
+    const scale = 1.0 + 1.28 * this.inhaleProgress;
+    this.chestMesh.scale.set(
+      scale * (1 + 0.06 * Math.sin(this.animTime * 9)),
+      scale * (1 - 0.04 * Math.sin(this.animTime * 9)),
+      scale
+    );
     if (this.thermalState === 'none') {
-      this.chestMat.emissive.setHex(0xf59e0b);
-      this.chestMat.emissiveIntensity = 0.12 + this.inhaleProgress * 1.25;
+      const iridHex = this.inhaleProgress > 0.45 ? 0xf59e0b : 0x2dd4bf;
+      this.chestMat.emissive.setHex(iridHex);
+      this.chestMat.emissiveIntensity = 0.18 + this.inhaleProgress * 1.35;
     }
   }
 
   private updateBreedVisualAnimations(stepDt: number): void {
     const speedSq =
       this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z;
+    const isMoving = speedSq > 0.6;
+    const isRage = this.phase === 2 && !this.isStaggered;
+    const isFlaring = this.wingFlareTimer > 0;
+
+    // Dedicated swagger / stomp / aerial hover bob / Phase-2 rage posture
+    if (!this.introActive) {
+      let bodyBobY = 0;
+      let rageLeanX = isRage ? 0.14 : 0;
+      let swaggerRollZ = 0;
+
+      if (this.landingSquashTimer > 0) {
+        const squashT = this.landingSquashTimer / 0.28;
+        bodyBobY -= Math.sin(squashT * Math.PI) * 0.16;
+      }
+
+      if (this.breed === 'archangel') {
+        bodyBobY += 0.18 + Math.sin(this.animTime * 3.1) * 0.11;
+      } else if (this.breed === 'english_pouter') {
+        if (isMoving) {
+          const stompPhase = this.animTime * (isRage ? 9.5 : 7.0);
+          bodyBobY += Math.abs(Math.sin(stompPhase)) * 0.14;
+          swaggerRollZ = Math.sin(stompPhase) * 0.11;
+        } else {
+          bodyBobY += Math.sin(this.animTime * 2.8) * 0.03;
+        }
+      } else if (this.breed === 'jacobin') {
+        const swagRate = isMoving ? 7.2 : 3.2;
+        bodyBobY += Math.abs(Math.sin(this.animTime * swagRate)) * (isMoving ? 0.09 : 0.03);
+        swaggerRollZ = Math.sin(this.animTime * swagRate * 0.5) * (isMoving ? 0.12 : 0.04);
+      } else if (this.breed === 'nicobar_prism') {
+        bodyBobY += Math.sin(this.animTime * 3.8) * 0.05;
+      }
+
+      this.visualRoot.position.y = bodyBobY;
+
+      if (
+        !this.isStaggered &&
+        this.phaseTransitionTimer <= 0 &&
+        this.backflipTimer <= 0 &&
+        this.rollerDashTimer <= 0 &&
+        this.iceSwoopTimer <= 0
+      ) {
+        this.visualRoot.rotation.x = rageLeanX;
+        this.visualRoot.rotation.z = swaggerRollZ;
+      }
+    } else {
+      this.visualRoot.position.y = 0;
+    }
+
     const flapSpeed = this.introActive
       ? 16
       : this.orbitalPhase !== 'none'
         ? 14
-        : speedSq > 1
-          ? 8.5
-          : 3.5;
+        : isMoving
+          ? (this.breed === 'jacobin' ? 7.5 : 9.2)
+          : this.breed === 'archangel'
+            ? 4.2
+            : 3.5;
     const flapAmp =
-      this.introActive || this.orbitalPhase !== 'none' ? 0.55 : 0.25;
-    const flapAngle = Math.sin(this.animTime * flapSpeed) * flapAmp;
+      this.introActive || this.orbitalPhase !== 'none'
+        ? 0.58
+        : isFlaring
+          ? 0.44
+          : isRage
+            ? 0.34
+            : 0.25;
+    const flareLift = isFlaring ? 0.42 : 0;
 
     for (let i = 0; i < this.leftWings.length; i++) {
       const staggerDroop = this.isStaggered ? -0.45 : 0;
-      const spreadOffset = i * 0.18;
-      this.leftWings[i].rotation.z = 0.25 + spreadOffset + flapAngle + staggerDroop;
+      const phaseOffset = this.breed === 'archangel' ? i * -0.85 : i * 0.22;
+      const cadence =
+        this.breed === 'jacobin'
+          ? Math.sin(this.animTime * flapSpeed + 0.35)
+          : Math.sin(this.animTime * flapSpeed + phaseOffset);
+      const flapAngle = cadence * flapAmp;
+      const spreadOffset = i * 0.2;
+      this.leftWings[i].rotation.z =
+        0.25 + spreadOffset + flapAngle + flareLift + staggerDroop;
+      this.leftWings[i].rotation.y = isFlaring ? -0.35 : isRage ? -0.15 : 0;
     }
     for (let i = 0; i < this.rightWings.length; i++) {
       const staggerDroop = this.isStaggered ? 0.45 : 0;
-      const spreadOffset = -i * 0.18;
+      const phaseOffset = this.breed === 'archangel' ? i * -0.85 : i * 0.22;
+      const cadence =
+        this.breed === 'jacobin'
+          ? Math.sin(this.animTime * flapSpeed - 0.15)
+          : Math.sin(this.animTime * flapSpeed + phaseOffset);
+      const flapAngle = cadence * flapAmp;
+      const spreadOffset = -i * 0.2;
       this.rightWings[i].rotation.z =
-        -0.25 + spreadOffset - flapAngle + staggerDroop;
+        -0.25 + spreadOffset - flapAngle - flareLift + staggerDroop;
+      this.rightWings[i].rotation.y = isFlaring ? 0.35 : isRage ? 0.15 : 0;
+    }
+
+    if (this.capeMesh) {
+      const capeFlutter = isMoving ? 0.42 : 0.16;
+      this.capeMesh.rotation.x =
+        0.24 + (isMoving ? 0.22 : 0) + Math.sin(this.animTime * 8.5) * capeFlutter * 0.35;
+      this.capeMesh.rotation.z = Math.sin(this.animTime * 5.2) * 0.08;
+    }
+
+    if (this.iceShardRingGroup) {
+      const shardSpin = this.phase === 2 ? 4.8 : 1.8;
+      this.iceShardRingGroup.rotation.y += stepDt * (shardSpin + this.haloFlare * 3.5);
+      this.iceShardRingGroup.rotation.z = Math.sin(this.animTime * 2.6) * 0.16;
+      const ringScale = 1.0 + (this.iceWindupTimer > 0 ? 0.24 : 0) + (this.phase === 2 ? 0.1 : 0);
+      this.iceShardRingGroup.scale.setScalar(ringScale);
+    }
+
+    if (this.prismOrbitGroup) {
+      const flare = Math.max(this.prismAttackFlare, this.prismShieldActive ? 0.85 : 0);
+      this.prismOrbitGroup.rotation.y += stepDt * (2.2 + flare * 4.5);
+      const orbitScale = 1.0 + flare * 0.28;
+      this.prismOrbitGroup.scale.setScalar(orbitScale);
+      for (let i = 0; i < this.prismOctahedra.length; i++) {
+        const oct = this.prismOctahedra[i];
+        oct.rotation.x += stepDt * (2.5 + flare * 4.0);
+        oct.rotation.y += stepDt * (3.1 + flare * 4.0);
+        oct.scale.setScalar(1.0 + flare * 0.35);
+      }
+      if (this.thermalState === 'none') {
+        for (let i = 0; i < this.prismOctaMats.length; i++) {
+          this.prismOctaMats[i].emissiveIntensity = 0.55 + flare * 1.15;
+        }
+      }
     }
 
     if (this.breed === 'english_pouter') {
@@ -1369,11 +1673,29 @@ export class BossBot implements ProjectileTarget {
         sign * (0.15 + Math.cos(this.animTime * 9 + i) * 0.22);
     }
 
+    for (let i = 0; i < this.jetTrails.length; i++) {
+      const trail = this.jetTrails[i];
+      const dashing = this.rollerDashTimer > 0 || this.backflipTimer > 0;
+      const pulse = 0.85 + Math.sin(this.animTime * 24 + i) * 0.22;
+      trail.scale.set(
+        dashing ? 1.35 : 0.9,
+        dashing ? 1.85 * pulse : 1.0 * pulse,
+        dashing ? 1.35 : 0.9
+      );
+    }
+
     if (this.haloMesh && this.haloMat) {
-      this.haloMesh.rotation.z += stepDt * (1.5 + this.haloFlare * 5.0);
+      const ringSpeed = (this.phase === 2 ? 2.8 : 1.5) + this.haloFlare * 5.0;
+      this.haloMesh.rotation.z += stepDt * ringSpeed;
+      for (let i = 0; i < this.archangelHaloRings.length; i++) {
+        const subRing = this.archangelHaloRings[i];
+        subRing.rotation.z -= stepDt * ringSpeed * (1.3 + i * 0.4);
+        subRing.rotation.x = (i % 2 === 0 ? 0.35 : -0.35) + Math.sin(this.animTime * 2.2 + i) * 0.14;
+      }
+
       if (this.isStaggered) {
         this.haloMesh.rotation.x = Math.PI / 2 + 0.42;
-        this.haloMesh.position.y = 1.32;
+        this.haloMesh.position.y = 1.4;
         if (this.thermalState === 'none') {
           this.haloMat.color.setHex(0x78350f);
           this.haloMat.emissiveIntensity = 0.1;
@@ -1381,7 +1703,7 @@ export class BossBot implements ProjectileTarget {
       } else {
         this.haloMesh.rotation.x = Math.PI / 2;
         this.haloMesh.position.y =
-          1.48 + Math.sin(this.animTime * 3.5) * 0.05;
+          1.56 + Math.sin(this.animTime * 3.5) * 0.05;
         const flareScale = 1.0 + this.haloFlare * 0.35;
         this.haloMesh.scale.setScalar(flareScale);
         if (this.thermalState === 'none') {
@@ -1390,6 +1712,55 @@ export class BossBot implements ProjectileTarget {
           );
           this.haloMat.emissiveIntensity = 0.75 + this.haloFlare * 1.4;
         }
+      }
+    }
+
+    // Archangel Golden Greatsword articulation (idle / intro / crescent slash / plunge)
+    if (this.swordPivotGroup) {
+      if (this.isStaggered) {
+        this.swordPivotGroup.rotation.set(0.95, 0.2, -0.3);
+      } else if (this.introActive) {
+        // Raised heroically during Sky Ascension entrance
+        this.swordPivotGroup.rotation.set(-0.95, -0.25, -0.35);
+      } else if (this.orbitalPhase === 'ascend') {
+        // Heaven's Judgment Plunge windup: raise greatsword high overhead
+        this.swordPivotGroup.rotation.set(-1.45, 0, -0.15);
+      } else if (this.orbitalPhase === 'slam') {
+        // Heaven's Judgment Plunge slam: thrust straight downward
+        this.swordPivotGroup.rotation.set(1.38, 0, 0.1);
+      } else if (this.swordAttackPhase === 'crescent_windup') {
+        const p = Math.min(1, this.swordAttackTimer / Math.max(0.05, this.swordAttackDuration));
+        const ease = p * p * (3 - 2 * p);
+        this.swordPivotGroup.rotation.set(
+          THREE.MathUtils.lerp(0.15, -0.75, ease),
+          THREE.MathUtils.lerp(0.15, -1.35, ease),
+          THREE.MathUtils.lerp(-0.22, -0.85, ease)
+        );
+      } else if (this.swordAttackPhase === 'crescent_swing') {
+        const p = Math.min(1, this.swordAttackTimer / Math.max(0.05, this.swordAttackDuration));
+        const swingEase = 1 - Math.pow(1 - p, 3);
+        this.swordPivotGroup.rotation.set(
+          THREE.MathUtils.lerp(-0.75, 0.42, swingEase),
+          THREE.MathUtils.lerp(-1.35, 1.48, swingEase),
+          THREE.MathUtils.lerp(-0.85, 1.05, swingEase)
+        );
+      } else {
+        // Majestic hover guard pose
+        this.swordPivotGroup.rotation.set(
+          0.18 + Math.sin(this.animTime * 3.1) * 0.08,
+          0.14,
+          -0.25 + Math.cos(this.animTime * 2.4) * 0.06
+        );
+      }
+
+      if (this.swordBladeMat && this.thermalState === 'none') {
+        const swordGlow =
+          this.swordAttackPhase !== 'none' || this.orbitalPhase !== 'none'
+            ? 1.55
+            : this.phase === 2
+              ? 0.95
+              : 0.65;
+        this.swordBladeMat.emissiveIntensity = swordGlow;
       }
     }
 
@@ -1406,7 +1777,9 @@ export class BossBot implements ProjectileTarget {
     } else if (
       this.thermalState === 'none' &&
       (this.phaseTransitionTimer > 0 ||
-        (this.breed === 'ice_pigeon' && this.iceWindupTimer > 0))
+        (this.breed === 'ice_pigeon' && this.iceWindupTimer > 0) ||
+        (this.breed === 'archangel' &&
+          (this.swordAttackPhase === 'crescent_windup' || this.orbitalPhase === 'ascend')))
     ) {
       const pulse = 0.65 + 0.35 * Math.sin(this.animTime * 16);
       const glowHex = this.breed === 'ice_pigeon' ? 0x7dd3fc : 0xffd32a;
@@ -1420,7 +1793,11 @@ export class BossBot implements ProjectileTarget {
     } else if (this.thermalState === 'none' && this.hitFlashTimer <= 0) {
       for (let i = 0; i < this.materialRecords.length; i++) {
         const rec = this.materialRecords[i];
-        if (rec.material === this.chestMat || rec.material === this.haloMat) {
+        if (
+          rec.material === this.chestMat ||
+          rec.material === this.haloMat ||
+          rec.material === this.swordBladeMat
+        ) {
           continue;
         }
         if (rec.material instanceof THREE.MeshLambertMaterial) {
@@ -1439,12 +1816,16 @@ export class BossBot implements ProjectileTarget {
   private createLambertMat(
     color: number,
     emissive: number = 0x000000,
-    emissiveIntensity: number = 0.2
+    emissiveIntensity: number = 0.2,
+    transparent: boolean = false,
+    opacity: number = 1.0
   ): THREE.MeshLambertMaterial {
     const material = new THREE.MeshLambertMaterial({
       color,
       emissive,
       emissiveIntensity,
+      transparent,
+      opacity,
     });
     this.materialRecords.push({
       material,
@@ -1488,6 +1869,9 @@ export class BossBot implements ProjectileTarget {
     if (this.breed === 'jacobin') {
       const capoMat = this.createLambertMat(0x1f2937, 0x111827, 0.25);
       const hoodMat = this.createLambertMat(0xf8fafc, 0x94a3b8, 0.2);
+      const hoodTipMat = this.createLambertMat(0x334155, 0x1e293b, 0.2);
+      const crimsonCapeMat = this.createLambertMat(0x991b1b, 0x450a0a, 0.32);
+      const crimsonTrimMat = this.createLambertMat(0xdc2626, 0x7f1d1d, 0.35);
       const goldChainMat = this.createLambertMat(0xfacc15, 0xca8a04, 0.45);
 
       this.addBodyPart(this.visualRoot, legGeo, legMat, -0.1, 0.22, 0);
@@ -1497,16 +1881,61 @@ export class BossBot implements ProjectileTarget {
       torsoGeo.scale(0.95, 1.0, 1.3);
       this.addBodyPart(this.visualRoot, torsoGeo, capoMat, 0, 0.6, 0);
 
+      // Crimson velvet mafia cape draped behind shoulders
+      const capeGeo = this.trackGeometry(new THREE.BoxGeometry(0.68, 0.68, 0.055));
+      capeGeo.translate(0, -0.32, 0);
+      this.capeMesh = this.addBodyPart(
+        this.visualRoot,
+        capeGeo,
+        crimsonCapeMat,
+        0,
+        0.84,
+        -0.24,
+        true
+      );
+      this.capeMesh.rotation.x = 0.26;
+      const capeTrimGeo = this.trackGeometry(new THREE.BoxGeometry(0.7, 0.08, 0.065));
+      const capeTrim = this.addBodyPart(
+        this.capeMesh,
+        capeTrimGeo,
+        crimsonTrimMat,
+        0,
+        -0.62,
+        0,
+        true
+      );
+      capeTrim.castShadow = false;
+      const claspGeo = this.trackGeometry(new THREE.SphereGeometry(0.055, 8, 6));
+      this.addBodyPart(this.visualRoot, claspGeo, goldChainMat, -0.22, 0.84, 0.04, true);
+      this.addBodyPart(this.visualRoot, claspGeo, goldChainMat, 0.22, 0.84, 0.04, true);
+
       // Gold Capo chain across chest
       const chainGeo = this.trackGeometry(new THREE.TorusGeometry(0.21, 0.025, 6, 14));
       const chainMesh = this.addBodyPart(this.visualRoot, chainGeo, goldChainMat, 0, 0.68, 0.14);
       chainMesh.rotation.x = Math.PI * 0.35;
 
-      // Iconic white feathered mob-boss hood ruff framing head
+      // Dramatic flared feather hood collar framing head
       const hoodRuffGeo = this.trackGeometry(
-        new THREE.CylinderGeometry(0.32, 0.24, 0.42, 12, 1, true)
+        new THREE.CylinderGeometry(0.36, 0.24, 0.44, 14, 1, true)
       );
       this.addBodyPart(this.visualRoot, hoodRuffGeo, hoodMat, 0, 0.96, 0.04);
+
+      const plumeGeo = this.trackGeometry(new THREE.ConeGeometry(0.07, 0.34, 5));
+      for (let i = 0; i < 12; i++) {
+        const angle = (i / 12) * Math.PI * 2;
+        if (Math.cos(angle) > 0.72) continue; // Keep front sightline open around beak
+        const plume = this.addBodyPart(
+          this.visualRoot,
+          plumeGeo,
+          i % 2 === 0 ? hoodMat : hoodTipMat,
+          Math.sin(angle) * 0.32,
+          1.06,
+          0.02 + Math.cos(angle) * 0.24,
+          true
+        );
+        plume.rotation.z = -Math.sin(angle) * 0.68;
+        plume.rotation.x = Math.cos(angle) * 0.55;
+      }
 
       const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.14, 10, 8));
       this.addBodyPart(this.visualRoot, headGeo, capoMat, 0, 0.98, 0.14);
@@ -1514,14 +1943,21 @@ export class BossBot implements ProjectileTarget {
       this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.07, 1.0, 0.24);
       this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.07, 1.0, 0.24);
 
-      this.buildStandardWingPair(capoMat, hoodMat, 0.62);
+      // Brass monocle & feathered mob-boss crest
+      const monocleGeo = this.trackGeometry(new THREE.TorusGeometry(0.045, 0.009, 6, 12));
+      this.addBodyPart(this.visualRoot, monocleGeo, goldChainMat, 0.075, 1.0, 0.265, true);
+      const crestGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.24, 6));
+      const crest = this.addBodyPart(this.visualRoot, crestGeo, crimsonTrimMat, 0, 1.18, 0.12, true);
+      crest.rotation.x = -0.35;
+
+      this.buildStandardWingPair(capoMat, crimsonTrimMat, 0.62);
       return;
     }
 
     if (this.breed === 'ice_pigeon') {
       const glacierWhiteMat = this.createLambertMat(0xe0f2fe, 0x38bdf8, 0.28);
       const cryoNavyMat = this.createLambertMat(0x0c4a6e, 0x0284c7, 0.32);
-      const iceCrownMat = this.createLambertMat(0x7dd3fc, 0x38bdf8, 0.65);
+      const iceCrystalMat = this.createLambertMat(0xbae6fd, 0x38bdf8, 0.72, true, 0.84);
 
       this.addBodyPart(this.visualRoot, legGeo, legMat, -0.11, 0.22, 0);
       this.addBodyPart(this.visualRoot, legGeo, legMat, 0.11, 0.22, 0);
@@ -1535,20 +1971,76 @@ export class BossBot implements ProjectileTarget {
 
       const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
       this.addBodyPart(this.visualRoot, headGeo, glacierWhiteMat, 0, 1.0, 0.2);
-      this.addBodyPart(this.visualRoot, beakGeo, iceCrownMat, 0, 0.98, 0.35);
+      this.addBodyPart(this.visualRoot, beakGeo, iceCrystalMat, 0, 0.98, 0.35);
       this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.08, 1.02, 0.3);
       this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.08, 1.02, 0.3);
 
-      // Crystalline ice crown spikes
-      const spikeGeo = this.trackGeometry(new THREE.ConeGeometry(0.045, 0.22, 5));
-      this.addBodyPart(this.visualRoot, spikeGeo, iceCrownMat, 0, 1.22, 0.18, true);
-      this.addBodyPart(this.visualRoot, spikeGeo, iceCrownMat, -0.09, 1.18, 0.16, true);
-      this.addBodyPart(this.visualRoot, spikeGeo, iceCrownMat, 0.09, 1.18, 0.16, true);
+      // Jagged translucent glacial crystal crown
+      const mainCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.32, 4));
+      const sideCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.042, 0.24, 4));
+      const crownSpecs = [
+        { x: 0, y: 1.25, z: 0.16, rx: -0.15, rz: 0, geo: mainCrownGeo },
+        { x: -0.1, y: 1.2, z: 0.14, rx: -0.1, rz: 0.35, geo: sideCrownGeo },
+        { x: 0.1, y: 1.2, z: 0.14, rx: -0.1, rz: -0.35, geo: sideCrownGeo },
+        { x: -0.06, y: 1.18, z: 0.06, rx: -0.45, rz: 0.22, geo: sideCrownGeo },
+        { x: 0.06, y: 1.18, z: 0.06, rx: -0.45, rz: -0.22, geo: sideCrownGeo },
+      ];
+      for (const spec of crownSpecs) {
+        const spike = this.addBodyPart(
+          this.visualRoot,
+          spec.geo,
+          iceCrystalMat,
+          spec.x,
+          spec.y,
+          spec.z,
+          true
+        );
+        spike.rotation.set(spec.rx, 0.3, spec.rz);
+      }
 
-      this.buildStandardWingPair(glacierWhiteMat, cryoNavyMat, 0.66);
+      // Frost-tipped jagged wings
+      const iceWingMainGeo = this.trackGeometry(new THREE.BoxGeometry(0.54, 0.045, 0.28));
+      const frostTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.07, 0.32, 4));
+      for (const side of [-1, 1] as const) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.22, 0.66, 0);
+        const main = new THREE.Mesh(iceWingMainGeo, glacierWhiteMat);
+        main.position.x = side * 0.27;
+        pivot.add(main);
+        for (let f = 0; f < 3; f++) {
+          const jagged = new THREE.Mesh(frostTipGeo, f === 1 ? cryoNavyMat : iceCrystalMat);
+          jagged.position.set(side * (0.52 + (f === 1 ? 0.1 : 0.02)), 0, -0.09 + f * 0.09);
+          jagged.rotation.z = -side * Math.PI * 0.5;
+          jagged.rotation.y = side * (f - 1) * 0.18;
+          pivot.add(jagged);
+        }
+        this.visualRoot.add(pivot);
+        if (side < 0) this.leftWings.push(pivot);
+        else this.rightWings.push(pivot);
+      }
+
+      // Orbiting glacial ice shard ring (spins faster in Phase 2)
+      this.iceShardRingGroup = new THREE.Group();
+      this.iceShardRingGroup.position.set(0, 0.72, 0.04);
+      const orbitShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.095, 0));
+      orbitShardGeo.scale(0.65, 1.75, 0.65);
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        const shard = this.addBodyPart(
+          this.iceShardRingGroup,
+          orbitShardGeo,
+          iceCrystalMat,
+          Math.cos(ang) * 0.76,
+          Math.sin(ang * 2) * 0.08,
+          Math.sin(ang) * 0.76,
+          true
+        );
+        shard.rotation.set(0.25, ang, 0.22);
+      }
+      this.visualRoot.add(this.iceShardRingGroup);
 
       // Frost-Mirror Mantle Sphere (visible when frost armor active)
-      const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.82, 1));
+      const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.86, 1));
       this.prismShieldMat = new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         wireframe: true,
@@ -1571,55 +2063,85 @@ export class BossBot implements ProjectileTarget {
     if (this.breed === 'english_pouter') {
       const bodyMat = this.createLambertMat(0x1e293b, 0x0f172a, 0.2);
       const collarMat = this.createLambertMat(0xf8fafc, 0x334155, 0.15);
-      const cropMat = this.createLambertMat(0xfefce8, 0xf59e0b, 0.12);
+      const cropMat = this.createLambertMat(0xecfdf5, 0x2dd4bf, 0.22);
+      const brassEpauletMat = this.createLambertMat(0xfbbf24, 0xb45309, 0.5);
       this.chestMat = cropMat;
 
       // Upright Victorian Pouter legs & tall torso
-      const tallLegGeo = this.trackGeometry(new THREE.CylinderGeometry(0.034, 0.028, 0.56, 6));
-      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, -0.11, 0.28, 0);
-      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, 0.11, 0.28, 0);
+      const tallLegGeo = this.trackGeometry(new THREE.CylinderGeometry(0.038, 0.032, 0.56, 6));
+      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, -0.12, 0.28, 0);
+      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, 0.12, 0.28, 0);
 
       const torsoGeo = this.trackGeometry(new THREE.CylinderGeometry(0.24, 0.18, 0.72, 10));
       const torso = this.addBodyPart(this.visualRoot, torsoGeo, bodyMat, 0, 0.76, -0.04);
       torso.rotation.x = 0.24;
 
-      // Huge inflatable pressurized crop sphere
-      const cropGeo = this.trackGeometry(new THREE.SphereGeometry(0.32, 14, 12));
+      // Massive puffed iridescent chest crop sphere
+      const cropGeo = this.trackGeometry(new THREE.SphereGeometry(0.36, 16, 14));
+      cropGeo.scale(1.06, 1.02, 1.12);
       this.chestMesh = this.addBodyPart(
         this.visualRoot,
         cropGeo,
         cropMat,
         0,
-        0.78,
-        0.24
+        0.8,
+        0.26
       );
 
+      // Gilded brass epaulets on shoulders
+      const epauletBaseGeo = this.trackGeometry(new THREE.BoxGeometry(0.22, 0.06, 0.24));
+      const tasselGeo = this.trackGeometry(new THREE.CylinderGeometry(0.018, 0.014, 0.12, 5));
+      for (const side of [-1, 1] as const) {
+        const ep = this.addBodyPart(
+          this.visualRoot,
+          epauletBaseGeo,
+          brassEpauletMat,
+          side * 0.28,
+          0.95,
+          0.02,
+          true
+        );
+        ep.rotation.z = -side * 0.22;
+        for (let t = -1; t <= 1; t++) {
+          this.addBodyPart(
+            ep,
+            tasselGeo,
+            brassEpauletMat,
+            side * 0.1,
+            -0.08,
+            t * 0.07,
+            true
+          );
+        }
+      }
+
       const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
-      this.addBodyPart(this.visualRoot, headGeo, bodyMat, 0, 1.18, 0.1);
-      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 1.16, 0.26);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 1.21, 0.21);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 1.21, 0.21);
+      this.addBodyPart(this.visualRoot, headGeo, bodyMat, 0, 1.2, 0.1);
+      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 1.18, 0.26);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 1.23, 0.21);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 1.23, 0.21);
 
       // Monocle ring & aristocratic crest
       const monocleGeo = this.trackGeometry(new THREE.TorusGeometry(0.048, 0.01, 6, 12));
-      this.addBodyPart(this.visualRoot, monocleGeo, beakMat, 0.1, 1.21, 0.23, true);
+      this.addBodyPart(this.visualRoot, monocleGeo, brassEpauletMat, 0.1, 1.23, 0.23, true);
       const crestGeo = this.trackGeometry(new THREE.ConeGeometry(0.06, 0.22, 6));
-      this.addBodyPart(this.visualRoot, crestGeo, collarMat, 0, 1.38, 0.06, true);
+      this.addBodyPart(this.visualRoot, crestGeo, collarMat, 0, 1.4, 0.06, true);
 
       // Tail & folded wings
       const tailGeo = this.trackGeometry(new THREE.BoxGeometry(0.28, 0.05, 0.45));
       const tail = this.addBodyPart(this.visualRoot, tailGeo, collarMat, 0, 0.45, -0.34);
       tail.rotation.x = 0.45;
-      this.buildStandardWingPair(bodyMat, collarMat, 0.78);
+      this.buildStandardWingPair(bodyMat, brassEpauletMat, 0.78);
       return;
     }
 
     if (this.breed === 'nicobar_prism') {
       const darkTealMat = this.createLambertMat(0x0f3d3e, 0x064e3b, 0.35);
-      const emeraldMat = this.createLambertMat(0x10b981, 0x059669, 0.4);
-      const violetMat = this.createLambertMat(0x8b5cf6, 0x6d28d9, 0.45);
-      const copperMat = this.createLambertMat(0xd97706, 0xb45309, 0.4);
-      const cyanCrystalMat = this.createLambertMat(0x38bdf8, 0x0284c7, 0.6);
+      const emeraldMat = this.createLambertMat(0x10b981, 0x059669, 0.42);
+      const violetMat = this.createLambertMat(0x8b5cf6, 0x6d28d9, 0.48);
+      const magentaMat = this.createLambertMat(0xec4899, 0xbe185d, 0.48);
+      const copperMat = this.createLambertMat(0xf59e0b, 0xd97706, 0.45);
+      const cyanCrystalMat = this.createLambertMat(0x38bdf8, 0x0284c7, 0.62);
 
       this.addBodyPart(this.visualRoot, legGeo, legMat, -0.11, 0.21, 0);
       this.addBodyPart(this.visualRoot, legGeo, legMat, 0.11, 0.21, 0);
@@ -1636,7 +2158,7 @@ export class BossBot implements ProjectileTarget {
 
       // Iridescent hackle collar feathers
       const hackleGeo = this.trackGeometry(new THREE.ConeGeometry(0.075, 0.34, 5));
-      const hackleMats = [emeraldMat, violetMat, copperMat];
+      const hackleMats = [emeraldMat, violetMat, copperMat, cyanCrystalMat];
       for (let i = 0; i < 8; i++) {
         const angle = (i / 8) * Math.PI * 2;
         const spike = this.addBodyPart(
@@ -1652,25 +2174,66 @@ export class BossBot implements ProjectileTarget {
         spike.rotation.x = Math.cos(angle) * 0.7;
       }
 
-      // Crystalline prism tail crest
-      const shardGeo = this.trackGeometry(new THREE.ConeGeometry(0.08, 0.62, 4));
-      const shardMats = [cyanCrystalMat, violetMat, copperMat, violetMat, cyanCrystalMat];
-      for (let i = 0; i < 5; i++) {
-        const fan = (i - 2) * 0.28;
-        const shard = this.addBodyPart(
+      // Iridescent rainbow-plumage tail fan (9 fanned feathers)
+      const tailFeatherGeo = this.trackGeometry(new THREE.BoxGeometry(0.11, 0.025, 0.68));
+      const rainbowMats = [
+        emeraldMat,
+        cyanCrystalMat,
+        violetMat,
+        magentaMat,
+        copperMat,
+        magentaMat,
+        violetMat,
+        cyanCrystalMat,
+        emeraldMat,
+      ];
+      for (let i = 0; i < rainbowMats.length; i++) {
+        const fan = (i - 4) * 0.22;
+        const feather = this.addBodyPart(
           this.visualRoot,
-          shardGeo,
-          shardMats[i],
-          Math.sin(fan) * 0.24,
-          0.74,
+          tailFeatherGeo,
+          rainbowMats[i],
+          Math.sin(fan) * 0.32,
+          0.72 + Math.cos(fan) * 0.1,
           -0.46,
           true
         );
-        shard.rotation.x = -0.95;
-        shard.rotation.z = -fan;
+        feather.rotation.x = 0.65;
+        feather.rotation.y = -fan * 0.85;
+        feather.rotation.z = -fan * 0.45;
       }
 
-      this.buildStandardWingPair(emeraldMat, copperMat, 0.66);
+      this.buildStandardWingPair(emeraldMat, violetMat, 0.66);
+
+      // Floating spinning prism octahedra around wings
+      this.prismOrbitGroup = new THREE.Group();
+      this.prismOrbitGroup.position.set(0, 0.72, 0.02);
+      const octGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.11, 0));
+      const octColors: Array<[number, number]> = [
+        [0x38bdf8, 0x0284c7],
+        [0xa855f7, 0x7e22ce],
+        [0x10b981, 0x047857],
+        [0xf59e0b, 0xb45309],
+        [0xec4899, 0xbe185d],
+        [0x22d3ee, 0x0891b2],
+      ];
+      for (let i = 0; i < octColors.length; i++) {
+        const ang = (i / octColors.length) * Math.PI * 2;
+        const [col, em] = octColors[i];
+        const octMat = this.createLambertMat(col, em, 0.65);
+        this.prismOctaMats.push(octMat);
+        const oct = this.addBodyPart(
+          this.prismOrbitGroup,
+          octGeo,
+          octMat,
+          Math.cos(ang) * 0.84,
+          (i % 2 === 0 ? 1 : -1) * 0.16,
+          Math.sin(ang) * 0.84,
+          true
+        );
+        this.prismOctahedra.push(oct);
+      }
+      this.visualRoot.add(this.prismOrbitGroup);
 
       // Shimmering Prism Shield sphere (hidden until 70% / 35% thresholds)
       const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.95, 1));
@@ -1700,12 +2263,13 @@ export class BossBot implements ProjectileTarget {
         0x881337,
         0.35
       );
+      const amberJetMat = this.createLambertMat(0xfbbf24, 0xf97316, 1.1, true, 0.86);
 
       this.addBodyPart(this.visualRoot, legGeo, legMat, -0.09, 0.21, 0);
       this.addBodyPart(this.visualRoot, legGeo, legMat, 0.09, 0.21, 0);
 
       const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.24, 10, 8));
-      torsoGeo.scale(0.88, 0.88, 1.35);
+      torsoGeo.scale(0.88, 0.88, 1.38);
       this.addBodyPart(this.visualRoot, torsoGeo, pearlMat, 0, 0.56, 0);
 
       const breastGeo = this.trackGeometry(new THREE.SphereGeometry(0.18, 10, 8));
@@ -1717,92 +2281,198 @@ export class BossBot implements ProjectileTarget {
       this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.07, 0.86, 0.31);
       this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.07, 0.86, 0.31);
 
-      this.buildStandardWingPair(pearlMat, rubyMat, 0.58);
+      // Sleek aerobatic twin-wing silhouettes + tail fin
+      const mainSweepGeo = this.trackGeometry(new THREE.BoxGeometry(0.6, 0.036, 0.22));
+      const subSweepGeo = this.trackGeometry(new THREE.BoxGeometry(0.42, 0.028, 0.15));
+      const jetConeGeo = this.trackGeometry(new THREE.ConeGeometry(0.052, 0.42, 7));
+      jetConeGeo.rotateX(-Math.PI / 2);
+
+      for (const side of [-1, 1] as const) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.2, 0.6, 0.04);
+
+        const mainWing = new THREE.Mesh(mainSweepGeo, pearlMat);
+        mainWing.position.set(side * 0.28, 0.04, -0.04);
+        mainWing.rotation.y = -side * 0.26;
+        pivot.add(mainWing);
+
+        const subWing = new THREE.Mesh(subSweepGeo, rubyMat);
+        subWing.position.set(side * 0.22, -0.08, -0.1);
+        subWing.rotation.y = -side * 0.32;
+        pivot.add(subWing);
+
+        const jet = new THREE.Mesh(jetConeGeo, amberJetMat);
+        jet.position.set(side * 0.46, 0.02, -0.28);
+        jet.raycast = NOOP_RAYCAST;
+        pivot.add(jet);
+        this.jetTrails.push(jet);
+
+        this.visualRoot.add(pivot);
+        if (side < 0) this.leftWings.push(pivot);
+        else this.rightWings.push(pivot);
+      }
+
+      const finGeo = this.trackGeometry(new THREE.BoxGeometry(0.032, 0.22, 0.26));
+      const tailFin = this.addBodyPart(this.visualRoot, finGeo, rubyMat, 0, 0.72, -0.34, true);
+      tailFin.rotation.x = -0.32;
 
       // Acrobat ribbon streamers
       const ribbonGeo = this.trackGeometry(new THREE.BoxGeometry(0.05, 0.018, 0.68));
       const leftRibbon = this.addBodyPart(
         this.visualRoot,
         ribbonGeo,
-        rubyMat,
+        amberJetMat,
         -0.38,
         0.58,
-        -0.32,
+        -0.38,
         true
       );
       const rightRibbon = this.addBodyPart(
         this.visualRoot,
         ribbonGeo,
-        rubyMat,
+        amberJetMat,
         0.38,
         0.58,
-        -0.32,
+        -0.38,
         true
       );
       this.ribbonStreamers.push(leftRibbon, rightRibbon);
       return;
     }
 
-    // THE ARCHANGEL (Wave 36 Final Boss)
-    const bronzeMat = this.createLambertMat(0x5c3a21, 0x29170a, 0.25);
-    const copperMat = this.createLambertMat(0xb45309, 0x78350f, 0.35);
-    const holyGoldMat = this.createLambertMat(0xffd32a, 0xf59e0b, 0.75);
+    // THE ARCHANGEL (Wave 36 Final Boss) — Towering Golden & Ivory Seraphim Pigeon
+    const ivoryMat = this.createLambertMat(0xfefce8, 0xfef08a, 0.22);
+    const bronzeTrimMat = this.createLambertMat(0x92400e, 0x451a03, 0.28);
+    const holyGoldMat = this.createLambertMat(0xffd32a, 0xf59e0b, 0.8);
+    const solarEyeMat = this.createLambertMat(0xfffbeb, 0xfef08a, 1.5);
     this.haloMat = holyGoldMat;
 
-    this.addBodyPart(this.visualRoot, legGeo, legMat, -0.12, 0.22, 0);
-    this.addBodyPart(this.visualRoot, legGeo, legMat, 0.12, 0.22, 0);
+    this.addBodyPart(this.visualRoot, legGeo, holyGoldMat, -0.12, 0.22, 0);
+    this.addBodyPart(this.visualRoot, legGeo, holyGoldMat, 0.12, 0.22, 0);
 
-    const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.32, 12, 10));
-    torsoGeo.scale(0.95, 1.0, 1.35);
-    this.addBodyPart(this.visualRoot, torsoGeo, bronzeMat, 0, 0.68, 0);
+    const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.34, 14, 12));
+    torsoGeo.scale(0.98, 1.08, 1.32);
+    this.addBodyPart(this.visualRoot, torsoGeo, ivoryMat, 0, 0.72, 0);
 
-    const chestPlateGeo = this.trackGeometry(new THREE.SphereGeometry(0.24, 10, 8));
-    this.addBodyPart(this.visualRoot, chestPlateGeo, copperMat, 0, 0.72, 0.18);
+    // Gilded Seraphim breastplate & shoulder pauldrons
+    const chestPlateGeo = this.trackGeometry(new THREE.SphereGeometry(0.25, 12, 10));
+    chestPlateGeo.scale(1.05, 1.15, 0.8);
+    this.addBodyPart(this.visualRoot, chestPlateGeo, holyGoldMat, 0, 0.76, 0.2);
 
-    const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.17, 10, 8));
-    this.addBodyPart(this.visualRoot, headGeo, bronzeMat, 0, 1.08, 0.22);
-    this.addBodyPart(this.visualRoot, beakGeo, holyGoldMat, 0, 1.06, 0.38);
-    this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 1.1, 0.32);
-    this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 1.1, 0.32);
+    const pauldronGeo = this.trackGeometry(new THREE.SphereGeometry(0.14, 8, 8));
+    pauldronGeo.scale(1.25, 0.85, 1.15);
+    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, -0.29, 0.92, 0.04, true);
+    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, 0.29, 0.92, 0.04, true);
 
-    // Floating Golden Halo above head
-    const haloGeo = this.trackGeometry(new THREE.TorusGeometry(0.34, 0.038, 8, 22));
+    const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.18, 12, 10));
+    this.addBodyPart(this.visualRoot, headGeo, ivoryMat, 0, 1.14, 0.22);
+    this.addBodyPart(this.visualRoot, beakGeo, holyGoldMat, 0, 1.12, 0.39);
+
+    // Glowing solar eyes
+    const solarEyeGeo = this.trackGeometry(new THREE.SphereGeometry(0.038, 8, 8));
+    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, -0.095, 1.16, 0.34, true);
+    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, 0.095, 1.16, 0.34, true);
+
+    // Seraphim crown crest
+    const crownCrestGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.24, 6));
+    const crestCenter = this.addBodyPart(this.visualRoot, crownCrestGeo, holyGoldMat, 0, 1.36, 0.2, true);
+    crestCenter.rotation.x = -0.2;
+
+    // Multi-ring spinning golden halo (outer + 2 counter-rotating inner/tilted rings)
+    const outerHaloGeo = this.trackGeometry(new THREE.TorusGeometry(0.42, 0.038, 8, 28));
     this.haloMesh = this.addBodyPart(
       this.visualRoot,
-      haloGeo,
+      outerHaloGeo,
       holyGoldMat,
       0,
-      1.48,
+      1.56,
       0.16,
       true
     );
     this.haloMesh.rotation.x = Math.PI / 2;
 
-    // 6-Wing Golden Light Extensions (3 articulated light-blades per side)
-    const lightWingMat = this.createLambertMat(0xfde047, 0xffd32a, 0.9);
-    const bladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.76, 0.032, 0.18));
-    for (let i = 0; i < 3; i++) {
-      const yPos = 0.88 - i * 0.16;
-      const zPos = -0.06 - i * 0.1;
+    const midHaloGeo = this.trackGeometry(new THREE.TorusGeometry(0.3, 0.024, 8, 22));
+    const midRing = this.addBodyPart(this.haloMesh, midHaloGeo, solarEyeMat, 0, 0, 0, true);
+    this.archangelHaloRings.push(midRing);
 
-      const leftPivot = new THREE.Group();
-      leftPivot.position.set(-0.24, yPos, zPos);
-      const lBlade = new THREE.Mesh(bladeGeo, lightWingMat);
-      lBlade.position.x = -0.38;
-      lBlade.raycast = NOOP_RAYCAST;
-      leftPivot.add(lBlade);
-      this.visualRoot.add(leftPivot);
-      this.leftWings.push(leftPivot);
+    const innerHaloGeo = this.trackGeometry(new THREE.TorusGeometry(0.52, 0.02, 6, 24));
+    const innerRing = this.addBodyPart(this.haloMesh, innerHaloGeo, bronzeTrimMat, 0, 0, 0, true);
+    this.archangelHaloRings.push(innerRing);
 
-      const rightPivot = new THREE.Group();
-      rightPivot.position.set(0.24, yPos, zPos);
-      const rBlade = new THREE.Mesh(bladeGeo, lightWingMat);
-      rBlade.position.x = 0.38;
-      rBlade.raycast = NOOP_RAYCAST;
-      rightPivot.add(rBlade);
-      this.visualRoot.add(rightPivot);
-      this.rightWings.push(rightPivot);
+    const haloNodeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.045, 0));
+    for (let n = 0; n < 4; n++) {
+      const ang = (n / 4) * Math.PI * 2;
+      this.addBodyPart(
+        this.haloMesh,
+        haloNodeGeo,
+        solarEyeMat,
+        Math.cos(ang) * 0.42,
+        Math.sin(ang) * 0.42,
+        0,
+        true
+      );
     }
+
+    // 4 Articulated Angelic Wings (2 upper + 2 lower Seraphim pairs)
+    const primaryBladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.92, 0.038, 0.28));
+    const featherPlumeGeo = this.trackGeometry(new THREE.BoxGeometry(0.48, 0.028, 0.16));
+    const lowerWingConfigs = [
+      { y: 0.92, z: -0.04, span: 1.0 },
+      { y: 0.68, z: -0.14, span: 0.82 },
+    ];
+    for (let i = 0; i < lowerWingConfigs.length; i++) {
+      const cfg = lowerWingConfigs[i];
+      for (const side of [-1, 1] as const) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.26, cfg.y, cfg.z);
+
+        const main = new THREE.Mesh(primaryBladeGeo, ivoryMat);
+        main.scale.x = cfg.span;
+        main.position.x = side * 0.44 * cfg.span;
+        main.raycast = NOOP_RAYCAST;
+        pivot.add(main);
+
+        const goldEdge = new THREE.Mesh(featherPlumeGeo, holyGoldMat);
+        goldEdge.position.set(side * 0.78 * cfg.span, 0.015, -0.05);
+        goldEdge.rotation.y = -side * 0.22;
+        goldEdge.raycast = NOOP_RAYCAST;
+        pivot.add(goldEdge);
+
+        this.visualRoot.add(pivot);
+        if (side < 0) this.leftWings.push(pivot);
+        else this.rightWings.push(pivot);
+      }
+    }
+
+    // Large articulated Golden Greatsword held in right wing
+    this.swordPivotGroup = new THREE.Group();
+    this.swordPivotGroup.position.set(0.44, 0.84, 0.24);
+    this.visualRoot.add(this.swordPivotGroup);
+
+    this.swordBladeMat = this.createLambertMat(0xfef08a, 0xffd32a, 0.85);
+    const gripGeo = this.trackGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.32, 8));
+    this.addBodyPart(this.swordPivotGroup, gripGeo, bronzeTrimMat, 0, 0.02, 0, true);
+
+    const pommelGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.06, 0));
+    this.addBodyPart(this.swordPivotGroup, pommelGeo, holyGoldMat, 0, -0.16, 0, true);
+
+    const guardGeo = this.trackGeometry(new THREE.BoxGeometry(0.36, 0.055, 0.09));
+    this.addBodyPart(this.swordPivotGroup, guardGeo, holyGoldMat, 0, 0.2, 0, true);
+
+    const bladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.11, 1.32, 0.036));
+    this.addBodyPart(this.swordPivotGroup, bladeGeo, this.swordBladeMat, 0, 0.88, 0, true);
+
+    const bladeTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.075, 0.28, 4));
+    const tipMesh = this.addBodyPart(
+      this.swordPivotGroup,
+      bladeTipGeo,
+      this.swordBladeMat,
+      0,
+      1.68,
+      0,
+      true
+    );
+    tipMesh.rotation.y = Math.PI / 4;
   }
 
   private buildStandardWingPair(

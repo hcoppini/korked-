@@ -92,6 +92,7 @@ export interface VeniceMarketStallSpec {
   width?: number;
   depth?: number;
   isBouncePad: boolean;
+  hasGlassDisplay?: boolean;
 }
 
 export interface VeniceGondolaSpec {
@@ -124,67 +125,64 @@ export interface VeniceArchitecturalLayout {
  */
 export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
   canalColumnBounds: [
-    [16, 22], // gz 0
-    [16, 22], // gz 1
-    [16, 22], // gz 2
-    [16, 22], // gz 3
-    [16, 22], // gz 4
-    [16, 22], // gz 5
-    [16, 21], // gz 6
-    [16, 21], // gz 7
-    [16, 21], // gz 8
-    [15, 21], // gz 9
-    [15, 21], // gz 10
-    [15, 21], // gz 11
-    [15, 21], // gz 12
-    [15, 21], // gz 13
-    [15, 21], // gz 14
-    [15, 21], // gz 15
-    [15, 21], // gz 16
-    [15, 21], // gz 17
-    [15, 21], // gz 18
-    [15, 21], // gz 19
-    [15, 21], // gz 20
-    [15, 21], // gz 21
-    [15, 21], // gz 22
-    [15, 21], // gz 23
-    [15, 21], // gz 24
-    [15, 21], // gz 25
-    [16, 22], // gz 26
-    [16, 22], // gz 27
-    [16, 22], // gz 28
-    [16, 22], // gz 29
-    [17, 23], // gz 30
-    [17, 23], // gz 31
-    [17, 23], // gz 32
-    [17, 23], // gz 33
-    [17, 23], // gz 34
-    [17, 23], // gz 35
+    [17, 18], // gz 0
+    [17, 18], // gz 1
+    [17, 18], // gz 2
+    [17, 18], // gz 3
+    [17, 18], // gz 4
+    [17, 18], // gz 5
+    [17, 18], // gz 6
+    [17, 18], // gz 7
+    [17, 18], // gz 8
+    [17, 18], // gz 9
+    [17, 18], // gz 10
+    [17, 18], // gz 11
+    [17, 18], // gz 12
+    [17, 18], // gz 13
+    [17, 18], // gz 14
+    [17, 18], // gz 15
+    [17, 18], // gz 16
+    [17, 18], // gz 17
+    [17, 18], // gz 18
+    [17, 18], // gz 19
+    [17, 18], // gz 20
+    [17, 18], // gz 21
+    [17, 18], // gz 22
+    [17, 18], // gz 23
+    [17, 18], // gz 24
+    [17, 18], // gz 25
+    [17, 18], // gz 26
+    [17, 18], // gz 27
+    [17, 18], // gz 28
+    [17, 18], // gz 29
+    [17, 18], // gz 30
+    [17, 18], // gz 31
+    [17, 18], // gz 32
+    [17, 18], // gz 33
+    [17, 18], // gz 34
+    [17, 18], // gz 35
   ],
 
   waterSteps: [
-    { id: 'water_step_nw', gx0: 14, gz0: 9, gw: 1, gd: 5, dir: 'W', startY: -0.52, endY: 0.0, district: 'canal' },
-    { id: 'water_step_ne', gx0: 22, gz0: 9, gw: 1, gd: 5, dir: 'E', startY: -0.52, endY: 0.0, district: 'canal' },
-    { id: 'water_step_sw', gx0: 14, gz0: 21, gw: 1, gd: 5, dir: 'W', startY: -0.52, endY: 0.0, district: 'canal' },
-    { id: 'water_step_se', gx0: 22, gz0: 21, gw: 1, gd: 5, dir: 'E', startY: -0.52, endY: 0.0, district: 'canal' },
+    { id: 'water_step_nw', gx0: 16, gz0: 9, gw: 1, gd: 5, dir: 'W', startY: -0.52, endY: 0.0, district: 'canal' },
+    { id: 'water_step_ne', gx0: 19, gz0: 9, gw: 1, gd: 5, dir: 'E', startY: -0.52, endY: 0.0, district: 'canal' },
+    { id: 'water_step_sw', gx0: 16, gz0: 21, gw: 1, gd: 5, dir: 'W', startY: -0.52, endY: 0.0, district: 'canal' },
+    { id: 'water_step_se', gx0: 19, gz0: 21, gw: 1, gd: 5, dir: 'E', startY: -0.52, endY: 0.0, district: 'canal' },
   ],
 
   bridges: [
-    { id: 'bridge_north', gx0: 15, gz0: 4, gw: 9, gd: 2, peakY: 3.0, westY: 0.0, eastY: 0.0, style: 'ponte' },
-    { id: 'bridge_rialto', gx0: 13, gz0: 16, gw: 11, gd: 3, peakY: 6.0, westY: 6.0, eastY: 0.0, style: 'rialto' },
-    { id: 'bridge_south', gx0: 16, gz0: 30, gw: 9, gd: 2, peakY: 3.0, westY: 0.0, eastY: 0.0, style: 'ponte' },
+    { id: 'bridge_north', gx0: 14, gz0: 4, gw: 8, gd: 2, peakY: 2.8, westY: 0.0, eastY: 0.0, style: 'ponte' },
+    { id: 'bridge_rialto', gx0: 12, gz0: 16, gw: 12, gd: 3, peakY: 6.0, westY: 0.0, eastY: 0.0, style: 'rialto' },
+    { id: 'bridge_south', gx0: 14, gz0: 30, gw: 8, gd: 2, peakY: 2.8, westY: 0.0, eastY: 0.0, style: 'ponte' },
   ],
 
   terraces: [
-    // 3 intentional +6m flanking balconies
-    { id: 'terrace_rialto_west', gx0: 11, gz0: 16, gw: 2, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: '', district: 'canal' },
+    // 2 intentional +6m flanking balconies (Mercato & Piazza Loggia)
     { id: 'terrace_mercato_balcony', gx0: 8, gz0: 10, gw: 3, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: 'we', district: 'market' },
     { id: 'terrace_piazza_loggia', gx0: 29, gz0: 10, gw: 3, gd: 3, topY: 6.0, openUnderneath: true, balustradeEdges: 'ew', district: 'plaza' },
   ],
 
   stairs: [
-    { id: 'stair_rialto_nw', gx0: 11, gz0: 13, gw: 2, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'canal' },
-    { id: 'stair_rialto_sw', gx0: 11, gz0: 19, gw: 2, gd: 3, dir: 'N', startY: 0, endY: 6.0, balustrade: true, district: 'canal' },
     { id: 'stair_mercato_balcony', gx0: 8, gz0: 7, gw: 2, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'market' },
     { id: 'stair_piazza_loggia', gx0: 29, gz0: 7, gw: 2, gd: 3, dir: 'S', startY: 0, endY: 6.0, balustrade: true, district: 'plaza' },
   ],
@@ -560,25 +558,24 @@ export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
   ],
 
   stalls: [
-    // 4 ground-level Bounce Awnings (canal-side & Mercato balcony flank)
-    { id: 'stall_bounce_canal_nw', gx: 13, gz: 15, y: 0.0, yaw: 0, color: 'red', width: 3.4, depth: 3.4, isBouncePad: true },
-    { id: 'stall_bounce_canal_sw', gx: 13, gz: 20, y: 0.0, yaw: 0, color: 'teal', width: 3.4, depth: 3.4, isBouncePad: true },
-    { id: 'stall_bounce_canal_e', gx: 23, gz: 12, y: 0.0, yaw: 0, color: 'olive', width: 3.4, depth: 3.4, isBouncePad: true },
-    { id: 'stall_bounce_mercato', gx: 9, gz: 13, y: 0.0, yaw: 0, color: 'red', width: 3.4, depth: 3.4, isBouncePad: true },
+    // West Bank Mercato & Canal-side Mini-Market Stalls with Glass Displays & Striped Bounce Awnings
+    { id: 'stall_bounce_mercato_n', gx: 8.5, gz: 14.5, y: 0.0, yaw: Math.PI * 0.5, color: 'red', width: 3.2, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_bounce_mercato_s', gx: 8.5, gz: 20.5, y: 0.0, yaw: Math.PI * 0.5, color: 'teal', width: 3.2, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_bounce_canal_nw', gx: 13.5, gz: 13.5, y: 0.0, yaw: 0.0, color: 'olive', width: 3.2, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_bounce_canal_sw', gx: 13.5, gz: 21.5, y: 0.0, yaw: Math.PI, color: 'red', width: 3.2, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
 
-    // 7 angled Piazza Market Stalls framing the centerpiece fountain (gx: 27.5, gz: 17)
-    { id: 'stall_piazza_nw', gx: 24.5, gz: 13.5, y: 0.0, yaw: Math.PI * 0.25, color: 'red', width: 3.4, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_n', gx: 27.5, gz: 12.8, y: 0.0, yaw: 0.08, color: 'teal', width: 3.6, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_ne', gx: 30.8, gz: 13.4, y: 0.0, yaw: -Math.PI * 0.25, color: 'olive', width: 3.4, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_e', gx: 31.5, gz: 17.5, y: 0.0, yaw: Math.PI * 0.5, color: 'red', width: 3.4, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_se', gx: 30.8, gz: 20.5, y: 0.0, yaw: Math.PI * 0.25, color: 'teal', width: 3.4, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_s', gx: 28.2, gz: 22.8, y: 0.0, yaw: -0.08, color: 'olive', width: 3.6, depth: 2.6, isBouncePad: true },
-    { id: 'stall_piazza_sw', gx: 24.0, gz: 22.0, y: 0.0, yaw: -Math.PI * 0.25, color: 'red', width: 3.4, depth: 2.6, isBouncePad: true },
+    // 6 East Piazza Edge Mini-Market Stalls (gelato/pastries/champagne glass displays along piazza edges, clear of Rialto & main lanes)
+    { id: 'stall_piazza_nw', gx: 23.5, gz: 11.0, y: 0.0, yaw: 0.0, color: 'red', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_n', gx: 27.6, gz: 10.6, y: 0.0, yaw: 0.0, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_e_n', gx: 31.8, gz: 13.5, y: 0.0, yaw: -Math.PI * 0.5, color: 'olive', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_e_s', gx: 31.8, gz: 20.5, y: 0.0, yaw: -Math.PI * 0.5, color: 'red', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_se', gx: 29.8, gz: 24.2, y: 0.0, yaw: Math.PI, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_sw', gx: 24.5, gz: 24.2, y: 0.0, yaw: Math.PI, color: 'olive', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
   ],
 
   gondolas: [
-    { id: 'gondola_north_east', x: 14.0, z: -24.0, yaw: 0.08 },
-    { id: 'gondola_south_west', x: -10.0, z: 24.0, yaw: -0.06 },
+    { id: 'gondola_north_east', x: 1.5, z: -24.0, yaw: 0.06 },
+    { id: 'gondola_south_west', x: -1.5, z: 24.0, yaw: -0.06 },
   ],
 
   fountain: { gx: 27.5, gz: 17, radius: 4.8 },
@@ -684,16 +681,17 @@ const VENICE_TILES: readonly (readonly GridTileCode[])[] = buildVeniceTiles(VENI
 export const VENICE_PROPS: readonly WorldPropPlacement[] = [
   // 4 Murano Glass Chandelier targets (Rialto arch, North Bridge arch, South Bridge arch, Piazza Loggia ceiling)
   { id: 'venice_chandelier_rialto', kind: 'chandelier', gx: 18, gz: 17, y: 11.2 },
-  { id: 'venice_chandelier_north_bridge', kind: 'chandelier', gx: 19, gz: 4, y: 6.7 },
-  { id: 'venice_chandelier_south_bridge', kind: 'chandelier', gx: 20, gz: 30, y: 6.7 },
+  { id: 'venice_chandelier_north_bridge', kind: 'chandelier', gx: 18, gz: 4, y: 6.5 },
+  { id: 'venice_chandelier_south_bridge', kind: 'chandelier', gx: 18, gz: 30, y: 6.5 },
   { id: 'venice_chandelier_ne_portico', kind: 'chandelier', gx: 30, gz: 11, y: 4.6 },
 
-  // 5 angled wrought-iron Guild Sign ricochet mirrors
-  { id: 'venice_sign_mercato_n', kind: 'guild_sign', gx: 7, gz: 11, y: 2.2, yaw: Math.PI * 0.25 },
-  { id: 'venice_sign_mercato_s', kind: 'guild_sign', gx: 7, gz: 24, y: 2.2, yaw: -Math.PI * 0.25 },
-  { id: 'venice_sign_piazza_nw', kind: 'guild_sign', gx: 24, gz: 13, y: 2.2, yaw: Math.PI * 0.25 },
-  { id: 'venice_sign_piazza_se', kind: 'guild_sign', gx: 31, gz: 22, y: 2.2, yaw: -Math.PI * 0.75 },
-  { id: 'venice_sign_north_bridge', kind: 'guild_sign', gx: 14, gz: 4, y: 2.2, yaw: Math.PI * 0.5 },
+  // 6 Facade-Mounted wrought-iron Guild Sign ricochet mirrors (attached to building facades, clear of bridges & sightlines)
+  { id: 'venice_sign_mercato_n', kind: 'guild_sign', gx: 2, gz: 13, y: 2.6, yaw: Math.PI * 0.28 },
+  { id: 'venice_sign_mercato_s', kind: 'guild_sign', gx: 2, gz: 21, y: 2.6, yaw: -Math.PI * 0.28 },
+  { id: 'venice_sign_nw_campo', kind: 'guild_sign', gx: 12, gz: 7, y: 2.6, yaw: -Math.PI * 0.28 },
+  { id: 'venice_sign_sw_campo', kind: 'guild_sign', gx: 12, gz: 27, y: 2.6, yaw: Math.PI * 0.22 },
+  { id: 'venice_sign_piazza_ne', kind: 'guild_sign', gx: 33, gz: 11, y: 2.6, yaw: Math.PI * 0.72 },
+  { id: 'venice_sign_piazza_se', kind: 'guild_sign', gx: 33, gz: 23, y: 2.6, yaw: -Math.PI * 0.72 },
 
   // 3 Bronze Bell sonic knockback targets
   { id: 'venice_bell_nw_campanile', kind: 'bronze_bell', gx: 9, gz: 3, y: 2.0 },

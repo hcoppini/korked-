@@ -133,6 +133,7 @@ export class BotSteering {
   private probeNx: number = 0;
   private probeNz: number = 0;
   private readonly tmpDryBank: THREE.Vector3 = new THREE.Vector3();
+  private readonly tmpBridgeEntry: THREE.Vector3 = new THREE.Vector3();
 
   /** Set to true when steering detects a narrow jumpable canal ahead or needs to hop back onto a dry bank. */
   public wantsWaterJump: boolean = false;
@@ -189,12 +190,14 @@ export class BotSteering {
           continue;
         }
         const rampMeta = getRampMeta(arenaBox);
-        if (rampMeta) {
-          const rampY = evalRampSurfaceY(arenaBox, rampMeta, pos.x, pos.z);
-          if (arenaBox.isBridge && maxY <= rampY - (rampMeta.deckThickness ?? 0.55)) {
+        if (rampMeta || arenaBox.isWalkable) {
+          const surfaceY = rampMeta
+            ? evalRampSurfaceY(arenaBox, rampMeta, pos.x, pos.z)
+            : arenaBox.box.max.y;
+          if (rampMeta && arenaBox.isBridge && maxY <= surfaceY - (rampMeta.deckThickness ?? 0.55)) {
             continue;
           }
-          if (pos.y + 0.48 >= rampY) {
+          if (pos.y + 0.85 >= surfaceY) {
             continue;
           }
         }
@@ -609,17 +612,11 @@ export class BotSteering {
           candX * this.lastUnstickDirX + candZ * this.lastUnstickDirZ > 0.85
             ? -1.5
             : 0;
-        const hazPenalty = this.probeHazardAlongDir(
-          pos.x,
-          pos.z,
-          groundY,
-          candX,
-          candZ,
-          2.2,
-          colliderSet
-        )
-          ? -25.0
-          : 0;
+        const hazPenalty =
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, candX, candZ, 1.4, colliderSet) ||
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, candX, candZ, 2.6, colliderSet)
+            ? -25.0
+            : 0;
         const score = clearDist * 6.0 + (dotDes > -0.2 ? 0.5 : 0) + sideTie + repeatPenalty + hazPenalty;
 
         if (score > bestScore) {
@@ -773,7 +770,7 @@ export class BotSteering {
       }
     }
 
-    // 4b. Smart Water & Hazard Avoidance (hop narrow canals or steer along embankments)
+    // 4b. Smart Water & Hazard Avoidance (route along bank toward nearest bridge crossing)
     const hazards = colliderSet.hazardZones;
     if (hazards && hazards.length > 0 && !this.isSupportedOverHazard(pos.x, pos.z, groundY, boxes)) {
       const standingHazard = this.findHazardAtXZ(pos.x, pos.z, groundY, hazards);
@@ -792,34 +789,63 @@ export class BotSteering {
       } else {
         const aheadHz =
           this.probeHazardAlongDir(pos.x, pos.z, groundY, steerX, steerZ, 1.2, colliderSet) ??
-          this.probeHazardAlongDir(pos.x, pos.z, groundY, steerX, steerZ, 2.3, colliderSet);
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, steerX, steerZ, 2.3, colliderSet) ??
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, steerX, steerZ, 3.4, colliderSet) ??
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, desX, desZ, 1.6, colliderSet) ??
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, desX, desZ, 2.8, colliderSet);
         if (aheadHz) {
-          const canJumpCanal =
-            aheadHz.kind === 'canal_water' &&
-            this.canHopAcrossCanal(pos.x, pos.z, steerX, steerZ, hazards, boxes);
-          if (canJumpCanal) {
-            this.wantsWaterJump = true;
-            this.waterJumpVelY = 7.8;
+          const hb = aheadHz.bounds;
+          const probeX = pos.x + steerX * 1.6;
+          const probeZ = pos.z + steerZ * 1.6;
+          const dMinX = Math.abs(probeX - hb.min.x);
+          const dMaxX = Math.abs(hb.max.x - probeX);
+          const dMinZ = Math.abs(probeZ - hb.min.z);
+          const dMaxZ = Math.abs(hb.max.z - probeZ);
+          let hnxOut = 0;
+          let hnzOut = 0;
+          if (dMinX <= dMaxX && dMinX <= dMinZ && dMinX <= dMaxZ) {
+            hnxOut = -1;
+          } else if (dMaxX <= dMinZ && dMaxX <= dMaxZ) {
+            hnxOut = 1;
+          } else if (dMinZ <= dMaxZ) {
+            hnzOut = -1;
           } else {
-            // Steer smoothly along the canal bank toward the nearest crossing instead of entering water
-            const hb = aheadHz.bounds;
-            const probeX = pos.x + steerX * 1.6;
-            const probeZ = pos.z + steerZ * 1.6;
-            const dMinX = Math.abs(probeX - hb.min.x);
-            const dMaxX = Math.abs(hb.max.x - probeX);
-            const dMinZ = Math.abs(probeZ - hb.min.z);
-            const dMaxZ = Math.abs(hb.max.z - probeZ);
-            let hnxOut = 0;
-            let hnzOut = 0;
-            if (dMinX <= dMaxX && dMinX <= dMinZ && dMinX <= dMaxZ) {
-              hnxOut = -1;
-            } else if (dMaxX <= dMinZ && dMaxX <= dMaxZ) {
-              hnxOut = 1;
-            } else if (dMinZ <= dMaxZ) {
-              hnzOut = -1;
+            hnzOut = 1;
+          }
+
+          if (
+            aheadHz.kind === 'canal_water' &&
+            this.findNearestBridgeEntry(
+              pos.x,
+              pos.z,
+              playerPos.x,
+              playerPos.z,
+              hb,
+              boxes,
+              this.tmpBridgeEntry
+            )
+          ) {
+            // Steer strongly along the dry bank toward the nearest bridge X/Z crossing
+            const toBx = this.tmpBridgeEntry.x - pos.x;
+            const toBz = this.tmpBridgeEntry.z - pos.z;
+            if (Math.abs(toBz) > 1.2) {
+              const bankDirZ = toBz > 0 ? 1 : -1;
+              steerX = hnxOut * 0.42;
+              steerZ = bankDirZ * 0.92 + hnzOut * 0.25;
             } else {
-              hnzOut = 1;
+              const bDist = Math.hypot(toBx, toBz);
+              if (bDist > 1e-4) {
+                steerX = toBx / bDist;
+                steerZ = toBz / bDist;
+              }
             }
+            const sLen = Math.hypot(steerX, steerZ);
+            if (sLen > 1e-4) {
+              steerX /= sLen;
+              steerZ /= sLen;
+            }
+          } else {
+            // Steer smoothly along the hazard edge away from water/abyss
             const t1X = -hnzOut;
             const t1Z = hnxOut;
             const t2X = hnzOut;
@@ -828,9 +854,8 @@ export class BotSteering {
             const dot2 = t2X * desX + t2Z * desZ;
             const tanX = dot1 >= dot2 ? t1X : t2X;
             const tanZ = dot1 >= dot2 ? t1Z : t2Z;
-            // Blend tangent with a slight outward bias away from the water edge
-            steerX = tanX * 0.85 + hnxOut * 0.35;
-            steerZ = tanZ * 0.85 + hnzOut * 0.35;
+            steerX = tanX * 0.85 + hnxOut * 0.45;
+            steerZ = tanZ * 0.85 + hnzOut * 0.45;
             const sLen = Math.hypot(steerX, steerZ);
             if (sLen > 1e-4) {
               steerX /= sLen;
@@ -849,7 +874,7 @@ export class BotSteering {
 
     // 6. 2-Pass Cylinder-vs-AABB resolution
     this.resolveCollisions(pos, velocity, colliderSet);
-    const rampY = sampleRampSurfaceY(pos.x, pos.z, groundY, colliderSet, 0.25);
+    const rampY = sampleRampSurfaceY(pos.x, pos.z, groundY, colliderSet, 0.45);
     pos.y = rampY !== null ? rampY : groundY;
     if (!this.wantsWaterJump) {
       velocity.y = 0;
@@ -917,39 +942,49 @@ export class BotSteering {
     return this.findHazardAtXZ(px, pz, y, hazards);
   }
 
-  private canHopAcrossCanal(
-    ox: number,
-    oz: number,
-    dx: number,
-    dz: number,
-    hazards: readonly HazardZone[],
-    boxes: ArenaBox[]
+  private findNearestBridgeEntry(
+    px: number,
+    pz: number,
+    targetX: number,
+    targetZ: number,
+    canalBounds: THREE.Box3,
+    boxes: ArenaBox[],
+    outEntry: THREE.Vector3
   ): boolean {
-    // A canal crossing is jumpable by a bot if dry unobstructed land lies within 3.5m..6.5m ahead
-    const checkDists = [3.5, 5.0, 6.5];
-    for (let k = 0; k < checkDists.length; k++) {
-      const d = checkDists[k];
-      const tx = ox + dx * d;
-      const tz = oz + dz * d;
-      if (this.findHazardAtXZ(tx, tz, 0, hazards) !== null) {
-        continue;
+    const canalMidX = (canalBounds.min.x + canalBounds.max.x) * 0.5;
+    const onWestBank = px < canalMidX;
+    let bestScore = Infinity;
+    let found = false;
+
+    for (let i = 0; i < boxes.length; i++) {
+      const ab = boxes[i];
+      if (!ab.isBridge || (!ab.isWalkable && !getRampMeta(ab))) continue;
+      const rampMeta = getRampMeta(ab);
+      const b = ab.box;
+      if (rampMeta && rampMeta.minY > 0.5) continue;
+      if (!rampMeta && b.min.y > 0.5) continue;
+
+      let entryX: number;
+      if (onWestBank) {
+        if (b.min.x >= canalBounds.min.x - 1.0) continue;
+        entryX = b.min.x - 0.8;
+      } else {
+        if (b.max.x <= canalBounds.max.x + 1.0) continue;
+        entryX = b.max.x + 0.8;
       }
-      let blocked = false;
-      for (let i = 0; i < boxes.length; i++) {
-        const ab = boxes[i];
-        if (ab.isFloor || ab.isWalkable || getRampMeta(ab)) continue;
-        const b = ab.box;
-        if (b.max.y <= 0.25 || b.min.y >= 1.35) continue;
-        if (tx >= b.min.x - 0.5 && tx <= b.max.x + 0.5 && tz >= b.min.z - 0.5 && tz <= b.max.z + 0.5) {
-          blocked = true;
-          break;
-        }
-      }
-      if (!blocked) {
-        return true;
+
+      const entryZ = (b.min.z + b.max.z) * 0.5;
+      const distBot = Math.hypot(entryX - px, entryZ - pz);
+      const distTarget = Math.hypot(targetX - entryX, targetZ - entryZ);
+      const score = distBot + distTarget * 0.35;
+      if (score < bestScore) {
+        bestScore = score;
+        outEntry.set(entryX, 0, entryZ);
+        found = true;
       }
     }
-    return false;
+
+    return found;
   }
 
   /**
@@ -977,12 +1012,14 @@ export class BotSteering {
         continue;
       }
       const rampMeta = getRampMeta(arenaBox);
-      if (rampMeta) {
-        const rampY = evalRampSurfaceY(arenaBox, rampMeta, ox, oz);
-        if (arenaBox.isBridge && maxY <= rampY - (rampMeta.deckThickness ?? 0.55)) {
+      if (rampMeta || arenaBox.isWalkable) {
+        const surfaceY = rampMeta
+          ? evalRampSurfaceY(arenaBox, rampMeta, ox, oz)
+          : arenaBox.box.max.y;
+        if (rampMeta && arenaBox.isBridge && maxY <= surfaceY - (rampMeta.deckThickness ?? 0.55)) {
           continue;
         }
-        if (minY + 0.35 >= rampY) {
+        if (minY + 0.7 >= surfaceY) {
           continue;
         }
       }

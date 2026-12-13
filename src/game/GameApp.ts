@@ -17,7 +17,10 @@ import {
   PARIS_MAP_BLUEPRINT,
   createParisLandmarkGroup,
 } from './world/ParisMapBlueprint.js';
-import { CATHEDRAL_MAP_BLUEPRINT } from './world/CathedralMapBlueprint.js';
+import {
+  NEW_YORK_MAP_BLUEPRINT,
+  createNewYorkLandmarkGroup,
+} from './world/NewYorkMapBlueprint.js';
 import { Player } from './entities/Player.js';
 import { Bot, type ThermalHighlightState } from './entities/Bot.js';
 import {
@@ -38,6 +41,7 @@ import {
   type BossHudIndicator,
   type DraftCardView,
   type StragglerIndicator,
+  type WaveMutatorHudInfo,
 } from './ui/HUD.js';
 import {
   DEFAULT_WARDROBE_LOADOUT,
@@ -114,6 +118,50 @@ const KILL_TEXT: Record<KillSource, (pts: number) => string> = {
 };
 
 const STYLE_RANKS = ['STRADA', 'FIZZY', 'BANKED', 'VELOCITA', 'UNCORKED!'] as const;
+
+type WaveMutatorId =
+  | 'turbo_flock'
+  | 'keg_overload'
+  | 'updraft_gust'
+  | 'ricochet_fever'
+  | 'bread_ambush';
+
+interface WaveMutatorMeta extends WaveMutatorHudInfo {
+  id: WaveMutatorId;
+}
+
+const WAVE_MUTATORS: readonly WaveMutatorMeta[] = [
+  {
+    id: 'turbo_flock',
+    name: 'TURBO FLOCK',
+    effect: '+22% enemy speed, +30% score',
+    accentColor: '#f97316',
+  },
+  {
+    id: 'keg_overload',
+    name: 'KEG OVERLOAD',
+    effect: 'Extra explosive Fizz Coolers & faster cooler respawn',
+    accentColor: '#34d399',
+  },
+  {
+    id: 'updraft_gust',
+    name: 'SKYLINE GUST',
+    effect: '+20% jump & air-flap lift for aerial trick shots',
+    accentColor: '#38bdf8',
+  },
+  {
+    id: 'ricochet_fever',
+    name: 'RICOCHET FEVER',
+    effect: 'Bank shots deal +35% damage & 2x Style Heat',
+    accentColor: '#ffd32a',
+  },
+  {
+    id: 'bread_ambush',
+    name: 'BREAD AMBUSH',
+    effect: 'Double Golden Feather drops & aggressive flankers',
+    accentColor: '#f59e0b',
+  },
+];
 
 // Scratch objects (zero hot-loop allocations)
 const _toBot = new THREE.Vector3();
@@ -310,6 +358,19 @@ export class GameApp {
   private readonly playerTarget: ProjectileTarget;
   private readonly hud: HUD;
   private parisLandmarkGroup: THREE.Group | null = null;
+  private newYorkLandmarkGroup: THREE.Group | null = null;
+  private archangelSkyArenaGroup: THREE.Group | null = null;
+  private archangelSkyArenaMounted = false;
+  private readonly archangelSkyArenaColliderMeshes: THREE.Object3D[] = [];
+  private readonly archangelSkyArenaBankMeshes: THREE.Object3D[] = [];
+  private readonly archangelSkyArenaBoxIds = new Set<string>();
+  private readonly archangelSkyArenaClouds: THREE.Group[] = [];
+  private archangelSkyArenaSavedCeilingY = 19.0;
+  private readonly minorAngelBotIds = new Set<string>();
+  private minorAngelHaloGeo: THREE.TorusGeometry | null = null;
+  private minorAngelWingGeo: THREE.BoxGeometry | null = null;
+  private minorAngelGoldMat: THREE.MeshLambertMaterial | null = null;
+  private minorAngelIvoryMat: THREE.MeshLambertMaterial | null = null;
 
   private readonly playerCorks: CorkProjectile[] = [];
   private readonly botCorks: CorkProjectile[] = [];
@@ -396,6 +457,14 @@ export class GameApp {
   private waveTotalToSpawn = 0;
   private waveSpawnedCount = 0;
   private waveIntermissionTimer = 0;
+  private pendingInitialSquadCount = 0;
+
+  private readonly baseRicochetDamage = GameConfig.combat.ricochetDamage;
+  private activeMutator: WaveMutatorMeta | null = null;
+  private lastMutatorId: WaveMutatorId | null = null;
+  private readonly mutatorKegIds = new Set<string>();
+  private breadAmbushKillCounter = 0;
+  private isSpawningDoubleFeather = false;
 
   private styleHeat = 0; // 0..100
   private styleMultiplier = 1;
@@ -425,12 +494,23 @@ export class GameApp {
   private readonly bossIntroSavedLookAt = new THREE.Vector3();
   private readonly bossIntroHeroCamPos = new THREE.Vector3();
   private readonly bossIntroHeroLookAt = new THREE.Vector3();
-  private bossIntroFlavor: WorldId = 'venice';
+  private bossIntroFlavor: WorldId | 'archangel' = 'venice';
   private bossIntroKicker = '';
   private bossIntroShakeTimer = 0;
   private bossIntroJustSkippedTimer = 0;
   private bossIntroSavedFizz = 100;
   private bossIntroSavedHasCork = true;
+  private ascensionLightBeamMesh: THREE.Mesh | null = null;
+  private ascensionLightBeamMat: THREE.MeshBasicMaterial | null = null;
+  private readonly ascensionPlayerStartPos = new THREE.Vector3();
+
+  // Boss Defeat Reward Showcase state machine
+  private bossRewardActive = false;
+  private bossRewardTimer = 0;
+  private bossRewardElapsed = 0;
+  private bossRewardPendingWave = 0;
+  private bossRewardPendingDraft = false;
+  private bossRewardWasArchangel = false;
 
   // Intro Fly-In cutscene state machine (2.6s, skippable)
   private introFlyInActive = false;
@@ -546,8 +626,22 @@ export class GameApp {
         onRushStart: () => audioSynth.playRushStart(),
       },
       events: {
-        onJump: () => audioSynth.playJump(),
+        onJump: () => {
+          if (this.activeMutator?.id === 'updraft_gust') {
+            this.player.velocity.y = Math.max(
+              this.player.velocity.y,
+              GameConfig.player.jumpForce * 1.2
+            );
+          }
+          audioSynth.playJump();
+        },
         onFlap: () => {
+          if (this.activeMutator?.id === 'updraft_gust') {
+            this.player.velocity.y = Math.max(
+              this.player.velocity.y,
+              GameConfig.player.flapForce * 1.2
+            );
+          }
           audioSynth.playFlap();
           _burstPos.copy(this.player.position);
           _burstPos.y -= GameConfig.player.cameraHeight * 0.6;
@@ -783,6 +877,10 @@ export class GameApp {
           this.skipBossIntroCutscene();
           return;
         }
+        if (this.bossRewardActive && this.bossRewardElapsed >= 0.25) {
+          this.dismissBossRewardOverlay();
+          return;
+        }
       }
       if (
         button === 0 &&
@@ -808,6 +906,10 @@ export class GameApp {
       }
       if (this.bossIntroActive && this.bossIntroElapsed >= 0.15) {
         this.skipBossIntroCutscene();
+        return;
+      }
+      if (this.bossRewardActive && this.bossRewardElapsed >= 0.25) {
+        this.dismissBossRewardOverlay();
       }
     });
 
@@ -832,6 +934,10 @@ export class GameApp {
         }
         if (this.bossIntroActive) {
           this.skipBossIntroCutscene();
+          return;
+        }
+        if (this.bossRewardActive) {
+          this.dismissBossRewardOverlay();
           return;
         }
         if (this.pendingSwapCard !== null) {
@@ -1008,6 +1114,11 @@ export class GameApp {
         onWardrobeUnlockRequest: (_item) => {
           // Reserved hook for future Poki/CrazyGames coin or rewarded-ad unlocks.
         },
+        onDismissBossReward: () => {
+          if (this.bossRewardActive && this.bossRewardElapsed >= 0.2) {
+            this.dismissBossRewardOverlay();
+          }
+        },
       },
       {
         fov: initialFov,
@@ -1024,18 +1135,21 @@ export class GameApp {
   }
 
   private syncPlayerModelVisibility(): void {
+    const isArchangelCutscene =
+      this.bossIntroActive && this.bossIntroFlavor === 'archangel';
     const inCutscene =
       this.introFlyInActive || this.bossIntroActive || this.worldTransitionActive;
     const showThirdPerson =
       this.screen === 'title' ||
       this.screen === 'dead' ||
       this.introFlyInActive ||
-      this.worldTransitionActive;
+      this.worldTransitionActive ||
+      isArchangelCutscene;
 
     this.playerWorldModel.group.visible = showThirdPerson;
     this.renderer.setLocalPlayerThirdPersonVisible(showThirdPerson);
     this.viewmodel.setVisible(
-      this.screen !== 'title' && this.screen !== 'dead' && !inCutscene
+      this.screen !== 'title' && this.screen !== 'dead' && !inCutscene && !this.bossRewardActive
     );
   }
 
@@ -1098,8 +1212,7 @@ export class GameApp {
     this.setScreen('title');
     this.hideRicochetPreview();
 
-    // Ambient distant pigeons waddling in the sunlit piazza below
-    const deckY = this.currentWorldId === 'cathedral' ? 0.4 : 1.45;
+    // Ambient distant pigeons waddling in the sunlit piazza / boulevard / rooftop below
     const ambientPos =
       this.currentWorldId === 'venice'
         ? [
@@ -1107,11 +1220,17 @@ export class GameApp {
             new THREE.Vector3(34, 0, 6),
             new THREE.Vector3(2, -0.52, -16),
           ]
-        : [
-            new THREE.Vector3(-4.5, deckY, -2.5),
-            new THREE.Vector3(5.2, deckY, 3.0),
-            new THREE.Vector3(-3.0, deckY, 5.0),
-          ];
+        : this.currentWorldId === 'newyork'
+          ? [
+              new THREE.Vector3(-14.6, 0.0, -14.6),
+              new THREE.Vector3(14.6, 0.0, -14.6),
+              new THREE.Vector3(21.9, 0.0, 21.9),
+            ]
+          : [
+              new THREE.Vector3(-5.0, 0.08, -4.5),
+              new THREE.Vector3(5.2, 0.08, 3.0),
+              new THREE.Vector3(-3.5, 0.08, 5.5),
+            ];
     const roles: BotRole[] = ['runner', 'lobber', 'runner'];
     for (let i = 0; i < ambientPos.length; i++) {
       this.createBot(ambientPos[i], roles[i], false);
@@ -1297,18 +1416,18 @@ export class GameApp {
   private getWorldBlueprintForWave(wave: number): WorldGridBlueprint {
     if (wave <= 12) return VENICE_MAP_BLUEPRINT;
     if (wave <= 24) return PARIS_MAP_BLUEPRINT;
-    return CATHEDRAL_MAP_BLUEPRINT;
+    return NEW_YORK_MAP_BLUEPRINT;
   }
 
   private getWorldBlueprintById(worldId: WorldId): WorldGridBlueprint {
     if (worldId === 'paris') return PARIS_MAP_BLUEPRINT;
-    if (worldId === 'cathedral') return CATHEDRAL_MAP_BLUEPRINT;
+    if (worldId === 'newyork') return NEW_YORK_MAP_BLUEPRINT;
     return VENICE_MAP_BLUEPRINT;
   }
 
   private getStartWaveForWorld(worldId: WorldId): number {
     if (worldId === 'paris') return 13;
-    if (worldId === 'cathedral') return 25;
+    if (worldId === 'newyork') return 25;
     return 1;
   }
 
@@ -1324,8 +1443,38 @@ export class GameApp {
     if (this.currentWorldId === 'venice') {
       return new THREE.Vector3(32, 0, 10);
     }
-    const deckY = this.currentWorldId === 'cathedral' ? 0.4 : 1.45;
-    return new THREE.Vector3(0, deckY, 2.5);
+    if (this.currentWorldId === 'newyork') {
+      return new THREE.Vector3(21.9, 0.05, 21.9);
+    }
+    return new THREE.Vector3(0, 0.08, 7.2);
+  }
+
+  private disposeLandmarkGroup(group: THREE.Group): void {
+    this.renderer.scene.remove(group);
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    const disposedTexs = new Set<THREE.Texture>();
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+        disposedGeos.add(mesh.geometry);
+        mesh.geometry.dispose();
+      }
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (!m) continue;
+        const map = (m as THREE.MeshBasicMaterial).map;
+        if (map && !disposedTexs.has(map)) {
+          disposedTexs.add(map);
+          map.dispose();
+        }
+        if (!disposedMats.has(m)) {
+          disposedMats.add(m);
+          m.dispose();
+        }
+      }
+    });
   }
 
   private mountParisLandmark(): void {
@@ -1338,28 +1487,297 @@ export class GameApp {
     if (!this.parisLandmarkGroup) return;
     const group = this.parisLandmarkGroup;
     this.parisLandmarkGroup = null;
-    this.renderer.scene.remove(group);
-    const disposedGeos = new Set<THREE.BufferGeometry>();
-    const disposedMats = new Set<THREE.Material>();
-    group.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
-        disposedGeos.add(mesh.geometry);
-        mesh.geometry.dispose();
-      }
-      if (Array.isArray(mesh.material)) {
-        for (const m of mesh.material) {
-          if (m && !disposedMats.has(m)) {
-            disposedMats.add(m);
-            m.dispose();
-          }
-        }
-      } else if (mesh.material && !disposedMats.has(mesh.material)) {
-        disposedMats.add(mesh.material);
-        mesh.material.dispose();
-      }
+    this.disposeLandmarkGroup(group);
+  }
+
+  private mountNewYorkLandmark(): void {
+    if (this.newYorkLandmarkGroup) return;
+    this.newYorkLandmarkGroup = createNewYorkLandmarkGroup();
+    this.renderer.scene.add(this.newYorkLandmarkGroup);
+  }
+
+  private unmountNewYorkLandmark(): void {
+    if (!this.newYorkLandmarkGroup) return;
+    const group = this.newYorkLandmarkGroup;
+    this.newYorkLandmarkGroup = null;
+    this.disposeLandmarkGroup(group);
+  }
+
+  private mountArchangelSkyArena(): void {
+    if (this.archangelSkyArenaMounted) return;
+    this.archangelSkyArenaMounted = true;
+    this.archangelSkyArenaSavedCeilingY = GameConfig.arena.safetyCeilingY;
+    GameConfig.arena.safetyCeilingY = 85.0;
+
+    const skyY = 42.0;
+    const arenaRadius = 26.0;
+    const group = new THREE.Group();
+    group.name = 'archangel_sky_arena';
+
+    // Radiant marble-and-gold circular battle platform (top surface at y = 42.0)
+    const marbleMat = new THREE.MeshLambertMaterial({
+      color: 0xf8fafc,
+      emissive: 0xfef3c7,
+      emissiveIntensity: 0.16,
     });
+    const goldMat = new THREE.MeshLambertMaterial({
+      color: 0xffd32a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.55,
+    });
+    const obeliskMarbleMat = new THREE.MeshLambertMaterial({
+      color: 0xfefce8,
+      emissive: 0xfde68a,
+      emissiveIntensity: 0.22,
+    });
+    const skyBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.18,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const cloudMat = new THREE.MeshLambertMaterial({
+      color: 0xfffbeb,
+      emissive: 0xfde68a,
+      emissiveIntensity: 0.25,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const invisibleColliderMat = new THREE.MeshBasicMaterial({ visible: false });
+
+    const deckGeo = new THREE.CylinderGeometry(arenaRadius, arenaRadius + 0.8, 1.6, 48);
+    const deckMesh = new THREE.Mesh(deckGeo, marbleMat);
+    deckMesh.position.set(0, skyY - 0.8, 0);
+    deckMesh.receiveShadow = true;
+    deckMesh.raycast = NOOP_RAYCAST;
+    group.add(deckMesh);
+
+    // Outer & inner inlaid golden rings
+    const outerRimGeo = new THREE.TorusGeometry(arenaRadius, 0.36, 10, 48);
+    outerRimGeo.rotateX(Math.PI / 2);
+    const outerRim = new THREE.Mesh(outerRimGeo, goldMat);
+    outerRim.position.set(0, skyY + 0.04, 0);
+    outerRim.raycast = NOOP_RAYCAST;
+    group.add(outerRim);
+
+    const midInlayGeo = new THREE.RingGeometry(13.4, 14.1, 48);
+    midInlayGeo.rotateX(-Math.PI / 2);
+    const midInlay = new THREE.Mesh(midInlayGeo, goldMat);
+    midInlay.position.set(0, skyY + 0.02, 0);
+    midInlay.raycast = NOOP_RAYCAST;
+    group.add(midInlay);
+
+    const centerSunGeo = new THREE.RingGeometry(3.2, 4.4, 8);
+    centerSunGeo.rotateX(-Math.PI / 2);
+    const centerSun = new THREE.Mesh(centerSunGeo, goldMat);
+    centerSun.position.set(0, skyY + 0.025, 0);
+    centerSun.raycast = NOOP_RAYCAST;
+    group.add(centerSun);
+
+    // Underside golden radiance halo visible from Manhattan below
+    const underConeGeo = new THREE.ConeGeometry(arenaRadius * 0.92, 10.0, 32, 1, true);
+    const underConeMat = new THREE.MeshBasicMaterial({
+      color: 0xffd32a,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const underCone = new THREE.Mesh(underConeGeo, underConeMat);
+    underCone.position.set(0, skyY - 6.6, 0);
+    underCone.raycast = NOOP_RAYCAST;
+    group.add(underCone);
+
+    // Walkable floor colliders covering the circular deck accurately
+    const floorSpans: Array<[string, number, number]> = [
+      ['sky_arena_floor_core', 36.5, 36.5],
+      ['sky_arena_floor_ns', 23.0, 49.5],
+      ['sky_arena_floor_ew', 49.5, 23.0],
+    ];
+    for (const [id, w, d] of floorSpans) {
+      const fGeo = new THREE.BoxGeometry(w, 1.6, d);
+      const fMesh = new THREE.Mesh(fGeo, invisibleColliderMat);
+      fMesh.name = id;
+      fMesh.position.set(0, skyY - 0.8, 0);
+      fMesh.userData = {
+        isFloor: true,
+        isWalkable: true,
+        isBankWall: false,
+        colliderId: id,
+      };
+      fMesh.updateWorldMatrix(true, true);
+      group.add(fMesh);
+      this.level.colliderSet.moveColliders.push(fMesh);
+      this.archangelSkyArenaColliderMeshes.push(fMesh);
+
+      const box = new THREE.Box3().setFromObject(fMesh);
+      this.level.colliderSet.arenaBoxes.push({
+        id,
+        box,
+        isBankWall: false,
+        isLowProp: false,
+        height: 1.6,
+        isFloor: true,
+        isWalkable: true,
+      });
+      this.archangelSkyArenaBoxIds.add(id);
+    }
+
+    // 6 Golden Obelisk cover pillars (also act as bank-shot walls)
+    const obeliskRadius = 13.8;
+    const shaftGeo = new THREE.BoxGeometry(2.2, 5.2, 2.2);
+    const plinthGeo = new THREE.BoxGeometry(2.7, 0.5, 2.7);
+    const collarGeo = new THREE.BoxGeometry(2.45, 0.28, 2.45);
+    const capGeo = new THREE.ConeGeometry(1.52, 1.8, 4);
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const ox = Math.cos(ang) * obeliskRadius;
+      const oz = Math.sin(ang) * obeliskRadius;
+      const id = `sky_arena_obelisk_${i}`;
+
+      const shaft = new THREE.Mesh(shaftGeo, obeliskMarbleMat);
+      shaft.name = id;
+      shaft.position.set(ox, skyY + 2.6, oz);
+      shaft.castShadow = true;
+      shaft.receiveShadow = true;
+      shaft.userData = {
+        isFloor: false,
+        isWalkable: false,
+        isBankWall: true,
+        isLowProp: false,
+        colliderId: id,
+      };
+      shaft.updateWorldMatrix(true, true);
+      group.add(shaft);
+
+      this.level.colliderSet.moveColliders.push(shaft);
+      this.level.colliderSet.bankWalls.push(shaft);
+      this.archangelSkyArenaColliderMeshes.push(shaft);
+      this.archangelSkyArenaBankMeshes.push(shaft);
+
+      const box = new THREE.Box3().setFromObject(shaft);
+      this.level.colliderSet.arenaBoxes.push({
+        id,
+        box,
+        isBankWall: true,
+        isLowProp: false,
+        height: 5.2,
+        isFloor: false,
+        isWalkable: false,
+      });
+      this.archangelSkyArenaBoxIds.add(id);
+
+      const plinth = new THREE.Mesh(plinthGeo, goldMat);
+      plinth.position.set(ox, skyY + 0.25, oz);
+      plinth.raycast = NOOP_RAYCAST;
+      group.add(plinth);
+
+      const collar = new THREE.Mesh(collarGeo, goldMat);
+      collar.position.set(ox, skyY + 5.15, oz);
+      collar.raycast = NOOP_RAYCAST;
+      group.add(collar);
+
+      const cap = new THREE.Mesh(capGeo, goldMat);
+      cap.position.set(ox, skyY + 6.15, oz);
+      cap.rotation.y = Math.PI / 4;
+      cap.raycast = NOOP_RAYCAST;
+      group.add(cap);
+    }
+
+    // 8 Golden Skybeams rising around perimeter
+    const beamGeo = new THREE.CylinderGeometry(0.55, 1.65, 36, 10, 1, true);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const beam = new THREE.Mesh(beamGeo, skyBeamMat);
+      beam.position.set(
+        Math.cos(ang) * (arenaRadius + 1.4),
+        skyY + 14.0,
+        Math.sin(ang) * (arenaRadius + 1.4)
+      );
+      beam.raycast = NOOP_RAYCAST;
+      group.add(beam);
+    }
+
+    // Drifting sunlit cloud rings
+    const puffGeo = new THREE.SphereGeometry(2.6, 10, 8);
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2;
+      const dist = 31.0 + (i % 3) * 5.2;
+      const cloud = new THREE.Group();
+      cloud.position.set(
+        Math.cos(ang) * dist,
+        skyY - 2.6 + (i % 4) * 1.4,
+        Math.sin(ang) * dist
+      );
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(puffGeo, cloudMat);
+        puff.position.set((p - 1) * 2.1, p === 1 ? 0.6 : 0, (p % 2) * 0.8);
+        puff.scale.set(1.25 - Math.abs(p - 1) * 0.2, 0.58, 1.0);
+        puff.raycast = NOOP_RAYCAST;
+        cloud.add(puff);
+      }
+      group.add(cloud);
+      this.archangelSkyArenaClouds.push(cloud);
+    }
+
+    this.archangelSkyArenaGroup = group;
+    this.renderer.scene.add(group);
+  }
+
+  private updateArchangelSkyArena(dt: number): void {
+    if (!this.archangelSkyArenaMounted || !this.archangelSkyArenaGroup) return;
+    const rotSpeed = 0.045 * dt;
+    const cosA = Math.cos(rotSpeed);
+    const sinA = Math.sin(rotSpeed);
+    for (let i = 0; i < this.archangelSkyArenaClouds.length; i++) {
+      const c = this.archangelSkyArenaClouds[i];
+      const nx = c.position.x * cosA - c.position.z * sinA;
+      const nz = c.position.x * sinA + c.position.z * cosA;
+      c.position.x = nx;
+      c.position.z = nz;
+    }
+  }
+
+  private unmountArchangelSkyArena(): void {
+    if (!this.archangelSkyArenaMounted) return;
+    this.archangelSkyArenaMounted = false;
+    GameConfig.arena.safetyCeilingY = this.archangelSkyArenaSavedCeilingY;
+
+    if (this.archangelSkyArenaColliderMeshes.length > 0) {
+      const set = new Set(this.archangelSkyArenaColliderMeshes);
+      const mc = this.level.colliderSet.moveColliders;
+      for (let i = mc.length - 1; i >= 0; i--) {
+        if (set.has(mc[i])) mc.splice(i, 1);
+      }
+      this.archangelSkyArenaColliderMeshes.length = 0;
+    }
+
+    if (this.archangelSkyArenaBankMeshes.length > 0) {
+      const set = new Set(this.archangelSkyArenaBankMeshes);
+      const bw = this.level.colliderSet.bankWalls;
+      for (let i = bw.length - 1; i >= 0; i--) {
+        if (set.has(bw[i])) bw.splice(i, 1);
+      }
+      this.archangelSkyArenaBankMeshes.length = 0;
+    }
+
+    if (this.archangelSkyArenaBoxIds.size > 0) {
+      const ab = this.level.colliderSet.arenaBoxes;
+      for (let i = ab.length - 1; i >= 0; i--) {
+        if (this.archangelSkyArenaBoxIds.has(ab[i].id)) {
+          ab.splice(i, 1);
+        }
+      }
+      this.archangelSkyArenaBoxIds.clear();
+    }
+
+    this.archangelSkyArenaClouds.length = 0;
+    if (this.archangelSkyArenaGroup) {
+      const group = this.archangelSkyArenaGroup;
+      this.archangelSkyArenaGroup = null;
+      this.disposeLandmarkGroup(group);
+    }
   }
 
   private resetEnvironmentFreezeEffects(): void {
@@ -1378,9 +1796,14 @@ export class GameApp {
     this.resetEnvironmentFreezeEffects();
     this.level.loadWorld(blueprint);
     if (blueprint.id === 'paris') {
+      this.unmountNewYorkLandmark();
       this.mountParisLandmark();
+    } else if (blueprint.id === 'newyork') {
+      this.unmountParisLandmark();
+      this.mountNewYorkLandmark();
     } else {
       this.unmountParisLandmark();
+      this.unmountNewYorkLandmark();
     }
     this.renderer.applyAtmosphere(blueprint.atmosphere, blueprint.id);
     this.rebuildCoolerTargets();
@@ -1425,9 +1848,11 @@ export class GameApp {
           crowns = Math.max(0, Math.round(parsed.crowns));
         }
         if (Array.isArray(parsed.unlockedWorlds)) {
-          for (const w of parsed.unlockedWorlds) {
-            if (w === 'venice' || w === 'paris' || w === 'cathedral') {
+          for (const w of parsed.unlockedWorlds as readonly string[]) {
+            if (w === 'venice' || w === 'paris' || w === 'newyork') {
               unlocked.add(w);
+            } else if (w === 'cathedral') {
+              unlocked.add('newyork');
             }
           }
         }
@@ -1440,7 +1865,7 @@ export class GameApp {
         if (parsed.archangelBeaten === true) {
           archangelBeaten = true;
           unlocked.add('paris');
-          unlocked.add('cathedral');
+          unlocked.add('newyork');
         }
       } catch {
         // Ignore malformed meta storage
@@ -1840,13 +2265,101 @@ export class GameApp {
   }
 
   private getWaveMaxConcurrent(): number {
-    if (this.gameMode === 'classic') return Math.min(8, 4 + this.wave);
+    if (this.gameMode === 'classic') return Math.min(10, 5 + this.wave);
     const waveInWorld = this.getWaveInWorld(this.wave);
     const t = (waveInWorld - 1) / Math.max(1, GameConfig.waves.wavesPerWorld - 1);
-    return Math.round(
+    const baseCap = Math.round(
       GameConfig.waves.minConcurrentCap +
         t * (GameConfig.waves.maxConcurrentCap - GameConfig.waves.minConcurrentCap)
     );
+    return this.activeMutator?.id === 'bread_ambush' && this.wave >= 2
+      ? baseCap + 2
+      : baseCap;
+  }
+
+  private getWaveInitialSquadCount(): number {
+    if (this.waveTotalToSpawn <= 0) return 0;
+    if (this.gameMode === 'classic') {
+      return Math.min(this.waveTotalToSpawn, Math.min(8, 4 + this.wave));
+    }
+    const waveInWorld = this.getWaveInWorld(this.wave);
+    if (this.wave === 1) {
+      return Math.min(this.waveTotalToSpawn, GameConfig.waves.wave1InitialSquad);
+    }
+    if (this.wave === 2) {
+      return Math.min(this.waveTotalToSpawn, GameConfig.waves.wave2InitialSquad);
+    }
+    if (this.wave === 3) {
+      return Math.min(this.waveTotalToSpawn, GameConfig.waves.wave3InitialSquad);
+    }
+    return Math.min(
+      this.waveTotalToSpawn,
+      GameConfig.waves.maxInitialSquad,
+      6 + waveInWorld
+    );
+  }
+
+  private getWaveScoreMultiplier(): number {
+    return this.activeMutator?.id === 'turbo_flock' ? 1.3 : 1.0;
+  }
+
+  private getStyleHeatMultiplier(isBankEvent: boolean): number {
+    return isBankEvent && this.activeMutator?.id === 'ricochet_fever' ? 2 : 1;
+  }
+
+  private resetWaveMutator(clearKegs: boolean = true): void {
+    GameConfig.combat.ricochetDamage = this.baseRicochetDamage;
+    if (clearKegs && this.mutatorKegIds.size > 0) {
+      for (let i = this.miniKegs.length - 1; i >= 0; i--) {
+        const keg = this.miniKegs[i];
+        if (this.mutatorKegIds.has(keg.id)) {
+          keg.alive = false;
+          this.renderer.scene.remove(keg.mesh);
+          this.miniKegs.splice(i, 1);
+        }
+      }
+      this.mutatorKegIds.clear();
+    }
+    this.activeMutator = null;
+    this.breadAmbushKillCounter = 0;
+    this.hud.updateWaveMutator(null);
+  }
+
+  private rollAndApplyWaveMutator(): void {
+    if (this.wave < 2 || this.activeBosses.length > 0) {
+      this.activeMutator = null;
+      this.hud.updateWaveMutator(null);
+      return;
+    }
+    const candidates = WAVE_MUTATORS.filter((m) => m.id !== this.lastMutatorId);
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    this.activeMutator = picked;
+    this.lastMutatorId = picked.id;
+
+    if (picked.id === 'ricochet_fever') {
+      GameConfig.combat.ricochetDamage = Math.round(this.baseRicochetDamage * 1.35);
+    } else if (picked.id === 'keg_overload') {
+      for (const cooler of this.level.fizzCoolers) {
+        if (!cooler.alive) {
+          cooler.respawn();
+        }
+      }
+      const avoid: THREE.Vector3[] = [this.player.position];
+      for (const cooler of this.level.fizzCoolers) {
+        avoid.push(cooler.position);
+      }
+      for (let i = 0; i < 5; i++) {
+        let spot = this.pickArchitecturalSpawn(avoid, false);
+        if (spot.y > 0.25) {
+          spot = this.level.getSafeSpawnPoint(avoid, 10.0);
+        }
+        const keg = this.spawnMiniKeg(spot);
+        this.mutatorKegIds.add(keg.id);
+        avoid.push(spot);
+      }
+    }
+
+    this.hud.updateWaveMutator(this.activeMutator);
   }
 
   private pickRoleForWave(spawnIndex: number): BotRole {
@@ -1854,21 +2367,34 @@ export class GameApp {
       return 'lobber';
     }
     if (this.wave <= 1) {
-      // Wave 1: 80% Runners + 20% Lobbers
-      return spawnIndex % 5 === 3 ? 'lobber' : 'runner';
+      // Wave 1: 60% aggressive Runners + 40% flanking Strafe-shooter Lobbers (all 100 HP)
+      return spawnIndex % 5 === 1 || spawnIndex % 5 === 3 ? 'lobber' : 'runner';
     }
-    if (this.wave === 2) {
-      return spawnIndex % 4 === 2 ? 'lobber' : 'runner';
-    }
-    // Wave 3+: ~60% Runners, ~20% Lobbers, ~10% Armored Enforcers, ~10% Sniper Gulls (capped at 2 alive)
+
     let aliveSnipers = 0;
     for (let i = 0; i < this.bots.length; i++) {
       if (!this.bots[i].isDead && this.bots[i].role === 'sniper') {
         aliveSnipers++;
       }
     }
+
     const roll = spawnIndex % 10;
-    if (roll === 9) return 'enforcer';
+    if (this.activeMutator?.id === 'bread_ambush') {
+      if (roll === 9) return 'enforcer';
+      if (roll === 3 || roll === 7) return 'lobber';
+      return 'runner';
+    }
+
+    if (this.wave === 2) {
+      // Wave 2: Runners (~50%), Lobbers (~25%), early Enforcers (~15%), 1 Sniper
+      if (roll === 5 || roll === 9) return 'enforcer';
+      if (roll === 4 && aliveSnipers < 1) return 'sniper';
+      if (roll === 2 || roll === 7) return 'lobber';
+      return 'runner';
+    }
+
+    // Wave 3+: ~50% Runners, ~20% Lobbers, ~20% Armored Enforcers, ~10% Sniper Gulls (capped at 2 alive)
+    if (roll === 5 || roll === 9) return 'enforcer';
     if (roll === 4 && aliveSnipers < 2) return 'sniper';
     if (roll === 2 || roll === 7) return 'lobber';
     return 'runner';
@@ -1944,25 +2470,7 @@ export class GameApp {
     return { pos: farthest.pos.clone(), inwardYaw: farthest.inwardYaw };
   }
 
-  private updateWaveTrickleSpawner(worldDt: number): void {
-    if (this.wave <= 0 || this.isAwaitingPerkPick) return;
-
-    if (this.waveStartGraceTimer > 0) {
-      this.waveStartGraceTimer = Math.max(0, this.waveStartGraceTimer - worldDt);
-      if (this.waveStartGraceTimer > 0) return;
-      this.isIntermission = false;
-    }
-
-    if (this.waveSpawnedCount >= this.waveTotalToSpawn) return;
-
-    this.waveSpawnTimer -= worldDt;
-    if (this.bots.length >= this.getWaveMaxConcurrent()) {
-      this.waveSpawnTimer = Math.max(0, this.waveSpawnTimer);
-      return;
-    }
-
-    if (this.waveSpawnTimer > 0) return;
-
+  private spawnSingleWaveBot(): void {
     const waveInWorld = this.getWaveInWorld(this.wave);
     const isFrenzy =
       this.gameMode === 'survival' &&
@@ -1991,6 +2499,13 @@ export class GameApp {
         spawnPos = gate.pos;
         inwardYaw = gate.inwardYaw;
       }
+    } else if (
+      this.activeMutator?.id === 'bread_ambush' &&
+      this.wave >= 2 &&
+      role === 'runner' &&
+      this.waveSpawnedCount % 2 === 1
+    ) {
+      spawnPos = this.pickArchitecturalSpawn(avoid, true);
     } else {
       const gate = this.pickPerimeterGateSpawn(avoid);
       spawnPos = gate.pos;
@@ -2003,7 +2518,59 @@ export class GameApp {
     }
     this.currentPackBotIds.add(bot.id);
     this.waveSpawnedCount += 1;
-    this.waveSpawnTimer = Math.max(0.30, 0.62 - waveInWorld * 0.024);
+  }
+
+  private spawnInitialSquad(count: number): void {
+    const cap = Math.min(
+      count,
+      Math.max(0, this.waveTotalToSpawn - this.waveSpawnedCount),
+      Math.max(0, this.getWaveMaxConcurrent() - this.bots.length)
+    );
+    for (let i = 0; i < cap; i++) {
+      this.spawnSingleWaveBot();
+    }
+    const waveInWorld = this.getWaveInWorld(this.wave);
+    const baseInterval = Math.max(
+      0.28,
+      GameConfig.bots.trickleIntervalSec - (waveInWorld - 1) * 0.025
+    );
+    this.waveSpawnTimer =
+      this.activeMutator?.id === 'bread_ambush' ? baseInterval * 0.82 : baseInterval;
+  }
+
+  private updateWaveTrickleSpawner(worldDt: number): void {
+    if (this.wave <= 0 || this.isAwaitingPerkPick) return;
+
+    if (this.waveStartGraceTimer > 0) {
+      this.waveStartGraceTimer = Math.max(0, this.waveStartGraceTimer - worldDt);
+      if (this.waveStartGraceTimer > 0) return;
+      this.isIntermission = false;
+      if (this.pendingInitialSquadCount > 0) {
+        const count = this.pendingInitialSquadCount;
+        this.pendingInitialSquadCount = 0;
+        this.spawnInitialSquad(count);
+        return;
+      }
+    }
+
+    if (this.waveSpawnedCount >= this.waveTotalToSpawn) return;
+
+    this.waveSpawnTimer -= worldDt;
+    if (this.bots.length >= this.getWaveMaxConcurrent()) {
+      this.waveSpawnTimer = Math.max(0, this.waveSpawnTimer);
+      return;
+    }
+
+    if (this.waveSpawnTimer > 0) return;
+
+    this.spawnSingleWaveBot();
+    const waveInWorld = this.getWaveInWorld(this.wave);
+    const baseInterval = Math.max(
+      0.28,
+      GameConfig.bots.trickleIntervalSec - (waveInWorld - 1) * 0.025
+    );
+    this.waveSpawnTimer =
+      this.activeMutator?.id === 'bread_ambush' ? baseInterval * 0.82 : baseInterval;
   }
 
   private startWave(
@@ -2070,6 +2637,7 @@ export class GameApp {
     }
 
     this.warmupBankMarker.visible = false;
+    this.resetWaveMutator();
     for (const boss of this.activeBosses) boss.dispose();
     this.activeBosses.length = 0;
     this.handledDeadBossIds.clear();
@@ -2085,9 +2653,10 @@ export class GameApp {
       (this.wave % 5 === 0 || waveInWorld === 12);
     this.waveTotalToSpawn =
       this.gameMode === 'classic'
-        ? 5 + this.wave * 2
-        : 12 + waveInWorld * 2 + worldIndex * 3;
+        ? 6 + this.wave * 2
+        : 14 + waveInWorld * 2 + worldIndex * 3;
     this.waveSpawnedCount = 0;
+    this.pendingInitialSquadCount = 0;
     this.currentPackBotIds.clear();
     this.waveIntermissionTimer = 0;
     this.waveClearProcessed = false;
@@ -2124,15 +2693,29 @@ export class GameApp {
         bossBannerText = 'ELITE // TWIN ROLLER ACROBATS';
       } else if (this.wave === 36) {
         this.waveTotalToSpawn = 0;
+        this.mountArchangelSkyArena();
         this.spawnBoss('archangel', avoid);
         bossBannerText = 'FINAL BOSS // THE ARCHANGEL';
       }
     }
 
+    this.rollAndApplyWaveMutator();
+
+    const initialSquadCount = this.getWaveInitialSquadCount();
+    if (this.waveStartGraceTimer <= 0) {
+      this.spawnInitialSquad(initialSquadCount);
+    } else {
+      this.pendingInitialSquadCount = initialSquadCount;
+    }
+
     const totalWaveEntities = this.waveTotalToSpawn + this.waveBossInitialCount;
+    const remaining =
+      Math.max(0, this.waveTotalToSpawn - this.waveSpawnedCount) +
+      this.bots.length +
+      this.getAliveBossCount();
     this.hud.updateWaveProgress(
       this.wave,
-      totalWaveEntities,
+      remaining,
       totalWaveEntities,
       isFrenzy
     );
@@ -2147,7 +2730,7 @@ export class GameApp {
       if (bossBannerText && !startedBossIntro) {
         this.showStatusBanner(bossBannerText, 2800);
       } else if (!startedBossIntro) {
-        this.hud.showWaveBanner(this.wave, isFrenzy);
+        this.hud.showWaveBanner(this.wave, isFrenzy, this.activeMutator);
       }
       audioSynth.playWaveStart();
     }
@@ -2317,6 +2900,7 @@ export class GameApp {
 
   private startWarmupWave(announce: boolean = true): void {
     this.wave = 0;
+    this.resetWaveMutator();
     this.waveTotalToSpawn = 2;
     this.waveSpawnedCount = 2;
     this.currentPackBotIds.clear();
@@ -2441,8 +3025,11 @@ export class GameApp {
     avoid: readonly THREE.Vector3[],
     twinIndex?: number
   ): BossBot {
-    const gate = this.pickPerimeterGateSpawn(avoid);
-    const boss = new BossBot(this.renderer.scene, breed, gate.pos, {
+    const spawnPos =
+      breed === 'archangel' && this.archangelSkyArenaMounted
+        ? new THREE.Vector3(0, 42.0, -16.5)
+        : this.pickPerimeterGateSpawn(avoid).pos;
+    const boss = new BossBot(this.renderer.scene, breed, spawnPos, {
       particles: this.particles,
       twinIndex,
     });
@@ -2489,6 +3076,7 @@ export class GameApp {
     for (let i = this.bots.length - 1; i >= 0; i--) {
       const bot = this.bots[i];
       if (bot.isDead) {
+        this.minorAngelBotIds.delete(bot.id);
         this.activeAttackTokens.delete(bot.id);
         this.currentPackBotIds.delete(bot.id);
         this.stunnedBots.delete(bot.id);
@@ -2582,11 +3170,82 @@ export class GameApp {
   // Projectiles, Parry & Interactive Toys
   // ---------------------------------------------------------------------------
 
+  private handleBossSummonDecoys(
+    boss: BossBot,
+    positions: readonly THREE.Vector3[]
+  ): void {
+    if (boss.isDead || boss.breed !== 'archangel') return;
+
+    // Prune stale IDs and cap concurrent Minor Angels to keep Sky Arena readable
+    for (const id of this.minorAngelBotIds) {
+      if (!this.bots.some((b) => !b.isDead && b.id === id)) {
+        this.minorAngelBotIds.delete(id);
+      }
+    }
+    const maxMinorAngels = 5;
+    if (this.minorAngelBotIds.size >= maxMinorAngels) return;
+
+    if (!this.minorAngelHaloGeo) {
+      this.minorAngelHaloGeo = new THREE.TorusGeometry(0.26, 0.032, 8, 18);
+      this.minorAngelHaloGeo.rotateX(Math.PI / 2);
+      this.minorAngelWingGeo = new THREE.BoxGeometry(0.56, 0.032, 0.18);
+      this.minorAngelGoldMat = new THREE.MeshLambertMaterial({
+        color: 0xffd32a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.9,
+      });
+      this.minorAngelIvoryMat = new THREE.MeshLambertMaterial({
+        color: 0xfefce8,
+        emissive: 0xfef08a,
+        emissiveIntensity: 0.55,
+      });
+    }
+
+    const available = maxMinorAngels - this.minorAngelBotIds.size;
+    const spawnCount = Math.min(available, positions.length);
+    for (let i = 0; i < spawnCount; i++) {
+      const pos = positions[i];
+      const role: BotRole = i % 2 === 0 ? 'runner' : 'lobber';
+      const angel = this.createBot(pos, role, false);
+      this.minorAngelBotIds.add(angel.id);
+
+      // Attach radiant golden halo & ivory-gold seraphic wing extensions
+      const halo = new THREE.Mesh(this.minorAngelHaloGeo, this.minorAngelGoldMat!);
+      halo.position.set(0, 1.38, 0.16);
+      halo.raycast = NOOP_RAYCAST;
+      angel.mesh.add(halo);
+
+      const leftAngelWing = new THREE.Mesh(this.minorAngelWingGeo!, this.minorAngelIvoryMat!);
+      leftAngelWing.position.set(-0.46, 0.78, -0.04);
+      leftAngelWing.rotation.z = 0.38;
+      leftAngelWing.rotation.y = -0.22;
+      leftAngelWing.raycast = NOOP_RAYCAST;
+      angel.mesh.add(leftAngelWing);
+
+      const rightAngelWing = new THREE.Mesh(this.minorAngelWingGeo!, this.minorAngelIvoryMat!);
+      rightAngelWing.position.set(0.46, 0.78, -0.04);
+      rightAngelWing.rotation.z = -0.38;
+      rightAngelWing.rotation.y = 0.22;
+      rightAngelWing.raycast = NOOP_RAYCAST;
+      angel.mesh.add(rightAngelWing);
+
+      this.particles.emitFeatherBurst(pos, 12, 0xffd32a);
+    }
+
+    if (spawnCount > 0) {
+      audioSynth.playGoldenFeather();
+    }
+  }
+
   private spawnPlayerCork(
     origin: THREE.Vector3,
     direction: THREE.Vector3,
     mode: 'snap' | 'railgun' | 'classic'
   ): void {
+    if (this.bossRewardActive) {
+      this.player.reloadInstant();
+      return;
+    }
     if (
       this.introFlyInActive ||
       this.introFlyInJustSkippedTimer > 0 ||
@@ -2740,7 +3399,7 @@ export class GameApp {
             audioSynth.playBellDong();
             this.particles.emitBounceSpark(outcome.position, _wallNormal.set(0, -1, 0), 4);
             this.particles.emitFeatherBurst(outcome.position, 14, 0xffd32a);
-            this.addStyleHeat(35);
+            this.addStyleHeat(35 * this.getStyleHeatMultiplier(true));
             this.showStatusBanner('CHANDELIER JACKPOT // 100% FIZZ!');
           } else if (outcome?.kind === 'bronze_bell' && outcome.triggered) {
             audioSynth.playBellDong();
@@ -2772,12 +3431,12 @@ export class GameApp {
               this.recordPlayerHitOnBot(bot.id);
               this.stunBot(bot, 0.9);
             }
-            this.addStyleHeat(20);
+            this.addStyleHeat(20 * this.getStyleHeatMultiplier(true));
             this.hud.showHitmarker('parry');
           } else {
             audioSynth.playBellDong();
             this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, -1, 0), 3);
-            this.addStyleHeat(16);
+            this.addStyleHeat(16 * this.getStyleHeatMultiplier(true));
             if (this.hasPerk('tavern_jackpot')) {
               this.triggerTavernJackpot(hitPoint, cork.velocity);
             }
@@ -2787,7 +3446,7 @@ export class GameApp {
           // 2+ Bird Collateral -> 100% Fizz Pressure + Golden Feather Drop!
           this.player.refundFizz(GameConfig.combat.signKillFizzRefund);
           this.spawnGoldenFeather(hitPoint);
-          this.addStyleHeat(28);
+          this.addStyleHeat(28 * this.getStyleHeatMultiplier(true));
         },
         enableMagnetism:
           mode === 'prism_beam' ? true : mode !== 'snap' || (snapMaxBounces ?? 0) > 0,
@@ -3053,15 +3712,16 @@ export class GameApp {
     }
   }
 
-  private spawnGoldenFeather(at: THREE.Vector3): void {
-    if (this.gameMode === 'classic') return;
+  private spawnSingleGoldenFeather(at: THREE.Vector3): void {
     const feather = new GoldenFeather(this.renderer.scene, at, () => {
       audioSynth.playGoldenFeather();
       if (this.player.feathers < this.getPlayerMaxFeathers()) {
         this.player.feathers += 1;
         this.syncHudFeathers();
       } else {
-        this.score += 150 * this.styleMultiplier;
+        this.score += Math.round(
+          150 * this.styleMultiplier * this.getWaveScoreMultiplier()
+        );
         this.hud.updateScore(this.score);
         this.addStyleHeat(15);
       }
@@ -3076,6 +3736,23 @@ export class GameApp {
       }
     });
     this.goldenFeathers.push(feather);
+  }
+
+  private spawnGoldenFeather(at: THREE.Vector3): void {
+    if (this.gameMode === 'classic') return;
+    this.spawnSingleGoldenFeather(at);
+    if (this.activeMutator?.id === 'bread_ambush' && !this.isSpawningDoubleFeather) {
+      this.isSpawningDoubleFeather = true;
+      try {
+        const ang = Math.random() * Math.PI * 2;
+        const offsetAt = at
+          .clone()
+          .add(new THREE.Vector3(Math.cos(ang) * 0.75, 0.12, Math.sin(ang) * 0.75));
+        this.spawnSingleGoldenFeather(offsetAt);
+      } finally {
+        this.isSpawningDoubleFeather = false;
+      }
+    }
   }
 
   private applyRadialBlast(
@@ -3206,6 +3883,8 @@ export class GameApp {
     if (expressOwned) {
       cooler.respawnTimer = Math.min(cooler.respawnTimer, expressRank === 2 ? 2.5 : 4.0);
       this.triggerGoldProcFeedback('express_coolers', cooler.position);
+    } else if (this.activeMutator?.id === 'keg_overload') {
+      cooler.respawnTimer = Math.min(cooler.respawnTimer, 5.0);
     }
 
     audioSynth.playCoolerBurst();
@@ -3235,7 +3914,7 @@ export class GameApp {
     }
   }
 
-  private spawnMiniKeg(at: THREE.Vector3): void {
+  private spawnMiniKeg(at: THREE.Vector3): MiniKeg {
     const assets = ensurePerkPropAssets();
     this.miniKegSerial += 1;
     const id = `mini_keg_${this.miniKegSerial}`;
@@ -3282,6 +3961,7 @@ export class GameApp {
       },
     };
     this.miniKegs.push(keg);
+    return keg;
   }
 
   private detonateMiniKeg(keg: MiniKeg): void {
@@ -4155,7 +4835,9 @@ export class GameApp {
     } else if (hitBoss) {
       this.hud.showHitmarker(cork?.isParried ? 'parry' : 'normal');
       audioSynth.playHitmarker(false);
-      this.addStyleHeat(isRicochet ? 10 : 5);
+      this.addStyleHeat(
+        (isRicochet ? 10 : 5) * this.getStyleHeatMultiplier(isRicochet || bounceCount > 0)
+      );
     }
   }
 
@@ -4528,7 +5210,8 @@ export class GameApp {
     instantRepressurize: boolean,
     customNotification?: (pts: number) => string
   ): void {
-    const styleGain =
+    const isBank = source === 'ricochet' || source === 'railgun' || source === 'parry';
+    const baseStyleGain =
       source === 'parry'
         ? 35
         : source === 'railgun' || source === 'ricochet'
@@ -4536,14 +5219,22 @@ export class GameApp {
           : source === 'toothpick'
             ? 24
             : 14;
-    this.addStyleHeat(styleGain);
+    this.addStyleHeat(baseStyleGain * this.getStyleHeatMultiplier(isBank));
 
-    const pts = KILL_SCORE[source] * this.styleMultiplier;
-    const isBank = source === 'ricochet' || source === 'railgun' || source === 'parry';
+    const pts = Math.round(
+      KILL_SCORE[source] * this.styleMultiplier * this.getWaveScoreMultiplier()
+    );
 
     this.score += pts;
     this.kills += 1;
     if (isBank) this.bankKills += 1;
+
+    if (this.activeMutator?.id === 'bread_ambush' && source !== 'toothpick') {
+      this.breadAmbushKillCounter += 1;
+      if (this.breadAmbushKillCounter % 2 === 0) {
+        this.spawnGoldenFeather(at);
+      }
+    }
 
     this.hud.updateScore(this.score);
     const label = customNotification ? customNotification(pts) : KILL_TEXT[source](pts);
@@ -4784,8 +5475,19 @@ export class GameApp {
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
+    this.cancelBossRewardOverlay();
     this.clearArenaEntities();
     this.unmountParisLandmark();
+    this.unmountNewYorkLandmark();
+    this.unmountArchangelSkyArena();
+    this.minorAngelHaloGeo?.dispose();
+    this.minorAngelHaloGeo = null;
+    this.minorAngelWingGeo?.dispose();
+    this.minorAngelWingGeo = null;
+    this.minorAngelGoldMat?.dispose();
+    this.minorAngelGoldMat = null;
+    this.minorAngelIvoryMat?.dispose();
+    this.minorAngelIvoryMat = null;
     this.playerWorldModel.dispose();
     this.player.dispose();
     this.particles.dispose();
@@ -4796,6 +5498,9 @@ export class GameApp {
 
   private clearArenaEntities(): void {
     this.cancelBossIntroCutscene();
+    this.cancelBossRewardOverlay();
+    this.unmountArchangelSkyArena();
+    this.minorAngelBotIds.clear();
     for (const c of this.playerCorks) c.destroy(false);
     this.playerCorks.length = 0;
     for (const c of this.botCorks) c.destroy(false);
@@ -4847,7 +5552,10 @@ export class GameApp {
     this.waveClearProcessed = false;
     this.waveStartGraceTimer = 0;
     this.waveSpawnTimer = 0;
+    this.pendingInitialSquadCount = 0;
     this.decoyCooldownTimer = 0;
+    this.mutatorKegIds.clear();
+    this.resetWaveMutator(false);
     this.hud.hidePerkDraft();
     this.clearThermalHighlights();
     this.hud.updateInfraredVisor(false);
@@ -4873,6 +5581,7 @@ export class GameApp {
     this.level.resetToys();
 
     this.reviveUsedThisRun = false;
+    this.lastMutatorId = null;
     this.equippedPerks = [];
     this.activePerks = [];
     this.pendingSwapCard = null;
@@ -5038,6 +5747,8 @@ export class GameApp {
     if (this.perkBannerTimeoutId !== null) {
       window.clearTimeout(this.perkBannerTimeoutId);
     }
+    bannerEl.classList.remove('has-mutator');
+    bannerEl.style.removeProperty('--mutator-accent');
     bannerEl.textContent = text;
     bannerEl.classList.remove('show');
     void bannerEl.offsetWidth;
@@ -5300,12 +6011,18 @@ export class GameApp {
         this.introFlyInStartPos.set(lm.flyInStart.x, lm.flyInStart.y, lm.flyInStart.z);
         this.introFlyInLookAt.set(lm.flyInLookAt.x, lm.flyInLookAt.y, lm.flyInLookAt.z);
       } else {
-        this.introFlyInStartPos.set(16, 15, 24);
-        this.introFlyInLookAt.set(0, 11, -48);
+        this.introFlyInStartPos.set(22, 18, 34);
+        this.introFlyInLookAt.set(0, 14, -64);
       }
-    } else if (this.currentWorldId === 'cathedral') {
-      this.introFlyInStartPos.set(14, 16, -24);
-      this.introFlyInLookAt.set(0, 3.0, 2);
+    } else if (this.currentWorldId === 'newyork') {
+      const lm = NEW_YORK_MAP_BLUEPRINT.landmark;
+      if (lm) {
+        this.introFlyInStartPos.set(lm.flyInStart.x, lm.flyInStart.y, lm.flyInStart.z);
+        this.introFlyInLookAt.set(lm.flyInLookAt.x, lm.flyInLookAt.y, lm.flyInLookAt.z);
+      } else {
+        this.introFlyInStartPos.set(-24, 24, 40);
+        this.introFlyInLookAt.set(4, 14, -72);
+      }
     } else {
       this.introFlyInStartPos.set(22, 18, -26);
       this.introFlyInLookAt.set(6, 2.5, 4);
@@ -5732,25 +6449,74 @@ export class GameApp {
 
     this.bossIntroActive = true;
     this.bossIntroElapsed = 0;
-    this.bossIntroDuration = 2.4;
     this.bossIntroLanded = false;
     this.bossIntroShakeTimer = 0;
-    this.bossIntroFlavor = this.currentWorldId;
 
-    this.bossIntroSavedPos.copy(this.player.position);
-    this.bossIntroSavedYaw = this.player.yaw;
-    this.bossIntroSavedPitch = this.player.pitch;
+    const lead = this.activeBosses[0];
+    const isArchangelAscension =
+      lead?.breed === 'archangel' && this.archangelSkyArenaMounted;
+
+    this.bossIntroDuration = isArchangelAscension ? 3.2 : 2.4;
+    this.bossIntroFlavor = isArchangelAscension ? 'archangel' : this.currentWorldId;
+
     this.bossIntroSavedFizz = this.player.fizzPressure;
     this.bossIntroSavedHasCork = this.player.hasCork;
 
-    const fwdX = -Math.sin(this.bossIntroSavedYaw) * Math.cos(this.bossIntroSavedPitch);
-    const fwdY = Math.sin(this.bossIntroSavedPitch);
-    const fwdZ = -Math.cos(this.bossIntroSavedYaw) * Math.cos(this.bossIntroSavedPitch);
-    this.bossIntroSavedLookAt.set(
-      this.bossIntroSavedPos.x + fwdX * 14,
-      this.bossIntroSavedPos.y + fwdY * 14,
-      this.bossIntroSavedPos.z + fwdZ * 14
-    );
+    if (isArchangelAscension) {
+      this.ascensionPlayerStartPos.set(
+        THREE.MathUtils.clamp(this.player.position.x, -16, 16),
+        0.05,
+        THREE.MathUtils.clamp(this.player.position.z, 8, 22)
+      );
+      this.bossIntroSavedPos.set(
+        0,
+        42.0 + GameConfig.player.cameraHeight,
+        16.5
+      );
+      this.bossIntroSavedYaw = 0;
+      this.bossIntroSavedPitch = 0;
+      this.bossIntroSavedLookAt.set(0, 42.0 + GameConfig.player.cameraHeight, -16.5);
+      this.bossIntroKicker = 'HIGH-ALTITUDE SKY ARENA // 42M';
+
+      // Blinding golden light column descending over New York
+      const beamGeo = new THREE.CylinderGeometry(2.2, 4.4, 62, 16, 1, true);
+      this.ascensionLightBeamMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.ascensionLightBeamMesh = new THREE.Mesh(beamGeo, this.ascensionLightBeamMat);
+      this.ascensionLightBeamMesh.position.set(0, 31, -16.5);
+      this.ascensionLightBeamMesh.raycast = NOOP_RAYCAST;
+      this.renderer.scene.add(this.ascensionLightBeamMesh);
+
+      this.playerWorldModel.group.position.copy(this.ascensionPlayerStartPos);
+      this.playerWorldModel.group.rotation.set(0, Math.PI, 0);
+      this.playerWorldModel.setAnimeEyes(true);
+      this.playerWorldModel.setPose('idle', 0);
+    } else {
+      this.bossIntroSavedPos.copy(this.player.position);
+      this.bossIntroSavedYaw = this.player.yaw;
+      this.bossIntroSavedPitch = this.player.pitch;
+
+      const fwdX = -Math.sin(this.bossIntroSavedYaw) * Math.cos(this.bossIntroSavedPitch);
+      const fwdY = Math.sin(this.bossIntroSavedPitch);
+      const fwdZ = -Math.cos(this.bossIntroSavedYaw) * Math.cos(this.bossIntroSavedPitch);
+      this.bossIntroSavedLookAt.set(
+        this.bossIntroSavedPos.x + fwdX * 14,
+        this.bossIntroSavedPos.y + fwdY * 14,
+        this.bossIntroSavedPos.z + fwdZ * 14
+      );
+      if (this.bossIntroFlavor === 'venice') {
+        this.bossIntroKicker = 'VENICE CANAL DROP';
+      } else if (this.bossIntroFlavor === 'paris') {
+        this.bossIntroKicker = 'PARIS AWNING SLAM';
+      } else {
+        this.bossIntroKicker = 'NEW YORK SKYLINE DROP';
+      }
+    }
 
     this.player.velocity.set(0, 0, 0);
     this.player.isChargingRailgun = false;
@@ -5761,51 +6527,53 @@ export class GameApp {
     this.hud.showBossIntroOverlay(false);
     this.syncPlayerModelVisibility();
 
-    if (this.bossIntroFlavor === 'venice') {
-      this.bossIntroKicker = 'VENICE CANAL DROP';
-    } else if (this.bossIntroFlavor === 'paris') {
-      this.bossIntroKicker = 'PARIS AWNING SLAM';
-    } else {
-      this.bossIntroKicker = 'CATHEDRAL RAFTERS SWOOP';
-    }
-
     this.bossIntroBosses = [...this.activeBosses];
-    const dropDuration = this.bossIntroDuration * 0.45;
+    const dropDuration = isArchangelAscension
+      ? 1.15
+      : this.bossIntroDuration * 0.45;
 
     for (let i = 0; i < this.bossIntroBosses.length; i++) {
       const boss = this.bossIntroBosses[i];
       _bossIntroLandingPos.copy(boss.position);
 
-      const toLandingX = _bossIntroLandingPos.x - this.bossIntroSavedPos.x;
-      const toLandingZ = _bossIntroLandingPos.z - this.bossIntroSavedPos.z;
-      const distXZ = Math.hypot(toLandingX, toLandingZ) || 1;
-      const dirX = toLandingX / distXZ;
-      const dirZ = toLandingZ / distXZ;
-      const latX = -dirZ;
-      const latZ = dirX;
-
-      if (this.bossIntroFlavor === 'venice') {
-        const twinLat = i % 2 === 1 ? 3.2 : 0;
+      if (isArchangelAscension) {
         _bossIntroStartPos.set(
-          _bossIntroLandingPos.x - 4.5 + dirX * 2.5 + latX * twinLat,
-          _bossIntroLandingPos.y + 17.0,
-          _bossIntroLandingPos.z - 3.5 + dirZ * 2.5 + latZ * twinLat
-        );
-      } else if (this.bossIntroFlavor === 'paris') {
-        const lateralSign = i % 2 === 0 ? 1 : -1;
-        _bossIntroStartPos.set(
-          _bossIntroLandingPos.x + latX * 7.5 * lateralSign + dirX * 3.0,
-          _bossIntroLandingPos.y + 11.0,
-          _bossIntroLandingPos.z + latZ * 7.5 * lateralSign + dirZ * 3.0
+          _bossIntroLandingPos.x,
+          _bossIntroLandingPos.y + 22.0,
+          _bossIntroLandingPos.z
         );
       } else {
-        const spread =
-          this.bossIntroBosses.length > 1 ? (i % 2 === 0 ? -3.2 : 3.2) : 0;
-        _bossIntroStartPos.set(
-          _bossIntroLandingPos.x + dirX * 6.5 + latX * spread,
-          _bossIntroLandingPos.y + 16.0,
-          _bossIntroLandingPos.z + dirZ * 6.5 + latZ * spread
-        );
+        const toLandingX = _bossIntroLandingPos.x - this.bossIntroSavedPos.x;
+        const toLandingZ = _bossIntroLandingPos.z - this.bossIntroSavedPos.z;
+        const distXZ = Math.hypot(toLandingX, toLandingZ) || 1;
+        const dirX = toLandingX / distXZ;
+        const dirZ = toLandingZ / distXZ;
+        const latX = -dirZ;
+        const latZ = dirX;
+
+        if (this.bossIntroFlavor === 'venice') {
+          const twinLat = i % 2 === 1 ? 3.2 : 0;
+          _bossIntroStartPos.set(
+            _bossIntroLandingPos.x - 4.5 + dirX * 2.5 + latX * twinLat,
+            _bossIntroLandingPos.y + 17.0,
+            _bossIntroLandingPos.z - 3.5 + dirZ * 2.5 + latZ * twinLat
+          );
+        } else if (this.bossIntroFlavor === 'paris') {
+          const lateralSign = i % 2 === 0 ? 1 : -1;
+          _bossIntroStartPos.set(
+            _bossIntroLandingPos.x + latX * 7.5 * lateralSign + dirX * 3.0,
+            _bossIntroLandingPos.y + 11.0,
+            _bossIntroLandingPos.z + latZ * 7.5 * lateralSign + dirZ * 3.0
+          );
+        } else {
+          const spread =
+            this.bossIntroBosses.length > 1 ? (i % 2 === 0 ? -3.2 : 3.2) : 0;
+          _bossIntroStartPos.set(
+            _bossIntroLandingPos.x + dirX * 6.5 + latX * spread,
+            _bossIntroLandingPos.y + 16.0,
+            _bossIntroLandingPos.z + dirZ * 6.5 + latZ * spread
+          );
+        }
       }
 
       boss.startIntroEntrance(_bossIntroStartPos, _bossIntroLandingPos, dropDuration);
@@ -5852,6 +6620,11 @@ export class GameApp {
         this.particles.emitFeatherBurst(_burstPos, 18, 0xfbbf24);
         this.particles.emitFeatherBurst(_burstPos, 14, 0xf97316);
         this.particles.emitBreadcrumbBurst(_burstPos, 16);
+      } else if (this.bossIntroFlavor === 'archangel') {
+        this.spawnVisualRing(_burstPos, 16.0, 28.0, 0xffd32a);
+        this.particles.emitBounceSpark(_burstPos, _wallNormal.set(0, 1, 0), 5);
+        this.particles.emitFeatherBurst(_burstPos, 36, 0xffd32a);
+        this.particles.emitBreadcrumbBurst(_burstPos, 22);
       } else {
         this.spawnVisualRing(_burstPos, 10.5, 26.0, 0xffd32a);
         this.particles.emitBounceSpark(_burstPos, _wallNormal.set(0, 1, 0), 4);
@@ -5865,6 +6638,9 @@ export class GameApp {
     audioSynth.playDiveBombSlam();
     if (this.bossIntroFlavor === 'paris') {
       audioSynth.playAwningBounce();
+    } else if (this.bossIntroFlavor === 'archangel') {
+      audioSynth.playGoldenFeather();
+      audioSynth.playBellDong();
     } else {
       audioSynth.playBellDong();
     }
@@ -5897,6 +6673,7 @@ export class GameApp {
     this.level.update(dt);
     this.renderer.updateAtmosphereEffects(dt);
     this.updateWaterFreezeRamp(dt);
+    this.updateArchangelSkyArena(dt);
     this.updateFizzWaves(dt);
 
     this.bossIntroElapsed += dt;
@@ -5908,6 +6685,90 @@ export class GameApp {
       if (!res.landed) {
         allLanded = false;
       }
+    }
+
+    if (this.bossIntroFlavor === 'archangel') {
+      const t = this.bossIntroElapsed;
+      const cam = this.renderer.camera;
+      if (!this.bossIntroLanded && (allLanded || t >= 1.15)) {
+        this.triggerBossIntroLanding();
+      }
+      if (this.ascensionLightBeamMat) {
+        this.ascensionLightBeamMat.opacity =
+          t < 1.35 ? 0.36 + 0.14 * Math.sin(t * 16) : Math.max(0, 0.36 * (1 - (t - 1.35) / 1.0));
+      }
+
+      if (t < 1.15) {
+        // Beat 1: Archangel descends in blinding golden light column above New York
+        const p = t / 1.15;
+        const ease = p * p * (3 - 2 * p);
+        this.playerWorldModel.group.position.copy(this.ascensionPlayerStartPos);
+        this.playerWorldModel.setPose('crouch', t);
+        this.hud.updateSpeedLines(0.45);
+        this._cutsceneCamPos.set(
+          this.ascensionPlayerStartPos.x + 2.8,
+          THREE.MathUtils.lerp(2.0, 6.5, ease),
+          this.ascensionPlayerStartPos.z + 3.8
+        );
+        const bossPos = this.bossIntroBosses[0]?.position ?? _burstPos.set(0, 42, -16.5);
+        this._cutsceneLookPos.set(bossPos.x, bossPos.y + 1.5, bossPos.z);
+      } else if (t < 2.55) {
+        // Beat 2: Golden updraft lifts 3rd-person pigeon skyward to y = 42m Sky Arena
+        const p = (t - 1.15) / 1.4;
+        const ease = p * p * (3 - 2 * p);
+        const px = THREE.MathUtils.lerp(this.ascensionPlayerStartPos.x, 0, ease);
+        const py = THREE.MathUtils.lerp(this.ascensionPlayerStartPos.y, 42.0, ease);
+        const pz = THREE.MathUtils.lerp(this.ascensionPlayerStartPos.z, 16.5, ease);
+        this.playerWorldModel.group.position.set(px, py, pz);
+        this.playerWorldModel.setPose(p < 0.45 ? 'launch' : 'fly_in', t);
+        this.hud.updateSpeedLines(0.95);
+        if (Math.random() < 0.55) {
+          this.particles.emitFeatherBurst(this.playerWorldModel.group.position, 4, 0xffd32a);
+        }
+
+        this._cutsceneCamPos.set(
+          px + 3.4 * (1 - ease * 0.4),
+          py + 1.6 - (1 - ease) * 1.4,
+          pz + 4.8
+        );
+        this._cutsceneLookPos.set(
+          THREE.MathUtils.lerp(px, 0, ease * 0.65),
+          THREE.MathUtils.lerp(py + 0.9, 43.2, ease * 0.5),
+          THREE.MathUtils.lerp(pz, -16.5, ease * 0.55)
+        );
+      } else {
+        // Beat 3: Land opposite The Archangel in Sky Arena & snap into first-person
+        const p = Math.min(1, (t - 2.55) / 0.65);
+        const ease = p * p * (3 - 2 * p);
+        this.playerWorldModel.group.position.set(0, 42.0, 16.5);
+        this.playerWorldModel.setPose('slam', t);
+        this.hud.updateSpeedLines(0.85 * (1 - ease));
+
+        this._cutsceneCamPos.set(
+          THREE.MathUtils.lerp(2.2, this.bossIntroSavedPos.x, ease),
+          THREE.MathUtils.lerp(42.0 + 1.45, this.bossIntroSavedPos.y, ease),
+          THREE.MathUtils.lerp(19.2, this.bossIntroSavedPos.z, ease)
+        );
+        this._cutsceneLookPos.set(
+          0,
+          THREE.MathUtils.lerp(42.9, this.bossIntroSavedLookAt.y, ease),
+          THREE.MathUtils.lerp(0, this.bossIntroSavedLookAt.z, ease)
+        );
+      }
+
+      cam.position.copy(this._cutsceneCamPos);
+      if (this.bossIntroShakeTimer > 0) {
+        this.bossIntroShakeTimer = Math.max(0, this.bossIntroShakeTimer - dt);
+        const shakeAmp = (this.bossIntroShakeTimer / 0.28) * 0.16;
+        cam.position.x += Math.sin(t * 68) * shakeAmp;
+        cam.position.y += Math.cos(t * 83) * shakeAmp * 0.85;
+      }
+      cam.lookAt(this._cutsceneLookPos);
+
+      if (u >= 1) {
+        this.endBossIntroCutscene();
+      }
+      return;
     }
 
     if (!this.bossIntroLanded && (allLanded || u >= 0.45)) {
@@ -5980,12 +6841,32 @@ export class GameApp {
   }
 
   private endBossIntroCutscene(): void {
+    const wasArchangel = this.bossIntroFlavor === 'archangel';
     this.bossIntroActive = false;
     this.bossIntroElapsed = 0;
     this.bossIntroLanded = false;
     this.bossIntroShakeTimer = 0;
     this.bossIntroBosses = [];
     this.hud.showBossIntroOverlay(false);
+
+    if (this.ascensionLightBeamMesh) {
+      this.renderer.scene.remove(this.ascensionLightBeamMesh);
+      this.ascensionLightBeamMesh.geometry.dispose();
+      this.ascensionLightBeamMesh = null;
+    }
+    if (this.ascensionLightBeamMat) {
+      this.ascensionLightBeamMat.dispose();
+      this.ascensionLightBeamMat = null;
+    }
+
+    if (wasArchangel) {
+      this.player.position.copy(this.bossIntroSavedPos);
+      this.player.velocity.set(0, 0, 0);
+      this.player.isGrounded = true;
+      this.playerWorldModel.setAnimeEyes(false);
+      this.playerWorldModel.setPose('idle', 0);
+      this.hud.updateSpeedLines(0);
+    }
 
     this.restorePlayerAmmoAfterBossIntro();
     this.restoreCameraAndPointerLock(this.bossIntroSavedYaw, this.bossIntroSavedPitch);
@@ -6001,6 +6882,88 @@ export class GameApp {
     } else {
       this.hud.showBossIntroOverlay(false);
     }
+  }
+
+  private stepBossRewardOverlay(dt: number): void {
+    this.input.consumeDeltas();
+    this.player.velocity.set(0, 0, 0);
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+
+    this.level.update(dt);
+    this.renderer.updateAtmosphereEffects(dt);
+    this.updateWaterFreezeRamp(dt);
+    this.updateArchangelSkyArena(dt);
+    this.updateFizzWaves(dt);
+
+    this.bossRewardElapsed += dt;
+    this.bossRewardTimer = Math.max(0, this.bossRewardTimer - dt);
+    this.hud.updateBossRewardProgress(this.bossRewardTimer / 3.8);
+
+    if (this.bossRewardTimer <= 0) {
+      this.dismissBossRewardOverlay();
+    }
+  }
+
+  private dismissBossRewardOverlay(): void {
+    if (!this.bossRewardActive) return;
+    this.bossRewardActive = false;
+    this.bossRewardTimer = 0;
+    this.bossRewardElapsed = 0;
+    this.hud.showBossRewardOverlay(false);
+
+    const nextWave = this.bossRewardPendingWave;
+    const draftDue = this.bossRewardPendingDraft;
+    const wasArchangel = this.bossRewardWasArchangel;
+    this.bossRewardPendingWave = 0;
+    this.bossRewardPendingDraft = false;
+    this.bossRewardWasArchangel = false;
+
+    if (wasArchangel) {
+      this.unmountArchangelSkyArena();
+      const safePos = this.getPlayerSafeSpawnPos();
+      this.player.position.set(
+        safePos.x,
+        safePos.y + GameConfig.player.cameraHeight,
+        safePos.z
+      );
+      this.player.velocity.set(0, 0, 0);
+      this.player.isGrounded = true;
+      this.spawnVisualRing(safePos, 9.0, 24.0, 0xffd32a);
+      this.particles.emitFeatherBurst(safePos, 24, 0xffd32a);
+    }
+
+    this.syncPlayerModelVisibility();
+
+    if (draftDue) {
+      this.startPerkDraft();
+      if (this.perkDraftChoices.length > 0) {
+        this.isAwaitingPerkPick = true;
+        return;
+      }
+    }
+
+    this.waveIntermissionTimer = 0;
+    this.isIntermission = false;
+    if (nextWave > 0) {
+      this.startWave(nextWave, true);
+    }
+  }
+
+  private cancelBossRewardOverlay(): void {
+    if (!this.bossRewardActive) {
+      this.hud.showBossRewardOverlay(false);
+      return;
+    }
+    this.bossRewardActive = false;
+    this.bossRewardTimer = 0;
+    this.bossRewardElapsed = 0;
+    this.bossRewardPendingWave = 0;
+    this.bossRewardPendingDraft = false;
+    this.bossRewardWasArchangel = false;
+    this.hud.showBossRewardOverlay(false);
+    this.syncPlayerModelVisibility();
   }
 
   private step(dt: number): void {
@@ -6027,6 +6990,10 @@ export class GameApp {
     }
     if (this.bossIntroActive) {
       this.stepBossIntroCutscene(dt);
+      return;
+    }
+    if (this.bossRewardActive) {
+      this.stepBossRewardOverlay(dt);
       return;
     }
 
@@ -6058,28 +7025,45 @@ export class GameApp {
       }
     }
 
-    const pHz = this.level.queryHazardAt(this.player.position);
-    if (pHz?.kind === 'metro_updraft') {
-      this.player.velocity.y = Math.max(
-        this.player.velocity.y,
-        pHz.updraftVelY ?? 16.5
-      );
-    } else if (pHz?.kind === 'canal_water' && this.player.position.y < 1.85) {
-      if (
-        this.player.applyCanalUpdraft(
-          GameConfig.arena.canalUpdraftPushX,
-          GameConfig.arena.canalUpdraftLiftY
-        )
-      ) {
-        this.particles.emitFeatherBurst(this.player.position, 10, 0x7dd3fc);
+    if (this.archangelSkyArenaMounted) {
+      this.updateArchangelSkyArena(dt);
+      const footY = this.player.position.y - GameConfig.player.cameraHeight;
+      const distXZ = Math.hypot(this.player.position.x, this.player.position.z);
+      if (footY < 33.0) {
+        this.player.position.set(0, 42.0 + GameConfig.player.cameraHeight + 1.2, 14.0);
+        this.player.velocity.set(0, 6.0, 0);
+        this.particles.emitFeatherBurst(this.player.position, 14, 0xffd32a);
+      } else if (footY < 39.2 || (distXZ > 26.8 && footY < 41.2)) {
+        const invR = distXZ > 0.1 ? 1 / distXZ : 0;
+        this.player.velocity.x = -this.player.position.x * invR * 12.0;
+        this.player.velocity.z = -this.player.position.z * invR * 12.0;
+        this.player.velocity.y = Math.max(this.player.velocity.y, 14.0);
+        this.particles.emitFeatherBurst(this.player.position, 10, 0xffd32a);
       }
-    } else if (pHz?.kind === 'rooftop_abyss' && this.player.position.y < -1.2) {
-      this.player.position.y = 2.8;
-      this.player.position.x *= 0.85;
-      this.player.position.z *= 0.85;
-      this.player.velocity.y = 14.0;
-      if (this.player.invulnTimer <= 0 && this.player.feathers > 1) {
-        this.damagePlayer(GameConfig.combat.directDamage, false, false);
+    } else {
+      const pHz = this.level.queryHazardAt(this.player.position);
+      if (pHz?.kind === 'metro_updraft') {
+        this.player.velocity.y = Math.max(
+          this.player.velocity.y,
+          pHz.updraftVelY ?? 16.5
+        );
+      } else if (pHz?.kind === 'canal_water' && this.player.position.y < 1.85) {
+        if (
+          this.player.applyCanalUpdraft(
+            GameConfig.arena.canalUpdraftPushX,
+            GameConfig.arena.canalUpdraftLiftY
+          )
+        ) {
+          this.particles.emitFeatherBurst(this.player.position, 10, 0x7dd3fc);
+        }
+      } else if (pHz?.kind === 'rooftop_abyss' && this.player.position.y < -1.2) {
+        this.player.position.y = 2.8;
+        this.player.position.x *= 0.85;
+        this.player.position.z *= 0.85;
+        this.player.velocity.y = 14.0;
+        if (this.player.invulnTimer <= 0 && this.player.feathers > 1) {
+          this.damagePlayer(GameConfig.combat.directDamage, false, false);
+        }
       }
     }
 
@@ -6094,6 +7078,16 @@ export class GameApp {
     this.elapsedRunSec += Math.max(worldDt, 0.0001);
 
     this.level.update(worldDt);
+    if (this.activeMutator?.id === 'keg_overload') {
+      for (const cooler of this.level.fizzCoolers) {
+        if (!cooler.alive && cooler.respawnTimer > 0) {
+          cooler.respawnTimer = Math.max(0, cooler.respawnTimer - worldDt * 1.4);
+          if (cooler.respawnTimer <= 0) {
+            cooler.respawn();
+          }
+        }
+      }
+    }
     this.renderer.updateAtmosphereEffects(dt);
     this.updateWaterFreezeRamp(dt);
 
@@ -6104,7 +7098,9 @@ export class GameApp {
     }
 
     // 3. Bots (Role-coded AI + Attack Tokens + Anti-Camp Mortar + Stun, Knockback & Hazards)
-    const botDt = isTouch ? worldDt * GameConfig.mobile.enemySpeedMul : worldDt;
+    const mutatorSpeedMul = this.activeMutator?.id === 'turbo_flock' ? 1.22 : 1.0;
+    const botDt =
+      (isTouch ? worldDt * GameConfig.mobile.enemySpeedMul : worldDt) * mutatorSpeedMul;
     this.collectLiveBotPositions();
     for (const bot of this.bots) {
       const freezeTimer = this.frozenBots.get(bot.id);
@@ -6176,7 +7172,9 @@ export class GameApp {
             target.onHit(true, bot.position, 1, envMeta);
           }
 
-          const pts = 175 * this.styleMultiplier;
+          const pts = Math.round(
+            175 * this.styleMultiplier * this.getWaveScoreMultiplier()
+          );
           this.score += pts;
           this.kills += 1;
           this.hud.updateScore(this.score);
@@ -6200,7 +7198,9 @@ export class GameApp {
               target.onHit(true, bot.position, 1, envMeta);
             }
 
-            const pts = 175 * this.styleMultiplier;
+            const pts = Math.round(
+              175 * this.styleMultiplier * this.getWaveScoreMultiplier()
+            );
             this.score += pts;
             this.kills += 1;
             this.hud.updateScore(this.score);
@@ -6255,6 +7255,7 @@ export class GameApp {
             onSpawnProjectile: (p) => this.spawnBossProjectile(p.origin, p.direction, p.mode),
             onGroundWave: (ev) => this.handleBossGroundWave(boss, ev),
             onMeleeHitPlayer: (damage) => this.damagePlayer(damage, false, true),
+            onSummonDecoys: (positions) => this.handleBossSummonDecoys(boss, positions),
             onEnvironmentShift: (state, bossPos) =>
               this.handleBossEnvironmentShift(state, bossPos),
           },
@@ -6390,6 +7391,7 @@ export class GameApp {
       } else if (!this.waveClearProcessed) {
         this.waveClearProcessed = true;
         this.isIntermission = true;
+        this.resetWaveMutator();
 
         // Immediately clear stray enemy projectiles & ground fizz-waves on wave clear
         for (const orb of this.botCorks) orb.destroy(false);
@@ -6436,8 +7438,8 @@ export class GameApp {
               2600
             );
           } else if (this.wave === 24) {
-            if (!this.unlockedWorlds.includes('cathedral')) {
-              this.unlockedWorlds.push('cathedral');
+            if (!this.unlockedWorlds.includes('newyork')) {
+              this.unlockedWorlds.push('newyork');
             }
             if (!this.prismUnlocked) {
               this.prismUnlocked = true;
@@ -6453,7 +7455,7 @@ export class GameApp {
             this.saveMetaProgress();
             this.syncMetaHud();
             this.showStatusBanner(
-              'CATHEDRAL + [3] PRISM ROYALE CUVÉE UNLOCKED! // +1 CROWN',
+              'NEW YORK + [3] PRISM ROYALE CUVÉE UNLOCKED! // +1 CROWN',
               2800
             );
           } else if (this.wave === 36) {
@@ -6463,8 +7465,8 @@ export class GameApp {
             if (!this.unlockedWorlds.includes('paris')) {
               this.unlockedWorlds.push('paris');
             }
-            if (!this.unlockedWorlds.includes('cathedral')) {
-              this.unlockedWorlds.push('cathedral');
+            if (!this.unlockedWorlds.includes('newyork')) {
+              this.unlockedWorlds.push('newyork');
             }
             const firstArchangelClear = !this.archangelBeaten;
             this.archangelBeaten = true;
@@ -6494,17 +7496,98 @@ export class GameApp {
           (currentWaveInWorld === 3 ||
             currentWaveInWorld === 6 ||
             currentWaveInWorld === 9);
-        if (draftDue) {
-          this.startPerkDraft();
-          if (this.perkDraftChoices.length > 0) {
-            this.isAwaitingPerkPick = true;
-          } else {
-            this.waveIntermissionTimer = 1.8;
+
+        if (this.gameMode === 'survival' && this.waveBossInitialCount > 0) {
+          let bossRewardData: {
+            bossTitle: string;
+            breadcrumbs: number;
+            crowns: number;
+            unlocks: string[];
+            nextLabel: string;
+          } | null = null;
+
+          if (this.wave === 6) {
+            this.metaBreadcrumbs += 75;
+            bossRewardData = {
+              bossTitle: 'THE JACOBIN ("IL CAPO")',
+              breadcrumbs: 75,
+              crowns: 0,
+              unlocks: ['CHECKPOINT SAVED // WAVE 6'],
+              nextLabel: 'NEXT: WAVE 7 + PERK DRAFT',
+            };
+          } else if (this.wave === 12) {
+            this.metaBreadcrumbs += 150;
+            bossRewardData = {
+              bossTitle: 'THE ICE PIGEON',
+              breadcrumbs: 150,
+              crowns: 1,
+              unlocks: ['GLACIER BOTTLE [2]', 'PARIS UNLOCKED'],
+              nextLabel: 'NEXT: PARIS ROOFTOPS (WAVE 13)',
+            };
+          } else if (this.wave === 18) {
+            this.metaBreadcrumbs += 125;
+            bossRewardData = {
+              bossTitle: 'THE ENGLISH POUTER',
+              breadcrumbs: 125,
+              crowns: 0,
+              unlocks: ['CHECKPOINT SAVED // WAVE 18'],
+              nextLabel: 'NEXT: WAVE 19 + PERK DRAFT',
+            };
+          } else if (this.wave === 24) {
+            this.metaBreadcrumbs += 200;
+            bossRewardData = {
+              bossTitle: 'THE NICOBAR — PRISM SOVEREIGN',
+              breadcrumbs: 200,
+              crowns: 1,
+              unlocks: ['PRISM BOTTLE [3]', 'NEW YORK ROOFTOPS UNLOCKED'],
+              nextLabel: 'NEXT: NEW YORK ROOFTOPS (WAVE 25)',
+            };
+          } else if (this.wave === 30) {
+            this.metaBreadcrumbs += 150;
+            bossRewardData = {
+              bossTitle: 'TWIN ROLLER ELITES',
+              breadcrumbs: 150,
+              crowns: 0,
+              unlocks: ['CHECKPOINT SAVED // WAVE 30'],
+              nextLabel: 'NEXT: WAVE 31',
+            };
+          } else if (this.wave === 36) {
+            bossRewardData = {
+              bossTitle: 'THE ARCHANGEL',
+              breadcrumbs: 250,
+              crowns: 3,
+              unlocks: ['CORKED CHAMPION', 'CHAMPAGNE CORK-CANNON', 'ENDLESS HEAT UNLOCKED'],
+              nextLabel: 'NEXT: ENDLESS HEAT (WAVE 37)',
+            };
           }
-        } else {
-          this.waveIntermissionTimer = this.wave === 36 ? 3.2 : 1.8;
+
+          if (bossRewardData) {
+            this.saveMetaProgress();
+            this.syncMetaHud();
+            this.bossRewardActive = true;
+            this.bossRewardTimer = 3.8;
+            this.bossRewardElapsed = 0;
+            this.bossRewardPendingWave = this.wave + 1;
+            this.bossRewardPendingDraft = draftDue;
+            this.bossRewardWasArchangel = this.wave === 36;
+            this.syncPlayerModelVisibility();
+            this.hud.showBossRewardOverlay(true, bossRewardData);
+          }
         }
-      } else if (!this.isAwaitingPerkPick && this.waveIntermissionTimer > 0) {
+
+        if (!this.bossRewardActive) {
+          if (draftDue) {
+            this.startPerkDraft();
+            if (this.perkDraftChoices.length > 0) {
+              this.isAwaitingPerkPick = true;
+            } else {
+              this.waveIntermissionTimer = 1.8;
+            }
+          } else {
+            this.waveIntermissionTimer = this.wave === 36 ? 3.2 : 1.8;
+          }
+        }
+      } else if (!this.bossRewardActive && !this.isAwaitingPerkPick && this.waveIntermissionTimer > 0) {
         this.waveIntermissionTimer -= worldDt;
         if (this.waveIntermissionTimer <= 0) {
           this.waveIntermissionTimer = 0;

@@ -4,7 +4,7 @@ import { InputManager } from '../../engine/input/InputManager.js';
 import { audioSynth } from '../../engine/audio/AudioSynth.js';
 import { toColliderSet } from '../types/WorldTypes.js';
 import type { ArenaBox, ColliderSet } from '../types/WorldTypes.js';
-import { evalRampSurfaceY, getRampMeta } from '../world/AlleyLevel.js';
+import { evalRampSurfaceY, getRampMeta, sampleRampSurfaceY } from '../world/AlleyLevel.js';
 import type {
   CombatState,
   DamageResult,
@@ -1880,15 +1880,17 @@ export class Player {
           const arenaBox = boxes[i];
           const box = arenaBox.box;
           const rampMeta = getRampMeta(arenaBox);
-          if (rampMeta) {
-            const rampY = evalRampSurfaceY(arenaBox, rampMeta, curX, curZ);
-            if (arenaBox.isBridge) {
-              const deckBottomY = rampY - (rampMeta.deckThickness ?? 0.55);
+          if (rampMeta || arenaBox.isWalkable) {
+            const surfaceY = rampMeta
+              ? evalRampSurfaceY(arenaBox, rampMeta, curX, curZ)
+              : box.max.y;
+            if (rampMeta && arenaBox.isBridge) {
+              const deckBottomY = surfaceY - (rampMeta.deckThickness ?? 0.55);
               if (prevHeadY <= deckBottomY) {
                 continue;
               }
             }
-            if (prevFootY + 0.48 >= rampY) {
+            if (prevFootY + 0.85 >= surfaceY) {
               continue;
             }
           }
@@ -2086,8 +2088,8 @@ export class Player {
         const boxTopY = rampMeta
           ? evalRampSurfaceY(arenaBox, rampMeta, curX, curZ)
           : box.max.y;
-        const effStepUp = rampMeta ? 0.52 : stepUpHeight;
-        const effStepDown = rampMeta ? 0.55 : stepDownHeight;
+        const effStepUp = rampMeta || arenaBox.isWalkable ? 0.85 : stepUpHeight;
+        const effStepDown = rampMeta ? 0.65 : stepDownHeight;
 
         if (prevFootY >= boxTopY - effStepUp && nextFootY <= boxTopY + groundEpsilon) {
           if (boxTopY > supportY) {
@@ -2098,11 +2100,28 @@ export class Player {
         if (
           !arenaBox.isBouncePad &&
           !arenaBox.isWire &&
-          boxTopY <= prevFootY + (rampMeta ? 0.12 : groundEpsilon) &&
+          boxTopY <= prevFootY + (rampMeta ? 0.15 : groundEpsilon) &&
           nextFootY - boxTopY <= effStepDown &&
           boxTopY > stepDownSupportY
         ) {
           stepDownSupportY = boxTopY;
+        }
+      }
+
+      const sampledRampY = sampleRampSurfaceY(curX, curZ, prevFootY, colliderSet, 0.45);
+      if (sampledRampY !== null) {
+        if (prevFootY >= sampledRampY - 0.85 && nextFootY <= sampledRampY + groundEpsilon) {
+          if (sampledRampY > supportY) {
+            supportY = sampledRampY;
+            landedBox = null;
+          }
+        }
+        if (
+          sampledRampY <= prevFootY + 0.15 &&
+          nextFootY - sampledRampY <= 0.65 &&
+          sampledRampY > stepDownSupportY
+        ) {
+          stepDownSupportY = sampledRampY;
         }
       }
 
