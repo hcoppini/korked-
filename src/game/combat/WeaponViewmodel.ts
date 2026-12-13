@@ -189,8 +189,10 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       WING_PIVOT_REST_Z
     );
     this.wingWristGroup.position.set(WRIST_BASE_X, WRIST_BASE_Y, WRIST_BASE_Z);
-    this.wingAccessoryMount.position.set(0.042, -0.018, 0.052);
-    this.wingAccessoryMount.rotation.set(0.08, 0.14, -0.18);
+    // Shifted outward (+X) & back (+Z) along the forearm covert cuff so no wingBling
+    // ever intersects the champagne bottle, soda can, shiv handle, or bottom-left corner.
+    this.wingAccessoryMount.position.set(0.098, -0.058, 0.128);
+    this.wingAccessoryMount.rotation.set(0.06, 0.10, -0.14);
 
     const { corkPlug, muzzleFlash, fizzGauge, fizzGaugeMat, chargeRing, chargeRingMat } =
       this.buildPopgun();
@@ -1562,8 +1564,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
   private createWristCuffAlignGroup(): THREE.Group {
     const cuffAlign = new THREE.Group();
-    cuffAlign.position.set(0.002, -0.014, 0.008);
-    cuffAlign.rotation.set(0.48, 0.50, 0.0);
+    cuffAlign.position.set(0.0, 0.0, 0.0);
+    cuffAlign.rotation.set(0.46, 0.48, 0.0);
     this.wingAccessoryMount.add(cuffAlign);
     return cuffAlign;
   }
@@ -1577,56 +1579,56 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     });
     const capRedMat = new THREE.MeshLambertMaterial({ color: 0xc2410c });
 
-    // Gold wrist collar ring
-    const ringGeo = new THREE.TorusGeometry(0.046, 0.0055, 6, 16);
+    // Tightened gold forearm cuff ring hugging the covert sleeve
+    const ringGeo = new THREE.TorusGeometry(0.034, 0.0042, 6, 16);
     const ring = this.addMountPart(
       this.wingAccessoryMount,
       ringGeo,
       goldMat,
       cuffAlign
     );
-    ring.scale.set(1.18, 0.86, 1.0);
+    ring.scale.set(1.06, 0.78, 1.0);
 
-    // Crimped red & gold soda bottle-cap signet perched on the visible upper wrist
-    const capRimGeo = new THREE.CylinderGeometry(0.025, 0.027, 0.007, 12);
+    // Compact crimped red & gold soda bottle-cap signet perched on the visible upper-outer cuff
+    const capRimGeo = new THREE.CylinderGeometry(0.018, 0.020, 0.006, 12);
     const capRim = this.addMountPart(
       this.wingAccessoryMount,
       capRimGeo,
       goldMat,
       cuffAlign
     );
-    capRim.position.set(-0.008, 0.041, 0.0);
-    capRim.rotation.z = 0.22;
+    capRim.position.set(0.004, 0.029, 0.0);
+    capRim.rotation.z = -0.18;
 
-    const capFaceGeo = new THREE.CylinderGeometry(0.021, 0.022, 0.009, 12);
+    const capFaceGeo = new THREE.CylinderGeometry(0.015, 0.016, 0.0075, 12);
     const capFace = this.addMountPart(
       this.wingAccessoryMount,
       capFaceGeo,
       capRedMat,
       cuffAlign
     );
-    capFace.position.set(-0.009, 0.043, 0.0);
-    capFace.rotation.z = 0.22;
+    capFace.position.set(0.005, 0.031, 0.0);
+    capFace.rotation.z = -0.18;
 
-    const crestPipGeo = new THREE.CylinderGeometry(0.010, 0.010, 0.0105, 6);
+    const crestPipGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.0085, 6);
     const crestPip = this.addMountPart(
       this.wingAccessoryMount,
       crestPipGeo,
       goldMat,
       cuffAlign
     );
-    crestPip.position.set(-0.009, 0.0435, 0.0);
-    crestPip.rotation.z = 0.22;
+    crestPip.position.set(0.005, 0.0315, 0.0);
+    crestPip.rotation.z = -0.18;
   }
 
   private buildRubberBandBraceletBling(): void {
     const cuffAlign = this.createWristCuffAlignGroup();
     const bandSpecs = [
-      { color: 0xe63946, z: -0.014, rx: 0.08, ry: -0.05 },
-      { color: 0xfacc15, z: 0.0, rx: -0.06, ry: 0.07 },
-      { color: 0x2563eb, z: 0.014, rx: 0.07, ry: 0.06 },
+      { color: 0xe63946, z: -0.010, rx: 0.07, ry: -0.05 },
+      { color: 0xfacc15, z: 0.0, rx: -0.05, ry: 0.06 },
+      { color: 0x2563eb, z: 0.010, rx: 0.06, ry: 0.05 },
     ];
-    const bandGeo = new THREE.TorusGeometry(0.045, 0.0048, 6, 18);
+    const bandGeo = new THREE.TorusGeometry(0.034, 0.0038, 6, 18);
 
     for (const spec of bandSpecs) {
       const mat = new THREE.MeshLambertMaterial({ color: spec.color });
@@ -1638,7 +1640,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       );
       band.position.set(0, 0, spec.z);
       band.rotation.set(spec.rx, spec.ry, 0);
-      band.scale.set(1.18, 0.86, 1.0);
+      band.scale.set(1.06, 0.78, 1.0);
     }
   }
 
@@ -1649,16 +1651,16 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     const crumbMat = new THREE.MeshLambertMaterial({ color: 0xf3d5a5 });
     const scoreMat = new THREE.MeshLambertMaterial({ color: 0x8c5222 });
 
-    // Twine loop around the wrist
-    const twineGeo = new THREE.TorusGeometry(0.045, 0.0036, 5, 16);
+    // Tightened twine loop around the forearm cuff
+    const twineGeo = new THREE.TorusGeometry(0.034, 0.003, 5, 16);
     const loopA = this.addMountPart(
       this.wingAccessoryMount,
       twineGeo,
       twineMat,
       cuffAlign
     );
-    loopA.position.set(0, 0, -0.005);
-    loopA.scale.set(1.18, 0.86, 1.0);
+    loopA.position.set(0, 0, -0.004);
+    loopA.scale.set(1.06, 0.78, 1.0);
 
     const loopB = this.addMountPart(
       this.wingAccessoryMount,
@@ -1666,57 +1668,57 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       twineMat,
       cuffAlign
     );
-    loopB.position.set(0, 0, 0.006);
-    loopB.rotation.set(0.08, -0.06, 0);
-    loopB.scale.set(1.18, 0.86, 1.0);
+    loopB.position.set(0, 0, 0.004);
+    loopB.rotation.set(0.07, -0.05, 0);
+    loopB.scale.set(1.06, 0.78, 1.0);
 
-    // Knot & dangling toasted baguette-crust charm pivot
+    // Knot & compact dangling baguette-crust charm anchored on the outer cuff edge
     const pivot = new THREE.Group();
-    pivot.position.set(0.036, -0.012, -0.010);
+    pivot.position.set(0.026, -0.008, -0.004);
     this.wingAccessoryMount.add(pivot);
     this.breadCharmPivot = pivot;
 
-    const knotGeo = new THREE.SphereGeometry(0.0055, 6, 5);
+    const knotGeo = new THREE.SphereGeometry(0.0045, 6, 5);
     this.addMountPart(this.wingAccessoryMount, knotGeo, twineMat, pivot);
 
-    const stringGeo = new THREE.CylinderGeometry(0.0018, 0.0018, 0.022, 5);
+    const stringGeo = new THREE.CylinderGeometry(0.0015, 0.0015, 0.016, 5);
     const stringMesh = this.addMountPart(
       this.wingAccessoryMount,
       stringGeo,
       twineMat,
       pivot
     );
-    stringMesh.position.set(0, -0.012, 0);
+    stringMesh.position.set(0, -0.009, 0);
 
-    const crustGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.034, 8);
+    const crustGeo = new THREE.CylinderGeometry(0.009, 0.011, 0.026, 8);
     const crust = this.addMountPart(
       this.wingAccessoryMount,
       crustGeo,
       crustMat,
       pivot
     );
-    crust.position.set(0, -0.034, 0);
-    crust.rotation.set(0.18, 0.25, -0.15);
+    crust.position.set(0, -0.024, 0);
+    crust.rotation.set(0.16, 0.22, -0.14);
 
-    const crumbFaceGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.004, 8);
+    const crumbFaceGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.0035, 8);
     const crumbFace = this.addMountPart(
       this.wingAccessoryMount,
       crumbFaceGeo,
       crumbMat,
       pivot
     );
-    crumbFace.position.set(-0.002, -0.050, 0.003);
-    crumbFace.rotation.set(0.18, 0.25, -0.15);
+    crumbFace.position.set(-0.0015, -0.036, 0.002);
+    crumbFace.rotation.set(0.16, 0.22, -0.14);
 
-    const scoreGeo = new THREE.BoxGeometry(0.018, 0.004, 0.005);
+    const scoreGeo = new THREE.BoxGeometry(0.014, 0.0032, 0.004);
     const score = this.addMountPart(
       this.wingAccessoryMount,
       scoreGeo,
       scoreMat,
       pivot
     );
-    score.position.set(0.004, -0.031, 0.011);
-    score.rotation.set(0.18, 0.25, 0.35);
+    score.position.set(0.003, -0.022, 0.0085);
+    score.rotation.set(0.16, 0.22, 0.32);
   }
 
   private buildFoilCuffBling(): void {
@@ -1734,8 +1736,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       flatShading: true,
     });
 
-    // Crinkled faceted aluminum-foil cuff sleeve
-    const sleeveGeo = new THREE.CylinderGeometry(0.048, 0.046, 0.062, 9);
+    // Tightened faceted aluminum-foil cuff sleeve hugging the forearm covert
+    const sleeveGeo = new THREE.CylinderGeometry(0.036, 0.035, 0.044, 9);
     sleeveGeo.rotateX(Math.PI / 2);
     const sleeve = this.addMountPart(
       this.wingAccessoryMount,
@@ -1743,11 +1745,11 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       foilCuffMat,
       cuffAlign
     );
-    sleeve.scale.set(1.18, 0.86, 1.0);
+    sleeve.scale.set(1.06, 0.78, 1.0);
 
-    // Overlapping crinkled foil facet plates around the visible wrist surface
-    const facetGeo = new THREE.BoxGeometry(0.022, 0.009, 0.036);
-    const facetAngles = [-0.55, -0.10, 0.35, 0.85, 1.35];
+    // Compact crinkled foil facet plates around the outer cuff surface
+    const facetGeo = new THREE.BoxGeometry(0.016, 0.006, 0.026);
+    const facetAngles = [-0.45, 0.0, 0.45, 0.90, 1.35];
     for (let i = 0; i < facetAngles.length; i++) {
       const a = facetAngles[i];
       const mat = i % 2 === 0 ? foilHighlightMat : foilCuffMat;
@@ -1758,14 +1760,14 @@ export class WeaponViewmodel implements IWeaponViewmodel {
         cuffAlign
       );
       facet.position.set(
-        Math.sin(a) * 0.052,
-        Math.cos(a) * 0.038,
-        (i % 2 === 0 ? -0.006 : 0.008)
+        Math.sin(a) * 0.037,
+        Math.cos(a) * 0.027,
+        i % 2 === 0 ? -0.004 : 0.005
       );
       facet.rotation.set(
-        (i % 2 === 0 ? 0.14 : -0.12),
-        0.08 * (i - 2),
-        -a + (i % 2 === 0 ? 0.12 : -0.10)
+        i % 2 === 0 ? 0.12 : -0.10,
+        0.06 * (i - 2),
+        -a + (i % 2 === 0 ? 0.10 : -0.08)
       );
     }
   }
@@ -1844,46 +1846,46 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       sec.rotation.set(0, spec.ry, -0.22);
     }
 
-    // 2. Articulated wrist grip & cradle feathers around the held weapon
-    // Carpal wrist pad directly beneath the bottle body / shiv handle
-    const cradlePadGeo = new THREE.BoxGeometry(0.088, 0.034, 0.118);
+    // 2. Articulated wrist grip & cradle feathers kept tight on bottom-right without clipping magnum/can/shiv
+    // Carpal wrist pad directly beneath the bottle rear / shiv grip
+    const cradlePadGeo = new THREE.BoxGeometry(0.078, 0.026, 0.104);
     const cradlePad = this.addPart(this.wingWristGroup, cradlePadGeo, this.wingCovertMat);
-    cradlePad.position.set(0.028, -0.056, 0.018);
+    cradlePad.position.set(0.038, -0.072, 0.028);
     cradlePad.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, -0.10);
 
     // Outer right carpal cuff hugging the bottle behind the embossed crest badge
-    const outerGripGeo = new THREE.BoxGeometry(0.024, 0.054, 0.098);
+    const outerGripGeo = new THREE.BoxGeometry(0.020, 0.044, 0.088);
     const outerGrip = this.addPart(this.wingWristGroup, outerGripGeo, this.wingCovertMat);
-    outerGrip.position.set(0.066, -0.018, 0.022);
+    outerGrip.position.set(0.078, -0.024, 0.030);
     outerGrip.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, 0.22);
 
     // Curled alula "thumb" pinion clasping the upper-right rear shoulder of the grip
-    const alulaGeo = new THREE.BoxGeometry(0.038, 0.015, 0.052);
+    const alulaGeo = new THREE.BoxGeometry(0.030, 0.012, 0.042);
     const alula = this.addPart(this.wingWristGroup, alulaGeo, this.wingTipMat);
-    alula.position.set(0.050, 0.026, 0.038);
+    alula.position.set(0.068, 0.018, 0.046);
     alula.rotation.set(0.12, 0.24, -0.54);
 
-    // Inner-left curled grip pinions cradling the lower-left belly of the bottle/shiv
-    const innerGripFrontGeo = new THREE.BoxGeometry(0.032, 0.014, 0.044);
+    // Inner-left curled grip pinions hugging the outer lower-left curve of the bottle/shiv
+    const innerGripFrontGeo = new THREE.BoxGeometry(0.026, 0.012, 0.038);
     const innerGripFront = this.addPart(
       this.wingWristGroup,
       innerGripFrontGeo,
       this.wingTipMat
     );
-    innerGripFront.position.set(-0.048, -0.044, -0.012);
+    innerGripFront.position.set(-0.046, -0.068, 0.002);
     innerGripFront.rotation.set(0.08, 0.14, -0.48);
 
-    const innerGripRearGeo = new THREE.BoxGeometry(0.034, 0.015, 0.048);
+    const innerGripRearGeo = new THREE.BoxGeometry(0.028, 0.013, 0.042);
     const innerGripRear = this.addPart(
       this.wingWristGroup,
       innerGripRearGeo,
       this.wingCovertMat
     );
-    innerGripRear.position.set(-0.042, -0.048, 0.032);
+    innerGripRear.position.set(-0.038, -0.072, 0.038);
     innerGripRear.rotation.set(0.08, 0.14, -0.42);
 
     // 3. Layered primary flight feathers on wingFanGroup (fan out on glide/brake/parry)
-    this.wingFanGroup.position.set(0.052, -0.024, 0.016);
+    this.wingFanGroup.position.set(0.064, -0.030, 0.024);
 
     const featherSpecs: Array<{
       len: number;
@@ -2474,4 +2476,848 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.primaryFeathers.length = 0;
     this.bubbles.length = 0;
   }
+}
+
+export type PlayerWorldModelPose =
+  | 'idle'
+  | 'fly_in'
+  | 'crouch'
+  | 'launch'
+  | 'slam'
+  | 'death';
+
+export interface PlayerWorldModelHandle {
+  group: THREE.Group;
+  applyWardrobeLoadout(loadout: WardrobeLoadout, finish?: WardrobeFinish): void;
+  setAnimeEyes(active: boolean): void;
+  setPose(pose: PlayerWorldModelPose, timeSec?: number): void;
+  setLayer(layer: number): void;
+  dispose(): void;
+}
+
+/**
+ * Builds a stylized, low-poly 3rd-person Player Pigeon Rig wearing the full Trash Wardrobe.
+ * Ready for Intro Fly-In, World Transitions, Death Cam, Title Diorama, and future multiplayer.
+ */
+export function createPlayerWorldModel(
+  loadout: WardrobeLoadout,
+  finish: WardrobeFinish = 'rosso'
+): PlayerWorldModelHandle {
+  const group = new THREE.Group();
+  group.name = 'player_world_model';
+
+  const visualRoot = new THREE.Group();
+  group.add(visualRoot);
+
+  const ownedGeometries = new Set<THREE.BufferGeometry>();
+  const ownedMaterials = new Set<THREE.Material>();
+  const mountGeometries = new Map<THREE.Group, Set<THREE.BufferGeometry>>();
+  const mountMaterials = new Map<THREE.Group, Set<THREE.Material>>();
+
+  let disposed = false;
+  let currentLayer = 0;
+  let currentLoadout: WardrobeLoadout = { ...loadout };
+  let currentFinish: WardrobeFinish = finish;
+  let breadCharmPivot3P: THREE.Group | null = null;
+
+  const trackPart = (
+    parent: THREE.Object3D,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    castShadow = true
+  ): THREE.Mesh => {
+    ownedGeometries.add(geometry);
+    ownedMaterials.add(material);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = false;
+    mesh.raycast = NOOP_RAYCAST;
+    mesh.layers.set(currentLayer);
+    parent.add(mesh);
+    return mesh;
+  };
+
+  const trackMountPart = (
+    mount: THREE.Group,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    parent: THREE.Object3D = mount
+  ): THREE.Mesh => {
+    let geos = mountGeometries.get(mount);
+    if (!geos) {
+      geos = new Set<THREE.BufferGeometry>();
+      mountGeometries.set(mount, geos);
+    }
+    geos.add(geometry);
+
+    let mats = mountMaterials.get(mount);
+    if (!mats) {
+      mats = new Set<THREE.Material>();
+      mountMaterials.set(mount, mats);
+    }
+    mats.add(material);
+
+    return trackPart(parent, geometry, material, true);
+  };
+
+  const clearWorldMount = (mount: THREE.Group): void => {
+    mount.clear();
+    const geos = mountGeometries.get(mount);
+    if (geos) {
+      geos.forEach((g) => {
+        g.dispose();
+        ownedGeometries.delete(g);
+      });
+      geos.clear();
+    }
+    const mats = mountMaterials.get(mount);
+    if (mats) {
+      mats.forEach((m) => {
+        m.dispose();
+        ownedMaterials.delete(m);
+      });
+      mats.clear();
+    }
+  };
+
+  // --- Plumage & Anatomy Materials ---
+  const bodyMat = new THREE.MeshLambertMaterial({ color: 0x7c8590 });
+  const breastMat = new THREE.MeshLambertMaterial({ color: 0x9aa3ae });
+  const headMat = new THREE.MeshLambertMaterial({ color: 0x646e7a });
+  const wingMat = new THREE.MeshLambertMaterial({ color: 0x747e8a });
+  const wingTipMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const wingBarLightMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+  const tailMat = new THREE.MeshLambertMaterial({ color: 0x5f6874 });
+  const neckEmeraldMat = new THREE.MeshLambertMaterial({
+    color: 0x3f7d6b,
+    emissive: 0x1e473c,
+    emissiveIntensity: 0.24,
+  });
+  const neckVioletMat = new THREE.MeshLambertMaterial({
+    color: 0x7e4c94,
+    emissive: 0x3b1e54,
+    emissiveIntensity: 0.24,
+  });
+  const beakMat = new THREE.MeshLambertMaterial({ color: 0x262b33 });
+  const cereMat = new THREE.MeshLambertMaterial({ color: 0xf1e6df });
+  const footMat = new THREE.MeshLambertMaterial({ color: 0xf06d5b });
+  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const animeGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    toneMapped: false,
+  });
+  const animeCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfffbeb,
+    toneMapped: false,
+  });
+  const animeBrowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+  // --- 1. Plump Slate-Grey Body & Breast ---
+  const bodyGeo = new THREE.SphereGeometry(0.35, 10, 8);
+  bodyGeo.scale(1.0, 1.22, 1.36);
+  const body = trackPart(visualRoot, bodyGeo, bodyMat);
+  body.position.set(0, 0.50, 0);
+
+  const breastGeo = new THREE.SphereGeometry(0.23, 8, 7);
+  breastGeo.scale(0.95, 1.15, 0.74);
+  const breast = trackPart(visualRoot, breastGeo, breastMat);
+  breast.position.set(0, 0.52, 0.23);
+
+  // --- 2. Iridescent Emerald / Violet Neck Sheen ---
+  const neckGeo = new THREE.CylinderGeometry(0.20, 0.25, 0.22, 10);
+  const neck = trackPart(visualRoot, neckGeo, neckEmeraldMat);
+  neck.position.set(0, 0.76, 0.18);
+
+  const violetCollarGeo = new THREE.TorusGeometry(0.215, 0.030, 6, 14);
+  violetCollarGeo.rotateX(Math.PI / 2);
+  const violetCollar = trackPart(visualRoot, violetCollarGeo, neckVioletMat);
+  violetCollar.position.set(0, 0.79, 0.19);
+
+  const emeraldCollarGeo = new THREE.TorusGeometry(0.225, 0.022, 6, 14);
+  emeraldCollarGeo.rotateX(Math.PI / 2);
+  const emeraldCollar = trackPart(visualRoot, emeraldCollarGeo, neckEmeraldMat);
+  emeraldCollar.position.set(0, 0.73, 0.19);
+
+  // --- 3. Expressive Head + Beak + Normal Eyes + Toggleable Anime Eyes ---
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.96, 0.24);
+  visualRoot.add(headGroup);
+
+  const headGeo = new THREE.SphereGeometry(0.205, 9, 8);
+  trackPart(headGroup, headGeo, headMat);
+
+  const beakGeo = new THREE.ConeGeometry(0.064, 0.19, 6);
+  beakGeo.rotateX(Math.PI / 2);
+  const beak = trackPart(headGroup, beakGeo, beakMat);
+  beak.position.set(0, -0.025, 0.215);
+
+  const cereGeo = new THREE.SphereGeometry(0.042, 6, 5);
+  cereGeo.scale(1.12, 0.72, 0.85);
+  const cere = trackPart(headGroup, cereGeo, cereMat);
+  cere.position.set(0, 0.002, 0.155);
+
+  // Normal Eyes
+  const normalEyesGroup = new THREE.Group();
+  headGroup.add(normalEyesGroup);
+
+  const eyeGeo = new THREE.SphereGeometry(0.050, 7, 7);
+  const pupilGeo = new THREE.SphereGeometry(0.027, 6, 6);
+  for (const side of [-1, 1] as const) {
+    const eye = trackPart(normalEyesGroup, eyeGeo, eyeWhiteMat, false);
+    eye.position.set(side * 0.125, 0.038, 0.118);
+
+    const pupil = trackPart(normalEyesGroup, pupilGeo, pupilMat, false);
+    pupil.position.set(side * 0.136, 0.038, 0.154);
+  }
+
+  // Determined Anime Eyes & Angled Brow (hidden until setAnimeEyes(true))
+  const animeEyesGroup = new THREE.Group();
+  animeEyesGroup.visible = false;
+  headGroup.add(animeEyesGroup);
+
+  const animeFrameGeo = new THREE.BoxGeometry(0.095, 0.046, 0.032);
+  const animeIrisGeo = new THREE.BoxGeometry(0.072, 0.032, 0.036);
+  const animeSlitGeo = new THREE.BoxGeometry(0.020, 0.030, 0.040);
+  const animeSparkGeo = new THREE.BoxGeometry(0.020, 0.016, 0.042);
+  const animeBrowGeo = new THREE.BoxGeometry(0.115, 0.022, 0.036);
+  const animeFlareGeo = new THREE.OctahedronGeometry(0.022, 0);
+
+  for (const side of [-1, 1] as const) {
+    const eyePivot = new THREE.Group();
+    eyePivot.position.set(side * 0.115, 0.034, 0.145);
+    eyePivot.rotation.set(0, side * 0.36, -side * 0.24);
+    animeEyesGroup.add(eyePivot);
+
+    trackPart(eyePivot, animeFrameGeo, animeBrowMat, false);
+    const iris = trackPart(eyePivot, animeIrisGeo, animeGlowMat, false);
+    iris.position.set(-side * 0.004, 0, 0.004);
+
+    const slit = trackPart(eyePivot, animeSlitGeo, animeBrowMat, false);
+    slit.position.set(-side * 0.008, 0, 0.006);
+
+    const spark = trackPart(eyePivot, animeSparkGeo, animeCoreMat, false);
+    spark.position.set(side * 0.018, 0.006, 0.008);
+
+    const brow = trackPart(eyePivot, animeBrowGeo, animeBrowMat, false);
+    brow.position.set(side * 0.008, 0.036, 0.004);
+    brow.rotation.z = -side * 0.18;
+
+    const flare = trackPart(eyePivot, animeFlareGeo, animeGlowMat, false);
+    flare.position.set(side * 0.068, 0.044, 0.004);
+  }
+
+  // --- 4. Tail Fan ---
+  const tailGroup = new THREE.Group();
+  tailGroup.position.set(0, 0.38, -0.44);
+  visualRoot.add(tailGroup);
+
+  const tailMainGeo = new THREE.BoxGeometry(0.28, 0.055, 0.36);
+  const tailMain = trackPart(tailGroup, tailMainGeo, tailMat);
+  tailMain.rotation.x = 0.40;
+
+  const tailBandGeo = new THREE.BoxGeometry(0.29, 0.060, 0.095);
+  const tailBand = trackPart(tailGroup, tailBandGeo, wingTipMat);
+  tailBand.position.set(0, -0.052, -0.12);
+  tailBand.rotation.x = 0.40;
+
+  const tailTrimGeo = new THREE.BoxGeometry(0.30, 0.048, 0.04);
+  const tailTrim = trackPart(tailGroup, tailTrimGeo, wingBarLightMat);
+  tailTrim.position.set(0, -0.072, -0.168);
+  tailTrim.rotation.x = 0.40;
+
+  // --- 5. Coral Feet & Feathered Legs ---
+  const createLeg = (x: number): THREE.Group => {
+    const legGroup = new THREE.Group();
+    legGroup.position.set(x, 0.24, 0.02);
+    visualRoot.add(legGroup);
+
+    const thighGeo = new THREE.CylinderGeometry(0.052, 0.036, 0.11, 7);
+    const thigh = trackPart(legGroup, thighGeo, bodyMat);
+    thigh.position.set(0, -0.04, 0);
+
+    const tarsusGeo = new THREE.CylinderGeometry(0.020, 0.018, 0.14, 6);
+    const tarsus = trackPart(legGroup, tarsusGeo, footMat);
+    tarsus.position.set(0, -0.15, 0.01);
+
+    const toeGeo = new THREE.BoxGeometry(0.022, 0.018, 0.11);
+    for (const spread of [-0.36, 0, 0.36]) {
+      const toe = trackPart(legGroup, toeGeo, footMat);
+      toe.position.set(Math.sin(spread) * 0.035, -0.228, 0.055);
+      toe.rotation.y = spread;
+    }
+    const backToeGeo = new THREE.BoxGeometry(0.020, 0.018, 0.06);
+    const backToe = trackPart(legGroup, backToeGeo, footMat);
+    backToe.position.set(0, -0.228, -0.03);
+    return legGroup;
+  };
+  const leftLegGroup = createLeg(-0.11);
+  const rightLegGroup = createLeg(0.11);
+
+  // --- 6. Articulated Left & Right Wings with Double Rock Dove Wing-Bars ---
+  const createWing = (side: -1 | 1): THREE.Group => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.34, 0.58, 0.02);
+    visualRoot.add(pivot);
+
+    const covertGeo = new THREE.BoxGeometry(0.10, 0.32, 0.46);
+    const covert = trackPart(pivot, covertGeo, wingMat);
+    covert.position.set(side * 0.04, -0.04, -0.04);
+
+    // Classic Rock Dove double dark wing-bars + pale covert edge
+    const barGeo = new THREE.BoxGeometry(0.114, 0.27, 0.046);
+    for (const barZ of [0.04, -0.09]) {
+      const bar = trackPart(pivot, barGeo, wingTipMat);
+      bar.position.set(side * 0.042, -0.04, barZ);
+      bar.rotation.x = 0.14;
+    }
+
+    const whiteBarGeo = new THREE.BoxGeometry(0.112, 0.24, 0.030);
+    const whiteBar = trackPart(pivot, whiteBarGeo, wingBarLightMat);
+    whiteBar.position.set(side * 0.042, -0.035, -0.025);
+    whiteBar.rotation.x = 0.14;
+
+    const tipGeo = new THREE.BoxGeometry(0.075, 0.22, 0.20);
+    const tip = trackPart(pivot, tipGeo, wingTipMat);
+    tip.position.set(side * 0.036, -0.05, -0.32);
+    tip.rotation.x = 0.08;
+
+    return pivot;
+  };
+  const wingLeftPivot = createWing(-1);
+  const wingRightPivot = createWing(1);
+
+  // --- 7. Trash Wardrobe Accessory Mounts ---
+  const rightPopgunMount = new THREE.Group();
+  rightPopgunMount.position.set(0.115, -0.11, 0.14);
+  rightPopgunMount.rotation.set(0.06, -0.06, 0);
+  wingRightPivot.add(rightPopgunMount);
+
+  const leftShivMount = new THREE.Group();
+  leftShivMount.position.set(-0.105, -0.10, 0.10);
+  leftShivMount.rotation.set(0.22, 0.08, -0.16);
+  wingLeftPivot.add(leftShivMount);
+
+  const wingBlingMount = new THREE.Group();
+  wingBlingMount.position.set(0.045, -0.04, 0.05);
+  wingRightPivot.add(wingBlingMount);
+
+  const rebuildWorldPopgun = (): void => {
+    clearWorldMount(rightPopgunMount);
+    const pal = FINISH_PALETTE[currentFinish] ?? FINISH_PALETTE.rosso;
+    const corkMat = new THREE.MeshLambertMaterial({ color: GameConfig.colors.cork });
+
+    switch (currentLoadout.popgun) {
+      case 'crushed_soda_can': {
+        const canMat = new THREE.MeshLambertMaterial({ color: 0xd62828 });
+        const aluMat = new THREE.MeshLambertMaterial({ color: 0xcfd8dc });
+        const stripeMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+
+        const rearGeo = new THREE.CylinderGeometry(0.056, 0.054, 0.10, 10);
+        rearGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, rearGeo, canMat).position.set(0, 0, -0.06);
+
+        const waistGeo = new THREE.CylinderGeometry(0.056, 0.045, 0.09, 10);
+        waistGeo.rotateX(Math.PI / 2);
+        const waist = trackMountPart(rightPopgunMount, waistGeo, stripeMat);
+        waist.position.set(0, 0, 0.02);
+        waist.scale.set(1.10, 0.84, 1.0);
+
+        const frontGeo = new THREE.CylinderGeometry(0.044, 0.055, 0.08, 10);
+        frontGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, frontGeo, aluMat).position.set(0, 0, 0.095);
+
+        const spoutGeo = new THREE.CylinderGeometry(0.022, 0.032, 0.06, 8);
+        spoutGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, spoutGeo, aluMat).position.set(0, 0.005, 0.155);
+
+        const tabGeo = new THREE.TorusGeometry(0.012, 0.0035, 5, 10);
+        trackMountPart(rightPopgunMount, tabGeo, aluMat).position.set(0, 0.045, 0.145);
+
+        const corkGeo = new THREE.CylinderGeometry(0.020, 0.017, 0.048, 8);
+        corkGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, corkGeo, corkMat).position.set(0, 0.005, 0.195);
+        break;
+      }
+      case 'taped_street_bottle': {
+        const glassMat = new THREE.MeshLambertMaterial({ color: 0x3f4f1c });
+        const tapeMat = new THREE.MeshLambertMaterial({ color: 0x9aa5b1 });
+        const hazardMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+
+        const bodyGeo = new THREE.CylinderGeometry(0.056, 0.056, 0.18, 10);
+        bodyGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, bodyGeo, glassMat).position.set(0, 0, 0);
+
+        const tapeGeo = new THREE.CylinderGeometry(0.060, 0.060, 0.045, 10);
+        tapeGeo.rotateX(Math.PI / 2);
+        const tapeA = trackMountPart(rightPopgunMount, tapeGeo, tapeMat);
+        tapeA.position.set(0, 0, -0.04);
+        tapeA.rotation.x = 0.14;
+        const tapeB = trackMountPart(rightPopgunMount, tapeGeo, hazardMat);
+        tapeB.position.set(0, 0, 0.035);
+        tapeB.rotation.x = -0.12;
+
+        const neckGeo = new THREE.CylinderGeometry(0.022, 0.054, 0.11, 10);
+        neckGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, neckGeo, glassMat).position.set(0, 0.004, 0.14);
+
+        const neckTapeGeo = new THREE.CylinderGeometry(0.027, 0.029, 0.042, 10);
+        neckTapeGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, neckTapeGeo, tapeMat).position.set(0, 0.004, 0.165);
+
+        const corkGeo = new THREE.CylinderGeometry(0.020, 0.017, 0.05, 8);
+        corkGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, corkGeo, corkMat).position.set(0, 0.005, 0.21);
+        break;
+      }
+      case 'champagne_cannon': {
+        const glassMat = new THREE.MeshLambertMaterial({ color: 0x064e3b });
+        const labelMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
+        const sashMat = new THREE.MeshLambertMaterial({ color: 0x9f1239 });
+        const goldMat = new THREE.MeshLambertMaterial({
+          color: 0xfbbf24,
+          emissive: 0x78350f,
+          emissiveIntensity: 0.22,
+        });
+
+        const bodyGeo = new THREE.CylinderGeometry(0.066, 0.065, 0.18, 12);
+        bodyGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, bodyGeo, glassMat).position.set(0, 0, 0);
+
+        const labelGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.095, 12);
+        labelGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, labelGeo, labelMat).position.set(0, 0, 0.01);
+
+        const sashGeo = new THREE.CylinderGeometry(0.070, 0.070, 0.024, 12);
+        sashGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, sashGeo, sashMat).position.set(0, 0, 0.04);
+
+        const foilSkirtGeo = new THREE.CylinderGeometry(0.028, 0.058, 0.11, 12);
+        foilSkirtGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, foilSkirtGeo, goldMat).position.set(0, 0.004, 0.14);
+
+        const cageRingGeo = new THREE.TorusGeometry(0.027, 0.004, 6, 12);
+        trackMountPart(rightPopgunMount, cageRingGeo, goldMat).position.set(0, 0.005, 0.205);
+
+        const corkGeo = new THREE.CylinderGeometry(0.023, 0.019, 0.055, 8);
+        corkGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, corkGeo, corkMat).position.set(0, 0.005, 0.22);
+        break;
+      }
+      case 'classic_bottle':
+      default: {
+        const glassMat = new THREE.MeshLambertMaterial({
+          color: pal.glass,
+          emissive: pal.glassEmissive,
+          emissiveIntensity: 0.28,
+        });
+        const labelMat = new THREE.MeshLambertMaterial({ color: 0xf7ebd2 });
+        const stripeMat = new THREE.MeshLambertMaterial({ color: pal.stripe });
+        const foilMat = new THREE.MeshLambertMaterial({ color: pal.foil });
+
+        const bodyGeo = new THREE.CylinderGeometry(0.056, 0.056, 0.18, 10);
+        bodyGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, bodyGeo, glassMat).position.set(0, 0, 0);
+
+        const labelGeo = new THREE.CylinderGeometry(0.059, 0.059, 0.10, 12);
+        labelGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, labelGeo, labelMat).position.set(0, 0, 0.005);
+
+        const stripeGeo = new THREE.CylinderGeometry(0.0605, 0.0605, 0.024, 12);
+        stripeGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, stripeGeo, stripeMat).position.set(0, 0, 0.032);
+
+        const shoulderGeo = new THREE.CylinderGeometry(0.024, 0.056, 0.075, 10);
+        shoulderGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, shoulderGeo, glassMat).position.set(0, 0.003, 0.125);
+
+        const foilGeo = new THREE.CylinderGeometry(0.025, 0.027, 0.065, 10);
+        foilGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, foilGeo, foilMat).position.set(0, 0.005, 0.18);
+
+        const corkGeo = new THREE.CylinderGeometry(0.020, 0.017, 0.05, 8);
+        corkGeo.rotateX(Math.PI / 2);
+        trackMountPart(rightPopgunMount, corkGeo, corkMat).position.set(0, 0.005, 0.22);
+        break;
+      }
+    }
+  };
+
+  const rebuildWorldShiv = (): void => {
+    clearWorldMount(leftShivMount);
+
+    switch (currentLoadout.shiv) {
+      case 'rusty_tin_shiv': {
+        const tinMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+        const rustMat = new THREE.MeshLambertMaterial({ color: 0x9a3412 });
+        const tapeMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
+
+        const gripGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.11, 8);
+        gripGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, gripGeo, tapeMat).position.set(0, 0, -0.05);
+
+        const guardGeo = new THREE.BoxGeometry(0.050, 0.014, 0.016);
+        trackMountPart(leftShivMount, guardGeo, tinMat).position.set(0, 0, 0.01);
+
+        const bladeGeo = new THREE.BoxGeometry(0.040, 0.008, 0.20);
+        trackMountPart(leftShivMount, bladeGeo, tinMat).position.set(0, 0, 0.115);
+
+        const rustGeo = new THREE.BoxGeometry(0.022, 0.010, 0.065);
+        trackMountPart(leftShivMount, rustGeo, rustMat).position.set(0.006, 0, 0.14);
+
+        const tipGeo = new THREE.ConeGeometry(0.022, 0.09, 4);
+        tipGeo.rotateX(Math.PI / 2);
+        tipGeo.rotateZ(Math.PI / 4);
+        const tip = trackMountPart(leftShivMount, tipGeo, tinMat);
+        tip.position.set(0, 0, 0.255);
+        tip.scale.set(1.2, 0.25, 1.0);
+        break;
+      }
+      case 'pretzel_stick': {
+        const pretzelMat = new THREE.MeshLambertMaterial({ color: 0xa6632b });
+        const crumbMat = new THREE.MeshLambertMaterial({ color: 0xf3d5a5 });
+        const napkinMat = new THREE.MeshLambertMaterial({ color: 0xf3efe6 });
+        const bandMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+        const saltMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+        const gripGeo = new THREE.CylinderGeometry(0.024, 0.026, 0.10, 7);
+        gripGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, gripGeo, napkinMat).position.set(0, 0, -0.04);
+
+        const bandGeo = new THREE.CylinderGeometry(0.027, 0.027, 0.014, 8);
+        bandGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, bandGeo, bandMat).position.set(0, 0, -0.04);
+
+        const rodGeo = new THREE.CylinderGeometry(0.016, 0.013, 0.26, 8);
+        rodGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, rodGeo, pretzelMat).position.set(0, 0, 0.13);
+
+        const tipGeo = new THREE.ConeGeometry(0.013, 0.06, 7);
+        tipGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, tipGeo, crumbMat).position.set(0, 0, 0.285);
+
+        const saltGeo = new THREE.BoxGeometry(0.010, 0.010, 0.010);
+        for (let i = 0; i < 4; i++) {
+          const salt = trackMountPart(leftShivMount, saltGeo, saltMat);
+          salt.position.set((i % 2 === 0 ? 1 : -1) * 0.014, 0.010, 0.06 + i * 0.048);
+        }
+        break;
+      }
+      case 'bent_fork': {
+        const steelMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+        const shadowMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+
+        const handleGeo = new THREE.BoxGeometry(0.030, 0.008, 0.12);
+        trackMountPart(leftShivMount, handleGeo, steelMat).position.set(0, 0, -0.04);
+
+        const neckGeo = new THREE.BoxGeometry(0.015, 0.007, 0.08);
+        trackMountPart(leftShivMount, neckGeo, steelMat).position.set(0, 0, 0.055);
+
+        const bridgeGeo = new THREE.BoxGeometry(0.052, 0.008, 0.028);
+        trackMountPart(leftShivMount, bridgeGeo, steelMat).position.set(0, 0, 0.105);
+
+        const centerGeo = new THREE.BoxGeometry(0.008, 0.006, 0.17);
+        trackMountPart(leftShivMount, centerGeo, steelMat).position.set(0, 0, 0.20);
+
+        const sideGeo = new THREE.BoxGeometry(0.007, 0.0055, 0.13);
+        const leftTine = trackMountPart(leftShivMount, sideGeo, shadowMat);
+        leftTine.position.set(-0.024, 0.005, 0.175);
+        leftTine.rotation.y = -0.14;
+
+        const rightTine = trackMountPart(leftShivMount, sideGeo, shadowMat);
+        rightTine.position.set(0.024, -0.004, 0.175);
+        rightTine.rotation.y = 0.14;
+        break;
+      }
+      case 'classic_toothpick':
+      default: {
+        const woodMat = new THREE.MeshLambertMaterial({ color: GameConfig.colors.toothpick });
+        const wrapMat = new THREE.MeshLambertMaterial({ color: 0xe74c3c });
+        const oliveMat = new THREE.MeshLambertMaterial({ color: 0x6b8e23 });
+        const pimentoMat = new THREE.MeshLambertMaterial({ color: 0xd9480f });
+
+        const wrapGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.085, 7);
+        wrapGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, wrapGeo, wrapMat).position.set(0, 0, -0.04);
+
+        const shaftGeo = new THREE.CylinderGeometry(0.018, 0.004, 0.34, 6);
+        shaftGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, shaftGeo, woodMat).position.set(0, 0, 0.12);
+
+        const oliveGeo = new THREE.SphereGeometry(0.042, 8, 7);
+        oliveGeo.scale(1.0, 0.96, 1.28);
+        trackMountPart(leftShivMount, oliveGeo, oliveMat).position.set(0, 0, 0.205);
+
+        const pimentoGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.016, 7);
+        pimentoGeo.rotateX(Math.PI / 2);
+        trackMountPart(leftShivMount, pimentoGeo, pimentoMat).position.set(0, 0, 0.252);
+        break;
+      }
+    }
+  };
+
+  const rebuildWorldWingBling = (): void => {
+    breadCharmPivot3P = null;
+    clearWorldMount(wingBlingMount);
+
+    switch (currentLoadout.wingBling) {
+      case 'bottle_cap_ring': {
+        const goldMat = new THREE.MeshLambertMaterial({
+          color: 0xfbbf24,
+          emissive: 0x78350f,
+          emissiveIntensity: 0.24,
+        });
+        const capRedMat = new THREE.MeshLambertMaterial({ color: 0xc2410c });
+
+        const bandGeo = new THREE.TorusGeometry(0.105, 0.014, 6, 16);
+        const band = trackMountPart(wingBlingMount, bandGeo, goldMat);
+        band.scale.set(0.68, 1.38, 1.0);
+
+        const capRimGeo = new THREE.CylinderGeometry(0.048, 0.052, 0.016, 12);
+        capRimGeo.rotateZ(Math.PI / 2);
+        trackMountPart(wingBlingMount, capRimGeo, goldMat).position.set(0.068, 0.03, 0);
+
+        const capFaceGeo = new THREE.CylinderGeometry(0.040, 0.042, 0.018, 12);
+        capFaceGeo.rotateZ(Math.PI / 2);
+        trackMountPart(wingBlingMount, capFaceGeo, capRedMat).position.set(0.072, 0.03, 0);
+        break;
+      }
+      case 'rubber_band_bracelet': {
+        const bandGeo = new THREE.TorusGeometry(0.104, 0.012, 6, 16);
+        const colors = [0xe63946, 0xfacc15, 0x2563eb];
+        for (let i = 0; i < colors.length; i++) {
+          const mat = new THREE.MeshLambertMaterial({ color: colors[i] });
+          const band = trackMountPart(wingBlingMount, bandGeo, mat);
+          band.position.set(0, 0, (i - 1) * 0.032);
+          band.rotation.x = (i - 1) * 0.08;
+          band.scale.set(0.68, 1.38, 1.0);
+        }
+        break;
+      }
+      case 'bread_crust_charm': {
+        const twineMat = new THREE.MeshLambertMaterial({ color: 0xc2a378 });
+        const crustMat = new THREE.MeshLambertMaterial({ color: 0xd4924c });
+        const crumbMat = new THREE.MeshLambertMaterial({ color: 0xf3d5a5 });
+
+        const twineGeo = new THREE.TorusGeometry(0.104, 0.010, 5, 16);
+        const loop = trackMountPart(wingBlingMount, twineGeo, twineMat);
+        loop.scale.set(0.68, 1.38, 1.0);
+
+        const pivot = new THREE.Group();
+        pivot.position.set(0.055, -0.145, 0.0);
+        wingBlingMount.add(pivot);
+        breadCharmPivot3P = pivot;
+
+        const stringGeo = new THREE.CylinderGeometry(0.005, 0.005, 0.055, 5);
+        trackMountPart(wingBlingMount, stringGeo, twineMat, pivot).position.set(0, -0.028, 0);
+
+        const crustGeo = new THREE.CylinderGeometry(0.028, 0.032, 0.075, 8);
+        trackMountPart(wingBlingMount, crustGeo, crustMat, pivot).position.set(0, -0.082, 0);
+
+        const crumbGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.012, 8);
+        trackMountPart(wingBlingMount, crumbGeo, crumbMat, pivot).position.set(0, -0.122, 0);
+        break;
+      }
+      case 'foil_cuff': {
+        const foilMat = new THREE.MeshLambertMaterial({
+          color: 0xd8dee9,
+          emissive: 0x334155,
+          emissiveIntensity: 0.24,
+          flatShading: true,
+        });
+        const highlightMat = new THREE.MeshLambertMaterial({
+          color: 0xf8fafc,
+          emissive: 0x94a3b8,
+          emissiveIntensity: 0.22,
+          flatShading: true,
+        });
+
+        const sleeveGeo = new THREE.BoxGeometry(0.128, 0.29, 0.14);
+        trackMountPart(wingBlingMount, sleeveGeo, foilMat);
+
+        const facetGeo = new THREE.BoxGeometry(0.024, 0.095, 0.11);
+        for (let i = 0; i < 3; i++) {
+          const facet = trackMountPart(
+            wingBlingMount,
+            facetGeo,
+            i % 2 === 0 ? highlightMat : foilMat
+          );
+          facet.position.set(0.068, (i - 1) * 0.075, (i - 1) * 0.012);
+          facet.rotation.set(0.1 * (i - 1), 0.08, 0.12 * (i - 1));
+        }
+        break;
+      }
+      case 'none':
+      default:
+        break;
+    }
+  };
+
+  const applyWardrobeLoadout = (
+    nextLoadout: WardrobeLoadout,
+    nextFinish?: WardrobeFinish,
+    force = false
+  ): void => {
+    if (disposed) return;
+    const resolvedFinish = nextFinish ?? currentFinish;
+    const popgunChanged =
+      force ||
+      nextLoadout.popgun !== currentLoadout.popgun ||
+      resolvedFinish !== currentFinish;
+    const shivChanged = force || nextLoadout.shiv !== currentLoadout.shiv;
+    const blingChanged = force || nextLoadout.wingBling !== currentLoadout.wingBling;
+
+    currentLoadout = { ...nextLoadout };
+    currentFinish = resolvedFinish;
+
+    if (popgunChanged) {
+      rebuildWorldPopgun();
+    }
+    if (shivChanged) {
+      rebuildWorldShiv();
+    }
+    if (blingChanged) {
+      rebuildWorldWingBling();
+    }
+  };
+
+  const setAnimeEyes = (active: boolean): void => {
+    if (disposed) return;
+    normalEyesGroup.visible = !active;
+    animeEyesGroup.visible = active;
+  };
+
+  const setPose = (pose: PlayerWorldModelPose, timeSec = 0): void => {
+    if (disposed) return;
+    const t = Number.isFinite(timeSec) ? timeSec : 0;
+
+    // Reset baseline transforms before applying pose
+    visualRoot.position.set(0, 0, 0);
+    visualRoot.rotation.set(0, 0, 0);
+    headGroup.position.set(0, 0.96, 0.24);
+    headGroup.rotation.set(0, 0, 0);
+    wingLeftPivot.rotation.set(0, 0, 0);
+    wingRightPivot.rotation.set(0, 0, 0);
+    tailGroup.rotation.set(0, 0, 0);
+    leftLegGroup.rotation.set(0, 0, 0);
+    rightLegGroup.rotation.set(0, 0, 0);
+
+    switch (pose) {
+      case 'fly_in': {
+        const flap = Math.sin(t * 14.0);
+        visualRoot.position.y = Math.sin(t * 5.5) * 0.05;
+        visualRoot.rotation.set(0.24, 0, Math.sin(t * 2.2) * 0.08);
+        headGroup.rotation.set(-0.20, 0, 0);
+        wingLeftPivot.rotation.set(0.18, 0.12, 1.05 + flap * 0.42);
+        wingRightPivot.rotation.set(0.18, -0.12, -1.05 - flap * 0.42);
+        tailGroup.rotation.set(-0.18, 0, 0);
+        leftLegGroup.rotation.set(0.95, 0, 0);
+        rightLegGroup.rotation.set(0.95, 0, 0);
+        break;
+      }
+      case 'crouch': {
+        const tremble = Math.sin(t * 28.0) * 0.015;
+        visualRoot.position.set(tremble, -0.22, 0);
+        visualRoot.rotation.set(0.34, 0, 0);
+        headGroup.position.set(0, 0.92, 0.27);
+        headGroup.rotation.set(-0.30, 0, 0);
+        wingLeftPivot.rotation.set(-0.32, 0.26, 0.36);
+        wingRightPivot.rotation.set(-0.32, -0.26, -0.36);
+        tailGroup.rotation.set(-0.28, 0, 0);
+        leftLegGroup.rotation.set(-0.42, 0, 0);
+        rightLegGroup.rotation.set(-0.42, 0, 0);
+        break;
+      }
+      case 'launch': {
+        visualRoot.rotation.set(-0.68, 0, Math.sin(t * 18.0) * 0.04);
+        headGroup.rotation.set(0.24, 0, 0);
+        wingLeftPivot.rotation.set(-0.55, 0.42, 0.25);
+        wingRightPivot.rotation.set(-0.55, -0.42, -0.25);
+        tailGroup.rotation.set(0.22, 0, 0);
+        leftLegGroup.rotation.set(1.05, 0, 0);
+        rightLegGroup.rotation.set(1.05, 0, 0);
+        break;
+      }
+      case 'slam': {
+        const settle = Math.sin(t * 16.0) * 0.025;
+        visualRoot.position.set(0, -0.16, 0);
+        visualRoot.rotation.set(0.28 + settle, 0, 0);
+        headGroup.rotation.set(-0.24, 0, 0);
+        wingLeftPivot.rotation.set(0.12, -0.18, 1.18);
+        wingRightPivot.rotation.set(0.12, 0.18, -1.18);
+        tailGroup.rotation.set(-0.22, 0, 0);
+        leftLegGroup.rotation.set(-0.32, 0, 0);
+        rightLegGroup.rotation.set(-0.32, 0, 0);
+        break;
+      }
+      case 'death': {
+        visualRoot.position.set(0, 0.26, 0);
+        visualRoot.rotation.set(0.28, 0.15, 1.46);
+        headGroup.rotation.set(0.18, -0.25, 0.22);
+        wingLeftPivot.rotation.set(0.12, 0.08, 0.92);
+        wingRightPivot.rotation.set(-0.14, -0.10, -0.68);
+        leftLegGroup.rotation.set(-0.35, 0, -0.15);
+        rightLegGroup.rotation.set(-0.20, 0, 0.20);
+        break;
+      }
+      case 'idle':
+      default: {
+        const breath = Math.sin(t * 2.6);
+        visualRoot.position.y = breath * 0.018;
+        headGroup.rotation.set(breath * 0.04, Math.sin(t * 1.1) * 0.12, 0);
+        wingLeftPivot.rotation.set(0, 0, 0.08 + breath * 0.03);
+        wingRightPivot.rotation.set(0, 0, -0.08 - breath * 0.03);
+        tailGroup.rotation.x = breath * 0.04;
+        break;
+      }
+    }
+
+    if (breadCharmPivot3P) {
+      breadCharmPivot3P.rotation.set(
+        Math.sin(t * 3.2) * 0.14,
+        0,
+        Math.cos(t * 2.4) * 0.12
+      );
+    }
+  };
+
+  const setLayer = (layer: number): void => {
+    if (disposed) return;
+    currentLayer = layer;
+    group.traverse((obj) => {
+      obj.layers.set(layer);
+    });
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    group.parent?.remove(group);
+    breadCharmPivot3P = null;
+
+    clearWorldMount(rightPopgunMount);
+    clearWorldMount(leftShivMount);
+    clearWorldMount(wingBlingMount);
+
+    ownedGeometries.forEach((g) => g.dispose());
+    ownedMaterials.forEach((m) => m.dispose());
+    ownedGeometries.clear();
+    ownedMaterials.clear();
+    mountGeometries.clear();
+    mountMaterials.clear();
+  };
+
+  // Build initial equipped wardrobe & default idle pose
+  applyWardrobeLoadout(loadout, finish, true);
+  setPose('idle', 0);
+
+  return {
+    group,
+    applyWardrobeLoadout: (nextLoadout: WardrobeLoadout, nextFinish?: WardrobeFinish) =>
+      applyWardrobeLoadout(nextLoadout, nextFinish, false),
+    setAnimeEyes,
+    setPose,
+    setLayer,
+    dispose,
+  };
 }

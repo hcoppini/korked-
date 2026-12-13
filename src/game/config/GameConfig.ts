@@ -209,9 +209,10 @@ export const GameConfig = {
     maxOverhealFeathers: 4,
     // v2 Verticality & Wing-Glide
     wingGlideDuration: 1.5,
-    wingGlideGravity: 2.6,
-    wingGlideMaxFallSpeed: -1.4,
-    awningBounceVelY: 18.2,
+    wingGlideGravity: 2.8,
+    wingGlideMaxFallSpeed: -2.0,
+    awningBounceVelY: 12.0,
+    maxUpwardVelY: 14.0,
     perchAntiCampSec: 3.0,
     // v2.2 Focus Slow-Mo (Prada Infrared + Railgun Aim)
     focusSlowMoDuration: 3.0,
@@ -339,12 +340,12 @@ export const GameConfig = {
   },
   arena: {
     halfSize: 72.0,
-    safetyCeilingY: 28.0,
+    safetyCeilingY: 19.0,
     canalEdgeX: 72.0,
     canalUpdraftTriggerX: 73.0,
     canalUpdraftMaxX: 74.0,
     canalUpdraftPushX: -14.0,
-    canalUpdraftLiftY: 13.5,
+    canalUpdraftLiftY: 12.0,
   },
   props: {
     chandelierCooldownSec: 15.0,

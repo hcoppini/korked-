@@ -3,6 +3,7 @@ import * as THREE from 'three';
 export interface VeniceWaterMaterialHandle {
   material: THREE.ShaderMaterial;
   update(elapsedSec: number): void;
+  setFreezeAmount(amount: number): void;
   dispose(): void;
 }
 
@@ -21,6 +22,7 @@ const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform float uIsFountain;
 uniform float uIsLagoon;
+uniform float uFreezeAmount;
 
 varying vec3 vWorldPos;
 varying vec2 vUv;
@@ -43,7 +45,8 @@ void main() {
   amplitude = mix(amplitude, 0.008, uIsFountain);
 
   float waveSignal = mix(canalWave, fountainWave, uIsFountain);
-  worldPos.y += waveSignal * amplitude;
+  float waveDampen = 1.0 - clamp(uFreezeAmount, 0.0, 1.0);
+  worldPos.y += waveSignal * amplitude * waveDampen;
 
   vWorldPos = worldPos.xyz;
 
@@ -66,6 +69,7 @@ uniform float uIsLagoon;
 uniform float uLowPower;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uFreezeAmount;
 
 varying vec3 vWorldPos;
 varying vec2 vUv;
@@ -85,9 +89,18 @@ float causticWeb(vec2 p, float t) {
   return pow(clamp(w1 * w2, 0.0, 1.0), 3.4);
 }
 
+float frostCrackPattern(vec2 p) {
+  vec2 q1 = vec2(p.x * 1.35 + p.y * 0.78, -p.x * 0.72 + p.y * 1.42);
+  vec2 q2 = vec2(p.x * 2.15 - p.y * 1.55,  p.x * 1.48 + p.y * 2.25);
+  float c1 = 1.0 - abs(sin(q1.x + sin(q1.y * 1.65) * 0.7));
+  float c2 = 1.0 - abs(cos(q2.y + cos(q2.x * 1.50) * 0.7));
+  return pow(clamp(c1 * c2, 0.0, 1.0), 4.0);
+}
+
 void main() {
   vec2 p = vWorldPos.xz;
   float t = uTime;
+  float freeze = clamp(uFreezeAmount, 0.0, 1.0);
 
   vec3 toCam = cameraPosition - vWorldPos;
   float viewDist = length(toCam);
@@ -112,6 +125,7 @@ void main() {
       vec2 fDir = fDist > 0.0001 ? (fDelta / fDist) : vec2(0.0, 1.0);
       grad += fDir * (cos(fDist * 38.0 - t * 4.8) * 0.16 * fMask);
     }
+    grad *= mix(1.0, 0.08, freeze);
 
     vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
     float invNdotV = 1.0 - max(dot(N, V), 0.0);
@@ -147,6 +161,15 @@ void main() {
       color = mix(color, vec3(0.84, 0.96, 0.92), shoreBand * 0.42);
     }
 
+    if (freeze > 0.001) {
+      float cracks = frostCrackPattern(p);
+      float iceGrain = 0.5 + 0.5 * sin(p.x * 0.85 + p.y * 0.65);
+      vec3 iceSurface = mix(vec3(0.66, 0.89, 0.98), vec3(0.93, 0.98, 1.0), 0.35 + 0.35 * iceGrain + 0.3 * cracks);
+      float iceSpec = pow(max(dot(N, H), 0.0), 48.0) * (0.4 + 0.85 * cracks);
+      iceSurface += vec3(0.96, 0.99, 1.0) * (cracks * 0.4 + iceSpec * 0.5);
+      color = mix(color, iceSurface, freeze * 0.9);
+    }
+
     float d = max(vFogDepth, 0.0);
     float fogFactor = clamp(d * uFogDensity * 1.25, 0.0, 1.0);
     if (uIsLagoon > 0.5) {
@@ -155,7 +178,7 @@ void main() {
     }
     color = mix(color, uFogColor, fogFactor);
 
-    float alpha = uOpacity;
+    float alpha = mix(uOpacity, max(uOpacity, 0.94), freeze);
     if (uIsLagoon > 0.5) {
       float edgeExtent = max(abs(vWorldPos.x), abs(vWorldPos.z));
       alpha *= (1.0 - smoothstep(185.0, 238.0, edgeExtent));
@@ -209,6 +232,7 @@ void main() {
     float ringSlope = cos(fDist * 38.0 - t * 4.8) * 0.16 * fMask;
     grad += fDir * ringSlope;
   }
+  grad *= mix(1.0, 0.08, freeze);
 
   vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
@@ -271,6 +295,15 @@ void main() {
     color = mix(color, edgeFoamColor, shoreFoam);
   }
 
+  if (freeze > 0.001) {
+    float cracks = frostCrackPattern(p);
+    float iceGrain = 0.5 + 0.5 * sin(p.x * 0.85 + p.y * 0.65);
+    vec3 iceSurface = mix(vec3(0.66, 0.89, 0.98), vec3(0.93, 0.98, 1.0), 0.35 + 0.35 * iceGrain + 0.3 * cracks);
+    float iceSpec = pow(ndoth, 64.0) * (0.45 + 0.9 * cracks);
+    iceSurface += vec3(0.96, 0.99, 1.0) * (cracks * 0.42 + iceSpec * 0.55);
+    color = mix(color, iceSurface, freeze * 0.9);
+  }
+
   // Scene fog & smooth outer-lagoon golden horizon haze merge
   float d = max(vFogDepth, 0.0);
   float fogFactor = 1.0 - exp(-d * d * uFogDensity * uFogDensity);
@@ -282,7 +315,7 @@ void main() {
   fogFactor = clamp(fogFactor, 0.0, 1.0);
   color = mix(color, uFogColor, fogFactor);
 
-  float alpha = uOpacity;
+  float alpha = mix(uOpacity, max(uOpacity, 0.94), freeze);
   if (uIsLagoon > 0.5) {
     float edgeExtent = max(abs(vWorldPos.x), abs(vWorldPos.z));
     float outerEdgeFade = 1.0 - smoothstep(185.0, 238.0, edgeExtent);
@@ -315,6 +348,7 @@ export function createVeniceWaterMaterial(
       uLowPower: { value: options?.lowPower ? 1.0 : 0.0 },
       uFogColor: { value: new THREE.Color(0xf4e4c1) },
       uFogDensity: { value: 0.0036 },
+      uFreezeAmount: { value: 0.0 },
     },
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
@@ -327,6 +361,10 @@ export function createVeniceWaterMaterial(
     material,
     update(elapsedSec: number): void {
       material.uniforms.uTime.value = elapsedSec;
+    },
+    setFreezeAmount(amount: number): void {
+      const clamped = Number.isFinite(amount) ? Math.max(0, Math.min(1, amount)) : 0;
+      material.uniforms.uFreezeAmount.value = clamped;
     },
     dispose(): void {
       material.dispose();

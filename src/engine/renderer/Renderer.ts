@@ -2,6 +2,42 @@ import * as THREE from 'three';
 import { GameConfig } from '../../game/config/GameConfig.js';
 import type { WorldGridBlueprint, WorldId } from '../../game/types/WorldTypes.js';
 
+export const RENDER_LAYER_WORLD = 0;
+export const RENDER_LAYER_LOCAL_PLAYER_3P = 1;
+
+export type EnvironmentFreezeState = 'normal' | 'freeze' | 'blizzard' | 'thaw';
+
+interface AtmosphereBaseline {
+  skyColor: number;
+  fogColor: number;
+  fogDensity: number;
+  sunColor: number;
+  sunIntensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  fillColor: number;
+}
+
+const FREEZE_PALETTE = {
+  skyColor: 0x94c5e8,
+  fogColor: 0xb8dcf2,
+  sunColor: 0xdbeafe,
+  hemiSky: 0xe0f2fe,
+  hemiGround: 0x476580,
+  fillColor: 0x7dd3fc,
+  skyDomeTint: 0xaad6f2,
+} as const;
+
+const BLIZZARD_PALETTE = {
+  skyColor: 0x7eaed3,
+  fogColor: 0x9bc4df,
+  sunColor: 0xc8def5,
+  hemiSky: 0xcbe6fb,
+  hemiGround: 0x3b5670,
+  fillColor: 0x67c4f2,
+  skyDomeTint: 0x89b7d9,
+} as const;
+
 export class Renderer {
   public renderer: THREE.WebGLRenderer;
   public scene: THREE.Scene;
@@ -22,6 +58,25 @@ export class Renderer {
   private pmremGenerator: THREE.PMREMGenerator | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private disposed = false;
+
+  private baselineAtmosphere: AtmosphereBaseline = {
+    skyColor: GameConfig.colors.romeSky,
+    fogColor: GameConfig.colors.romeFog,
+    fogDensity: 0.014,
+    sunColor: GameConfig.colors.romeSun,
+    sunIntensity: 2.35,
+    hemiSky: GameConfig.colors.romeHemiSky,
+    hemiGround: GameConfig.colors.romeHemiGround,
+    fillColor: 0x7fd8d2,
+  };
+  private currentFreezeBlend = 0;
+  private targetFreezeBlend = 0;
+  private currentFogDensityMult = 1.0;
+  private targetFogDensityMult = 1.0;
+
+  private readonly scratchColorA = new THREE.Color();
+  private readonly scratchColorB = new THREE.Color();
+  private readonly scratchColorC = new THREE.Color();
 
   private readonly handleResize = (): void => {
     if (this.disposed) {
@@ -50,6 +105,8 @@ export class Renderer {
       0.1,
       680
     );
+    this.camera.layers.enable(RENDER_LAYER_WORLD);
+    this.camera.layers.disable(RENDER_LAYER_LOCAL_PLAYER_3P);
 
     this.isSoftwareRenderer = Renderer.probeSoftwareRenderer();
     this.renderer = new THREE.WebGLRenderer({
@@ -642,13 +699,176 @@ export class Renderer {
       paris: 0xa88cb8,
       cathedral: 0x7a90ad,
     };
-    this.fillLight.color.setHex(fillColors[resolvedWorldId]);
+    const resolvedFillColor = fillColors[resolvedWorldId];
+    this.fillLight.color.setHex(resolvedFillColor);
+
+    this.baselineAtmosphere = {
+      skyColor: atm.skyColor,
+      fogColor: atm.fogColor,
+      fogDensity: atm.fogDensity,
+      sunColor: atm.sunColor,
+      sunIntensity: atm.sunIntensity ?? 2.35,
+      hemiSky: atm.hemiSky,
+      hemiGround: atm.hemiGround,
+      fillColor: resolvedFillColor,
+    };
+    this.currentFreezeBlend = 0;
+    this.targetFreezeBlend = 0;
+    this.currentFogDensityMult = 1.0;
+    this.targetFogDensityMult = 1.0;
+    if (this.skyMat) {
+      this.skyMat.color.setHex(0xffffff);
+    }
 
     this.paintSkybox(resolvedWorldId);
     this.buildEnvironmentMap(resolvedWorldId);
     if (this.isSoftwareRenderer) {
       this.shadowWarmupFrames = 2;
       this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  public setLocalPlayerThirdPersonVisible(visible: boolean): void {
+    if (this.disposed) {
+      return;
+    }
+    if (visible) {
+      this.camera.layers.enable(RENDER_LAYER_LOCAL_PLAYER_3P);
+    } else {
+      this.camera.layers.disable(RENDER_LAYER_LOCAL_PLAYER_3P);
+    }
+  }
+
+  public setEnvironmentFreezeState(state: EnvironmentFreezeState): void {
+    if (this.disposed) {
+      return;
+    }
+    switch (state) {
+      case 'freeze':
+        this.targetFreezeBlend = 0.8;
+        this.targetFogDensityMult = 1.35;
+        break;
+      case 'blizzard':
+        this.targetFreezeBlend = 1.0;
+        this.targetFogDensityMult = 1.75;
+        break;
+      case 'thaw':
+      case 'normal':
+      default:
+        this.targetFreezeBlend = 0.0;
+        this.targetFogDensityMult = 1.0;
+        break;
+    }
+  }
+
+  private applyBlendedColor(
+    target: THREE.Color,
+    baseHex: number,
+    freezeHex: number,
+    blizzardHex: number,
+    freezeT: number,
+    blizzardT: number
+  ): void {
+    this.scratchColorA.setHex(baseHex);
+    this.scratchColorB.setHex(freezeHex);
+    this.scratchColorA.lerp(this.scratchColorB, freezeT);
+    if (blizzardT > 0) {
+      this.scratchColorC.setHex(blizzardHex);
+      this.scratchColorA.lerp(this.scratchColorC, blizzardT);
+    }
+    target.copy(this.scratchColorA);
+  }
+
+  public updateAtmosphereEffects(dt: number): void {
+    if (this.disposed || !Number.isFinite(dt) || dt <= 0) {
+      return;
+    }
+
+    const blendDiff = Math.abs(this.targetFreezeBlend - this.currentFreezeBlend);
+    const fogDiff = Math.abs(this.targetFogDensityMult - this.currentFogDensityMult);
+    if (blendDiff < 0.0005 && fogDiff < 0.0005) {
+      if (this.currentFreezeBlend === this.targetFreezeBlend && this.currentFogDensityMult === this.targetFogDensityMult) {
+        return;
+      }
+      this.currentFreezeBlend = this.targetFreezeBlend;
+      this.currentFogDensityMult = this.targetFogDensityMult;
+    } else {
+      const step = Math.min(dt, 0.1);
+      const alpha = 1 - Math.exp(-3.2 * step);
+      this.currentFreezeBlend += (this.targetFreezeBlend - this.currentFreezeBlend) * alpha;
+      this.currentFogDensityMult += (this.targetFogDensityMult - this.currentFogDensityMult) * alpha;
+    }
+
+    const freezeT = THREE.MathUtils.clamp(this.currentFreezeBlend / 0.8, 0, 1);
+    const blizzardT = THREE.MathUtils.clamp((this.currentFreezeBlend - 0.8) / 0.2, 0, 1);
+    const base = this.baselineAtmosphere;
+
+    if (this.scene.background instanceof THREE.Color) {
+      this.applyBlendedColor(
+        this.scene.background,
+        base.skyColor,
+        FREEZE_PALETTE.skyColor,
+        BLIZZARD_PALETTE.skyColor,
+        freezeT,
+        blizzardT
+      );
+    }
+
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.applyBlendedColor(
+        this.scene.fog.color,
+        base.fogColor,
+        FREEZE_PALETTE.fogColor,
+        BLIZZARD_PALETTE.fogColor,
+        freezeT,
+        blizzardT
+      );
+      this.scene.fog.density = base.fogDensity * this.currentFogDensityMult;
+    }
+
+    this.applyBlendedColor(
+      this.hemiLight.color,
+      base.hemiSky,
+      FREEZE_PALETTE.hemiSky,
+      BLIZZARD_PALETTE.hemiSky,
+      freezeT,
+      blizzardT
+    );
+    this.applyBlendedColor(
+      this.hemiLight.groundColor,
+      base.hemiGround,
+      FREEZE_PALETTE.hemiGround,
+      BLIZZARD_PALETTE.hemiGround,
+      freezeT,
+      blizzardT
+    );
+    this.applyBlendedColor(
+      this.sunLight.color,
+      base.sunColor,
+      FREEZE_PALETTE.sunColor,
+      BLIZZARD_PALETTE.sunColor,
+      freezeT,
+      blizzardT
+    );
+    this.sunLight.intensity = base.sunIntensity * (1 - 0.18 * freezeT - 0.10 * blizzardT);
+    this.applyBlendedColor(
+      this.fillLight.color,
+      base.fillColor,
+      FREEZE_PALETTE.fillColor,
+      BLIZZARD_PALETTE.fillColor,
+      freezeT,
+      blizzardT
+    );
+
+    if (this.skyMat) {
+      this.applyBlendedColor(
+        this.skyMat.color,
+        0xffffff,
+        FREEZE_PALETTE.skyDomeTint,
+        BLIZZARD_PALETTE.skyDomeTint,
+        freezeT,
+        blizzardT
+      );
     }
   }
 

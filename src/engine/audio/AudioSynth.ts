@@ -1379,6 +1379,135 @@ export class AudioSynth {
       // Headless-safe
     }
   }
+
+  // 35. Boss Arrival Frost: Deep sub-bass drop + crystalline wind sting
+  public playBossArrivalFrost(): void {
+    this.recordCue('boss_arrival_frost');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+
+      const sub = this.ctx.createOscillator();
+      const subGain = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(115, t);
+      sub.frequency.exponentialRampToValueAtTime(36, t + 0.62);
+      subGain.gain.setValueAtTime(0.55, t);
+      subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
+      sub.connect(subGain);
+      subGain.connect(this.masterGain);
+      sub.start(t);
+      sub.stop(t + 0.7);
+
+      const wind = this.createNoiseSource(0.65);
+      if (wind) {
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.setValueAtTime(2.6, t);
+        bp.frequency.setValueAtTime(2800, t);
+        bp.frequency.exponentialRampToValueAtTime(640, t + 0.65);
+
+        const windGain = this.ctx.createGain();
+        windGain.gain.setValueAtTime(0.002, t);
+        windGain.gain.linearRampToValueAtTime(0.32, t + 0.08);
+        windGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+
+        wind.connect(bp);
+        bp.connect(windGain);
+        windGain.connect(this.masterGain);
+      }
+
+      const frostChord = [1567.98, 2093.0, 2637.02];
+      for (let i = 0; i < frostChord.length; i++) {
+        const start = t + 0.06 + i * 0.045;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(frostChord[i], start);
+        osc.frequency.exponentialRampToValueAtTime(frostChord[i] * 0.985, start + 0.55);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.14 / (i + 1), start + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.62);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.64);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 36. Ice Shatter: Crisp high-frequency crystalline crack for phase shift & defeat
+  public playIceShatter(): void {
+    this.recordCue('ice_shatter');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+
+      const noise = this.createNoiseSource(0.2);
+      if (noise) {
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(2800, t);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.42, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+
+        noise.connect(hp);
+        hp.connect(gain);
+        gain.connect(this.masterGain);
+      }
+
+      const shardFreqs = [2480, 3320, 4180, 1920];
+      for (let i = 0; i < shardFreqs.length; i++) {
+        const start = t + i * 0.022;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(shardFreqs[i], start);
+        osc.frequency.exponentialRampToValueAtTime(shardFreqs[i] * 0.72, start + 0.14);
+        gain.gain.setValueAtTime(0.2 / (1 + i * 0.2), start);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.16);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.17);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 37. Gold Upgrade Proc: Bright unmistakable harmonic gold chime when Rank 2 fires
+  public playGoldUpgradeProc(): void {
+    this.recordCue('gold_upgrade_proc');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const goldNotes = [1046.5, 1318.51, 1567.98, 2093.0, 2349.32];
+      for (let i = 0; i < goldNotes.length; i++) {
+        const start = t + i * 0.026;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = i === goldNotes.length - 1 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(goldNotes[i], start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.18 - i * 0.018, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.28);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.3);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
 }
 
 export const audioSynth = new AudioSynth();

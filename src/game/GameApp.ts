@@ -1,11 +1,22 @@
 import * as THREE from 'three';
-import { Renderer } from '../engine/renderer/Renderer.js';
+import {
+  Renderer,
+  RENDER_LAYER_LOCAL_PLAYER_3P,
+} from '../engine/renderer/Renderer.js';
 import { InputManager } from '../engine/input/InputManager.js';
 import { audioSynth } from '../engine/audio/AudioSynth.js';
 import { rewardedAdService } from '../engine/ads/RewardedAdService.js';
-import { AlleyLevel, type FizzCoolerToy } from './world/AlleyLevel.js';
+import {
+  AlleyLevel,
+  type FizzCoolerToy,
+  getNearestDryBankPoint,
+  shouldTriggerCanalDunk,
+} from './world/AlleyLevel.js';
 import { VENICE_MAP_BLUEPRINT } from './world/VeniceMapBlueprint.js';
-import { PARIS_MAP_BLUEPRINT } from './world/ParisMapBlueprint.js';
+import {
+  PARIS_MAP_BLUEPRINT,
+  createParisLandmarkGroup,
+} from './world/ParisMapBlueprint.js';
 import { CATHEDRAL_MAP_BLUEPRINT } from './world/CathedralMapBlueprint.js';
 import { Player } from './entities/Player.js';
 import { Bot, type ThermalHighlightState } from './entities/Bot.js';
@@ -17,8 +28,17 @@ import {
 import { CorkProjectile, type CorkPreviewStep } from './entities/CorkProjectile.js';
 import { GoldenFeather } from './entities/GoldenFeather.js';
 import { ParticleSystem } from './vfx/ParticleSystem.js';
-import { WeaponViewmodel } from './combat/WeaponViewmodel.js';
-import { HUD, type DraftCardView, type StragglerIndicator } from './ui/HUD.js';
+import {
+  WeaponViewmodel,
+  createPlayerWorldModel,
+  type PlayerWorldModelHandle,
+} from './combat/WeaponViewmodel.js';
+import {
+  HUD,
+  type BossHudIndicator,
+  type DraftCardView,
+  type StragglerIndicator,
+} from './ui/HUD.js';
 import {
   DEFAULT_WARDROBE_LOADOUT,
   GameConfig,
@@ -138,29 +158,7 @@ const _stragglerIndicators: StragglerIndicator[] = Array.from({ length: 3 }, () 
 }));
 const _bossIntroStartPos = new THREE.Vector3();
 const _bossIntroLandingPos = new THREE.Vector3();
-const _bossIntroLook = { yaw: 0, pitch: 0 };
 const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
-
-function lerpAngle(a: number, b: number, t: number): number {
-  let diff = (b - a) % (Math.PI * 2);
-  if (diff > Math.PI) diff -= Math.PI * 2;
-  if (diff < -Math.PI) diff += Math.PI * 2;
-  return a + diff * t;
-}
-
-function computeLookAngles(
-  from: THREE.Vector3,
-  to: THREE.Vector3,
-  out: { yaw: number; pitch: number }
-): void {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const dz = to.z - from.z;
-  const horiz = Math.hypot(dx, dz) || 1e-4;
-  out.yaw = Math.atan2(-dx, -dz);
-  const maxPitch = Math.PI / 2 - 0.05;
-  out.pitch = Math.max(-maxPitch, Math.min(maxPitch, Math.atan2(dy, horiz)));
-}
 
 interface GroundFizzWave {
   origin: THREE.Vector3;
@@ -307,9 +305,11 @@ export class GameApp {
   private readonly level: AlleyLevel;
   private readonly particles: ParticleSystem;
   private readonly viewmodel: WeaponViewmodel;
+  private readonly playerWorldModel: PlayerWorldModelHandle;
   private readonly player: Player;
   private readonly playerTarget: ProjectileTarget;
   private readonly hud: HUD;
+  private parisLandmarkGroup: THREE.Group | null = null;
 
   private readonly playerCorks: CorkProjectile[] = [];
   private readonly botCorks: CorkProjectile[] = [];
@@ -344,6 +344,9 @@ export class GameApp {
   private archangelBeaten = false;
   private reviveUsedThisRun = false;
   private readonly botKnockbackVels = new Map<string, THREE.Vector3>();
+  private readonly botLastPlayerHitSec = new Map<string, number>();
+  private elapsedRunSec = 1.0;
+  private lastGoldProcFeedbackSec = -10;
   private lastUnlockedBottleCount = 1;
   private isAwaitingPerkPick = false;
   private isIntermission = false;
@@ -413,22 +416,72 @@ export class GameApp {
   // Boss intro cutscene state machine
   private bossIntroActive = false;
   private bossIntroElapsed = 0;
-  private bossIntroDuration = 2.1;
+  private bossIntroDuration = 2.4;
   private bossIntroBosses: BossBot[] = [];
   private bossIntroLanded = false;
   private bossIntroSavedYaw = 0;
   private bossIntroSavedPitch = 0;
   private readonly bossIntroSavedPos = new THREE.Vector3();
-  private readonly bossIntroSkyTarget = new THREE.Vector3();
-  private readonly bossIntroLandingPos = new THREE.Vector3();
+  private readonly bossIntroSavedLookAt = new THREE.Vector3();
+  private readonly bossIntroHeroCamPos = new THREE.Vector3();
+  private readonly bossIntroHeroLookAt = new THREE.Vector3();
   private bossIntroFlavor: WorldId = 'venice';
   private bossIntroKicker = '';
   private bossIntroShakeTimer = 0;
-  private bossIntroCamYaw = 0;
-  private bossIntroCamPitch = 0;
   private bossIntroJustSkippedTimer = 0;
   private bossIntroSavedFizz = 100;
   private bossIntroSavedHasCork = true;
+
+  // Intro Fly-In cutscene state machine (2.6s, skippable)
+  private introFlyInActive = false;
+  private introFlyInElapsed = 0;
+  private readonly introFlyInDuration = 2.6;
+  private introFlyInJustSkippedTimer = 0;
+  private introFlyInSavedYaw = 0;
+  private introFlyInSavedPitch = 0;
+  private readonly introFlyInStartPos = new THREE.Vector3();
+  private readonly introFlyInLookAt = new THREE.Vector3();
+  private readonly introFlyInShoulderPos = new THREE.Vector3();
+  private readonly introFlyInEndLookAt = new THREE.Vector3();
+
+  // Anime World-Transition cutscene state machine (~3.0s, skippable)
+  private worldTransitionActive = false;
+  private worldTransitionElapsed = 0;
+  private readonly worldTransitionDuration = 3.0;
+  private worldTransitionJustSkippedTimer = 0;
+  private worldTransitionNextBlueprint: WorldGridBlueprint | null = null;
+  private worldTransitionPendingWave = 0;
+  private worldTransitionPendingGrace = 0;
+  private worldTransitionPendingAnnounce = true;
+  private worldTransitionBlueprintApplied = false;
+  private worldTransitionSlamTriggered = false;
+  private worldTransitionLaunchBurstDone = false;
+  private worldTransitionNextTrailSec = 0;
+  private worldTransitionShakeTimer = 0;
+  private worldTransitionSavedYaw = 0;
+  private worldTransitionSavedPitch = 0;
+  private readonly worldTransitionStartPos = new THREE.Vector3();
+  private readonly worldTransitionDestPos = new THREE.Vector3();
+
+  // Environmental freeze / thaw state
+  private waterFreezeCurrent = 0;
+  private waterFreezeTarget = 0;
+
+  // Death cam state
+  private deathCamElapsed = 0;
+  private deathCamYaw = 0;
+
+  // Scratch vectors & indicator objects for cinematics, Boss HUD, and water dry-bank hops
+  private readonly _bossHudIndicator: BossHudIndicator = {
+    screenX: 0.5,
+    screenY: 0.5,
+    angleRad: 0,
+    isOffscreen: false,
+    distanceMeters: 0,
+  };
+  private readonly _dryBankPos = new THREE.Vector3();
+  private readonly _cutsceneCamPos = new THREE.Vector3();
+  private readonly _cutsceneLookPos = new THREE.Vector3();
 
   constructor(container: HTMLElement) {
     this.renderer = new Renderer(container);
@@ -438,6 +491,13 @@ export class GameApp {
     this.renderer.applyAtmosphere(VENICE_MAP_BLUEPRINT.atmosphere, VENICE_MAP_BLUEPRINT.id);
     this.particles = new ParticleSystem(this.renderer.scene);
     this.viewmodel = new WeaponViewmodel(this.renderer.camera);
+    this.playerWorldModel = createPlayerWorldModel(
+      this.wardrobeLoadout,
+      this.wardrobeFinish
+    );
+    this.playerWorldModel.setLayer(RENDER_LAYER_LOCAL_PLAYER_3P);
+    this.playerWorldModel.group.visible = false;
+    this.renderer.scene.add(this.playerWorldModel.group);
     this.fizzWaveGeo = new THREE.RingGeometry(0.76, 1.0, 36);
     this.fizzWaveGeo.rotateX(-Math.PI / 2);
 
@@ -671,15 +731,24 @@ export class GameApp {
       }
     });
     this.input.onRawMouseDown((button) => {
-      if (
-        button === 0 &&
-        this.screen === 'playing' &&
-        !this.isGameOver &&
-        this.bossIntroActive &&
-        this.bossIntroElapsed >= 0.15
-      ) {
-        this.skipBossIntroCutscene();
+      if (button === 2 && this.screen === 'playing' && !this.isGameOver && this.introFlyInActive) {
+        this.skipIntroFlyIn();
         return;
+      }
+      if (button === 0 && this.screen === 'playing' && !this.isGameOver) {
+        if (this.introFlyInActive && this.introFlyInElapsed >= 0.10) {
+          this.introFlyInJustSkippedTimer = 0.12;
+          this.skipIntroFlyIn();
+          return;
+        }
+        if (this.worldTransitionActive && this.worldTransitionElapsed >= 0.15) {
+          this.skipWorldTransitionCutscene();
+          return;
+        }
+        if (this.bossIntroActive && this.bossIntroElapsed >= 0.15) {
+          this.skipBossIntroCutscene();
+          return;
+        }
       }
       if (
         button === 0 &&
@@ -694,19 +763,43 @@ export class GameApp {
     });
 
     this.input.onKeyAction('Space', () => {
-      if (
-        this.screen === 'playing' &&
-        !this.isGameOver &&
-        this.bossIntroActive &&
-        this.bossIntroElapsed >= 0.15
-      ) {
+      if (this.screen !== 'playing' || this.isGameOver) return;
+      if (this.introFlyInActive) {
+        this.skipIntroFlyIn();
+        return;
+      }
+      if (this.worldTransitionActive && this.worldTransitionElapsed >= 0.15) {
+        this.skipWorldTransitionCutscene();
+        return;
+      }
+      if (this.bossIntroActive && this.bossIntroElapsed >= 0.15) {
         this.skipBossIntroCutscene();
       }
     });
 
-    // Escape cancels perk swap, toggles Pause <-> Playing, and unlocks cursor on Death screen
+    for (const moveCode of ['KeyW', 'KeyA', 'KeyS', 'KeyD'] as const) {
+      this.input.onKeyAction(moveCode, () => {
+        if (this.screen === 'playing' && !this.isGameOver && this.introFlyInActive) {
+          this.skipIntroFlyIn();
+        }
+      });
+    }
+
+    // Escape cancels perk swap or active cutscenes, toggles Pause <-> Playing, and unlocks cursor on Death screen
     this.input.onKeyAction('Escape', () => {
       if (this.screen === 'playing') {
+        if (this.introFlyInActive) {
+          this.skipIntroFlyIn();
+          return;
+        }
+        if (this.worldTransitionActive) {
+          this.skipWorldTransitionCutscene();
+          return;
+        }
+        if (this.bossIntroActive) {
+          this.skipBossIntroCutscene();
+          return;
+        }
         if (this.pendingSwapCard !== null) {
           this.cancelPerkSwap();
           return;
@@ -762,11 +855,17 @@ export class GameApp {
     const { loadout: initialLoadout, migratedFromLegacy } = this.loadWardrobeLoadout();
     this.applyWardrobeLoadout(initialLoadout, migratedFromLegacy);
 
-    // Warmup Wave 0 Skip shortcuts (G or Tab)
+    // Warmup Wave 0 Skip shortcuts (G or Tab) — also skips any active Intro Fly-In cleanly
     this.input.onKeyAction('KeyG', () => {
+      if (this.screen === 'playing' && !this.isGameOver && this.introFlyInActive) {
+        this.skipIntroFlyIn();
+      }
       this.skipWarmupToWave1();
     });
     this.input.onKeyAction('Tab', () => {
+      if (this.screen === 'playing' && !this.isGameOver && this.introFlyInActive) {
+        this.skipIntroFlyIn();
+      }
       this.skipWarmupToWave1();
     });
     window.addEventListener('keydown', (e) => {
@@ -888,9 +987,50 @@ export class GameApp {
     this.hud.bindTouchControls(this.input);
   }
 
+  private syncPlayerModelVisibility(): void {
+    const inCutscene =
+      this.introFlyInActive || this.bossIntroActive || this.worldTransitionActive;
+    const showThirdPerson =
+      this.screen === 'title' ||
+      this.screen === 'dead' ||
+      this.introFlyInActive ||
+      this.worldTransitionActive;
+
+    this.playerWorldModel.group.visible = showThirdPerson;
+    this.renderer.setLocalPlayerThirdPersonVisible(showThirdPerson);
+    this.viewmodel.setVisible(
+      this.screen !== 'title' && this.screen !== 'dead' && !inCutscene
+    );
+  }
+
+  private syncTitleDioramaPigeon(): void {
+    const oldHero = this.renderer.scene.getObjectByName('diorama_hero_pigeon');
+    if (oldHero) {
+      if (this.currentWorldId === 'venice') {
+        oldHero.visible = false;
+      } else {
+        oldHero.visible = true;
+        for (let i = 0; i < oldHero.children.length; i++) {
+          const child = oldHero.children[i];
+          child.visible = child.position.y < 0;
+        }
+      }
+    }
+
+    if (this.currentWorldId === 'venice') {
+      this.playerWorldModel.group.position.set(5.2, 6.78, -2.0);
+      this.playerWorldModel.group.rotation.set(0, Math.PI * 0.5, 0);
+    } else {
+      this.playerWorldModel.group.position.set(0, 4.72, -4.2);
+      this.playerWorldModel.group.rotation.set(0, 0, 0);
+    }
+    this.playerWorldModel.setAnimeEyes(false);
+    this.playerWorldModel.setPose('idle', this.dioramaAngle);
+  }
+
   private setScreen(next: GameScreen): void {
     this.screen = next;
-    this.viewmodel.setVisible(next !== 'title');
+    this.syncPlayerModelVisibility();
     if (next !== 'playing') {
       if (this.input.isTouchDevice()) {
         this.input.setTouchGameplayActive(false);
@@ -903,7 +1043,10 @@ export class GameApp {
   }
 
   private setupTitleDiorama(): void {
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
     this.clearArenaEntities();
+    this.resetEnvironmentFreezeEffects();
     this.equippedPerks = [];
     this.activePerks = [];
     this.pendingSwapCard = null;
@@ -915,6 +1058,7 @@ export class GameApp {
     this.isGameOver = false;
     this.hud.updatePerkSlots([]);
     this.syncMetaHud();
+    this.syncTitleDioramaPigeon();
     this.setScreen('title');
     this.hideRicochetPreview();
 
@@ -945,9 +1089,12 @@ export class GameApp {
     this.instantRestart(
       mode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
     );
+    this.startIntroFlyIn();
   }
 
   private quitToTitle(): void {
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
     this.clearFallbackTimer();
     this.input.setFallbackActive(false);
@@ -1090,6 +1237,7 @@ export class GameApp {
     this.player.setWardrobeFinish(this.wardrobeFinish);
     this.player.setWardrobeLoadout(validated);
     this.viewmodel.applyWardrobeLoadout(validated);
+    this.playerWorldModel.applyWardrobeLoadout(validated, this.wardrobeFinish);
     this.level.setDioramaFinish(this.wardrobeFinish);
     if (persist) {
       this.writeStorage(WARDROBE_LOADOUT_STORAGE_KEY, JSON.stringify(validated));
@@ -1144,12 +1292,60 @@ export class GameApp {
     return new THREE.Vector3(0, deckY, 2.5);
   }
 
+  private mountParisLandmark(): void {
+    if (this.parisLandmarkGroup) return;
+    this.parisLandmarkGroup = createParisLandmarkGroup();
+    this.renderer.scene.add(this.parisLandmarkGroup);
+  }
+
+  private unmountParisLandmark(): void {
+    if (!this.parisLandmarkGroup) return;
+    const group = this.parisLandmarkGroup;
+    this.parisLandmarkGroup = null;
+    this.renderer.scene.remove(group);
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+        disposedGeos.add(mesh.geometry);
+        mesh.geometry.dispose();
+      }
+      if (Array.isArray(mesh.material)) {
+        for (const m of mesh.material) {
+          if (m && !disposedMats.has(m)) {
+            disposedMats.add(m);
+            m.dispose();
+          }
+        }
+      } else if (mesh.material && !disposedMats.has(mesh.material)) {
+        disposedMats.add(mesh.material);
+        mesh.material.dispose();
+      }
+    });
+  }
+
+  private resetEnvironmentFreezeEffects(): void {
+    this.waterFreezeTarget = 0;
+    this.waterFreezeCurrent = 0;
+    this.level.setWaterFreezeAmount(0);
+    this.renderer.setEnvironmentFreezeState('normal');
+    this.particles.setSnowIntensity(0);
+  }
+
   private applyWorldBlueprint(blueprint: WorldGridBlueprint): boolean {
     if (blueprint.id === this.currentWorldId) {
       return false;
     }
     this.currentWorldId = blueprint.id;
+    this.resetEnvironmentFreezeEffects();
     this.level.loadWorld(blueprint);
+    if (blueprint.id === 'paris') {
+      this.mountParisLandmark();
+    } else {
+      this.unmountParisLandmark();
+    }
     this.renderer.applyAtmosphere(blueprint.atmosphere, blueprint.id);
     this.rebuildCoolerTargets();
     this.alleyDoorwaySpawns = [];
@@ -1786,6 +1982,18 @@ export class GameApp {
       return;
     }
 
+    const targetBlueprint = this.getWorldBlueprintForWave(this.wave);
+    if (
+      announce &&
+      this.screen === 'playing' &&
+      !this.isGameOver &&
+      targetBlueprint.id !== this.currentWorldId &&
+      !this.worldTransitionActive
+    ) {
+      this.startWorldTransitionCutscene(targetBlueprint, this.wave, announce, graceSec);
+      return;
+    }
+
     const switchedWorld = this.switchWorldIfNeeded(this.wave);
     if (switchedWorld) {
       for (const c of this.playerCorks) c.destroy(false);
@@ -1815,6 +2023,7 @@ export class GameApp {
       }
       this.miniKegs.length = 0;
       this.botKnockbackVels.clear();
+      this.botLastPlayerHitSec.clear();
       const safePos = this.getPlayerSafeSpawnPos();
       this.player.position.set(
         safePos.x,
@@ -2106,7 +2315,11 @@ export class GameApp {
   }
 
   private skipWarmupToWave1(): void {
-    if (this.screen !== 'playing' || this.isGameOver || this.wave !== 0) return;
+    if (this.screen !== 'playing' || this.isGameOver) return;
+    if (this.introFlyInActive) {
+      this.skipIntroFlyIn();
+    }
+    if (this.wave !== 0) return;
     for (const b of this.bots) b.dispose();
     this.bots.length = 0;
     this.botTargets.length = 0;
@@ -2118,6 +2331,7 @@ export class GameApp {
     this.hud.updateBossHud(false);
     this.activeAttackTokens.clear();
     this.currentPackBotIds.clear();
+    this.botLastPlayerHitSec.clear();
     this.warmupBankMarker.visible = false;
     this.player.reloadInstant();
     this.startWave(1, true);
@@ -2148,6 +2362,22 @@ export class GameApp {
 
   private hasPerk(id: FizzPerkId): boolean {
     return this.getPerkRank(id) > 0;
+  }
+
+  private triggerGoldProcFeedback(perkId: FizzPerkId, worldPos: THREE.Vector3): void {
+    if (this.getPerkRank(perkId) !== 2) return;
+    const nowSec = performance.now() * 0.001;
+    if (nowSec - this.lastGoldProcFeedbackSec < 0.22) return;
+    this.lastGoldProcFeedbackSec = nowSec;
+    const card = FIZZ_PERK_CATALOG.find((c) => c.id === perkId);
+    const badge = card ? `${card.title} ★` : 'RANK II ★';
+    this.particles.emitGoldProcBurst(worldPos, badge);
+    audioSynth.playGoldUpgradeProc();
+    this.hud.showGoldProcFlash(badge);
+  }
+
+  private recordPlayerHitOnBot(botId: string): void {
+    this.botLastPlayerHitSec.set(botId, this.elapsedRunSec);
   }
 
   private findBotByMesh(obj: THREE.Object3D): Bot | null {
@@ -2228,6 +2458,7 @@ export class GameApp {
         this.stunnedBots.delete(bot.id);
         this.frozenBots.delete(bot.id);
         this.botKnockbackVels.delete(bot.id);
+        this.botLastPlayerHitSec.delete(bot.id);
         bot.dispose();
         this.bots.splice(i, 1);
         this.botTargets.splice(i, 1);
@@ -2320,7 +2551,14 @@ export class GameApp {
     direction: THREE.Vector3,
     mode: 'snap' | 'railgun' | 'classic'
   ): void {
-    if (this.bossIntroActive || this.bossIntroJustSkippedTimer > 0) {
+    if (
+      this.introFlyInActive ||
+      this.introFlyInJustSkippedTimer > 0 ||
+      this.worldTransitionActive ||
+      this.worldTransitionJustSkippedTimer > 0 ||
+      this.bossIntroActive ||
+      this.bossIntroJustSkippedTimer > 0
+    ) {
       this.restorePlayerAmmoAfterBossIntro();
       return;
     }
@@ -2495,6 +2733,7 @@ export class GameApp {
                   nz * GameConfig.props.bellKnockbackImpulse
                 )
               );
+              this.recordPlayerHitOnBot(bot.id);
               this.stunBot(bot, 0.9);
             }
             this.addStyleHeat(20);
@@ -2797,6 +3036,7 @@ export class GameApp {
         if (this.player.fizzPressure < GameConfig.combat.snapPopCost) {
           this.player.refundFizz(GameConfig.combat.snapPopCost);
         }
+        this.triggerGoldProcFeedback('golden_flock_frenzy', this.player.position);
       }
     });
     this.goldenFeathers.push(feather);
@@ -2816,6 +3056,7 @@ export class GameApp {
       if (bot.isDead) continue;
       bot.getProjectileTarget().getTargetCenter(_botCenter);
       if (_botCenter.distanceToSquared(center) <= radiusSq) {
+        this.recordPlayerHitOnBot(bot.id);
         const res = bot.applyDamage(damage, true);
         if (res.killed) {
           killsFromBlast += 1;
@@ -2924,9 +3165,11 @@ export class GameApp {
   }
 
   private handleCoolerExplode(cooler: FizzCoolerToy): void {
-    const expressOwned = this.hasPerk('express_coolers');
+    const expressRank = this.getPerkRank('express_coolers');
+    const expressOwned = expressRank > 0;
     if (expressOwned) {
-      cooler.respawnTimer = Math.min(cooler.respawnTimer, 4.0);
+      cooler.respawnTimer = Math.min(cooler.respawnTimer, expressRank === 2 ? 2.5 : 4.0);
+      this.triggerGoldProcFeedback('express_coolers', cooler.position);
     }
 
     audioSynth.playCoolerBurst();
@@ -3018,10 +3261,14 @@ export class GameApp {
     this.particles.emitBreadcrumbBurst(keg.position, 22);
     this.particles.emitBounceSpark(keg.position, _wallNormal.set(0, 1, 0), 3);
 
+    const expressRank = this.getPerkRank('express_coolers');
+    if (expressRank === 2) {
+      this.triggerGoldProcFeedback('express_coolers', keg.position);
+    }
     const blastRadius =
       GameConfig.combat.coolerBlastRadius *
       this.player.weaponUpgrades.coolerBlastMult *
-      (this.hasPerk('express_coolers') ? 1.6 : 1.0);
+      (expressRank > 0 ? 1.6 : 1.0);
     this.spawnVisualRing(keg.position, blastRadius, 22.0, 0x34d399);
 
     const killsFromBlast = this.applyRadialBlast(
@@ -3062,6 +3309,7 @@ export class GameApp {
       _tmpPerkDir.divideScalar(dist);
       if (dist > 2.2 && _tmpPerkDir.dot(dir) < -0.25) continue;
 
+      this.recordPlayerHitOnBot(bot.id);
       const res = bot.applyDamage(GameConfig.combat.directDamage, true, {
         mode: 'railgun',
         pierceArmor: true,
@@ -3111,6 +3359,7 @@ export class GameApp {
       if (bot.isDead) continue;
       bot.getProjectileTarget().getTargetCenter(_botCenter);
       if (_botCenter.distanceToSquared(hitPoint) <= stunRadiusSq) {
+        this.recordPlayerHitOnBot(bot.id);
         bot.launchAirborne(4.5);
         this.stunBot(bot, 2.2);
       }
@@ -3188,6 +3437,7 @@ export class GameApp {
         : Math.random() * Math.PI * 2;
 
     const count = this.getPerkRank('shrapnel_vintage') === 2 ? 5 : 3;
+    this.triggerGoldProcFeedback('shrapnel_vintage', origin);
     audioSynth.playChainPop();
     for (let i = 0; i < count; i++) {
       const ang = baseAngle + (i * Math.PI * 2) / count;
@@ -3227,6 +3477,7 @@ export class GameApp {
     }
 
     const radius = this.getPerkRank('contagious_carbonation') === 2 ? 6.8 : 4.5;
+    this.triggerGoldProcFeedback('contagious_carbonation', center);
     const radiusSq = radius * radius;
     this.chainPopDepth += 1;
 
@@ -3241,6 +3492,7 @@ export class GameApp {
         if (bot.id === originBotId || this.chainPoppedBotIds.has(bot.id)) continue;
         bot.getProjectileTarget().getTargetCenter(_botCenter);
         if (_botCenter.distanceToSquared(center) <= radiusSq) {
+          this.recordPlayerHitOnBot(bot.id);
           bot.isCarbonated = true;
           const killPos = _botCenter.clone();
           const res = bot.applyDamage(GameConfig.combat.directDamage, true);
@@ -3266,6 +3518,7 @@ export class GameApp {
 
   private handleDiveBombSlam(pos: THREE.Vector3): void {
     const radius = this.getPerkRank('meteor_dive_bomb') === 2 ? 8.0 : 5.5;
+    this.triggerGoldProcFeedback('meteor_dive_bomb', pos);
     const radiusSq = radius * radius;
     audioSynth.playDiveBombSlam();
     this.spawnVisualRing(pos, radius, 26.0, 0xff9f1a);
@@ -3280,6 +3533,7 @@ export class GameApp {
       const dx = _botCenter.x - pos.x;
       const dz = _botCenter.z - pos.z;
       if (dx * dx + dz * dz <= radiusSq && Math.abs(_botCenter.y - pos.y) <= 4.0) {
+        this.recordPlayerHitOnBot(bot.id);
         bot.launchAirborne(13.5);
         hitAny = true;
       }
@@ -3294,6 +3548,7 @@ export class GameApp {
 
   private handleAfterburnerBlast(pos: THREE.Vector3): void {
     const radius = this.getPerkRank('contagious_carbonation') === 2 ? 6.8 : 4.5;
+    this.triggerGoldProcFeedback('contagious_carbonation', pos);
     const radiusSq = radius * radius;
     audioSynth.playAfterburnerJet();
     this.spawnVisualRing(pos, radius, 22.0, 0x38bdf8);
@@ -3306,6 +3561,7 @@ export class GameApp {
       const dx = _botCenter.x - pos.x;
       const dz = _botCenter.z - pos.z;
       if (dx * dx + dz * dz <= radiusSq && _botCenter.y <= pos.y + 1.4) {
+        this.recordPlayerHitOnBot(bot.id);
         const killPos = _botCenter.clone();
         const res = bot.applyDamage(GameConfig.combat.directDamage, true);
         if (res.killed) {
@@ -3586,6 +3842,7 @@ export class GameApp {
       if (bot.isDead) continue;
       bot.getProjectileTarget().getTargetCenter(_botCenter);
       if (_botCenter.distanceToSquared(hitPoint) <= splashRadiusSq) {
+        this.recordPlayerHitOnBot(bot.id);
         this.frozenBots.set(bot.id, 3.5);
         this.stunBot(bot, 3.5);
         bot.setThermalHighlight('infrared');
@@ -3703,6 +3960,7 @@ export class GameApp {
       this.particles.emitFeatherBurst(target.center, 8, 0x38bdf8);
 
       if (target.bot) {
+        this.recordPlayerHitOnBot(target.bot.id);
         target.bot.isCarbonated = true;
         const res = target.bot.applyDamage(GameConfig.combat.directDamage, true);
         if (res.killed) {
@@ -3741,15 +3999,17 @@ export class GameApp {
     cork?: CorkProjectile,
     targetObj?: THREE.Object3D
   ): void {
+    const hitBot = targetObj ? this.findBotByMesh(targetObj) : null;
+    const hitBoss = !hitBot && targetObj ? this.findBossByMesh(targetObj) : null;
+    if (hitBot && !hitBot.isDead) {
+      this.recordPlayerHitOnBot(hitBot.id);
+    }
     if (!result) return;
     if (result.armorClanged) {
       this.hud.showHitmarker('armor_clang');
       this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, 1, 0), 1);
       return;
     }
-
-    const hitBot = targetObj ? this.findBotByMesh(targetObj) : null;
-    const hitBoss = !hitBot && targetObj ? this.findBossByMesh(targetObj) : null;
     if (
       hitBot &&
       !hitBot.isDead &&
@@ -3868,7 +4128,14 @@ export class GameApp {
     direction: THREE.Vector3,
     isWhirlwind: boolean = false
   ): void {
-    if (this.bossIntroActive || this.bossIntroJustSkippedTimer > 0) {
+    if (
+      this.introFlyInActive ||
+      this.introFlyInJustSkippedTimer > 0 ||
+      this.worldTransitionActive ||
+      this.worldTransitionJustSkippedTimer > 0 ||
+      this.bossIntroActive ||
+      this.bossIntroJustSkippedTimer > 0
+    ) {
       this.player.velocity.set(0, 0, 0);
       return;
     }
@@ -3882,6 +4149,7 @@ export class GameApp {
     const whirlwindRadius = this.getPerkRank('whirlwind_corkscrew') === 2 ? 5.2 : 3.8;
 
     if (isWhirlwind) {
+      this.triggerGoldProcFeedback('whirlwind_corkscrew', origin);
       this.spawnVisualRing(
         new THREE.Vector3(
           this.player.position.x,
@@ -4121,6 +4389,7 @@ export class GameApp {
 
     for (const targetBot of hitBots) {
       if (targetBot.isDead) continue;
+      this.recordPlayerHitOnBot(targetBot.id);
       targetBot.getProjectileTarget().getTargetCenter(_botCenter);
       const hitCenter = _botCenter.clone();
       const result = targetBot.applyDamage(GameConfig.combat.toothpickDamage, false);
@@ -4278,6 +4547,7 @@ export class GameApp {
         this.player.rushTimer = Math.max(this.player.rushTimer, 3.0);
         audioSynth.playVampiricHeal();
         audioSynth.playRushStart();
+        this.triggerGoldProcFeedback('vampiric_aperitivo', at);
       }
     }
     const expressRank = this.getPerkRank('express_coolers');
@@ -4287,12 +4557,20 @@ export class GameApp {
       if (this.kegKillCounter >= kegThreshold) {
         this.kegKillCounter = 0;
         this.spawnMiniKeg(at);
+        this.triggerGoldProcFeedback('express_coolers', at);
       }
     }
     this.hitStopTimer = GameConfig.combat.hitStopDuration * (isBank ? 1.45 : 1);
   }
 
   private damagePlayer(damage: number, isRicochet: boolean, isMelee: boolean): DamageResult {
+    if (
+      this.introFlyInActive ||
+      this.worldTransitionActive ||
+      this.bossIntroActive
+    ) {
+      return { armorBroken: false, killed: false };
+    }
     if (this.isGameOver || this.screen !== 'playing') {
       return { armorBroken: false, killed: true };
     }
@@ -4316,7 +4594,23 @@ export class GameApp {
   }
 
   private handlePlayerDeath(): void {
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
+    this.cancelBossIntroCutscene();
     this.isGameOver = true;
+
+    const deathFeetY = Math.max(0, this.player.position.y - GameConfig.player.cameraHeight);
+    this.playerWorldModel.group.position.set(
+      this.player.position.x,
+      deathFeetY,
+      this.player.position.z
+    );
+    this.playerWorldModel.group.rotation.set(0, this.player.yaw + Math.PI, 0);
+    this.playerWorldModel.setAnimeEyes(false);
+    this.playerWorldModel.setPose('death', 0);
+    this.deathCamElapsed = 0;
+    this.deathCamYaw = this.player.yaw + 0.55;
+
     const breadcrumbsEarned = Math.max(5, Math.floor(this.score / 250) + this.wave * 4);
     this.metaBreadcrumbs += breadcrumbsEarned;
     this.saveMetaProgress();
@@ -4399,6 +4693,7 @@ export class GameApp {
       const dz = _botCenter.z - this.player.position.z;
       const distSq = dx * dx + dz * dz;
       if (distSq > blastRadiusSq) continue;
+      this.recordPlayerHitOnBot(bot.id);
 
       if (!bot.isBoss && distSq <= vaporizeRadiusSq) {
         const res = bot.applyDamage(GameConfig.combat.ricochetDamage, true, {
@@ -4443,8 +4738,12 @@ export class GameApp {
   }
 
   public dispose(): void {
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
     this.clearArenaEntities();
+    this.unmountParisLandmark();
+    this.playerWorldModel.dispose();
     this.player.dispose();
     this.particles.dispose();
     this.input.dispose();
@@ -4492,6 +4791,7 @@ export class GameApp {
     this.stunnedBots.clear();
     this.frozenBots.clear();
     this.botKnockbackVels.clear();
+    this.botLastPlayerHitSec.clear();
     this.chainPoppedBotIds.clear();
     this.chainPopDepth = 0;
     this.activeAttackTokens.clear();
@@ -4521,8 +4821,11 @@ export class GameApp {
   }
 
   private instantRestart(initialWave: number = 1): void {
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
     this.clearArenaEntities();
+    this.resetEnvironmentFreezeEffects();
     this.switchWorldIfNeeded(initialWave > 0 ? initialWave : 1);
     this.level.resetToys();
 
@@ -4534,6 +4837,7 @@ export class GameApp {
     this.vampiricKillCounter = 0;
     this.kegKillCounter = 0;
     this.perimeterEdgeCursor = 0;
+    this.elapsedRunSec = 1.0;
     this.player.resetWeaponUpgrades();
     this.hud.hidePerkDraft();
 
@@ -4789,6 +5093,15 @@ export class GameApp {
       return;
     }
 
+    if (this.screen === 'dead') {
+      this.stepDeathCam(rawDt);
+      this.particles.update(rawDt * 0.5);
+      this.renderer.render();
+      this.input.endFrame();
+      requestAnimationFrame((t) => this.loop(t));
+      return;
+    }
+
     const active = this.input.isActive() && this.screen === 'playing' && !this.isGameOver;
     if (active !== this.wasActive) this.syncActiveState();
 
@@ -4806,6 +5119,15 @@ export class GameApp {
   private stepTitleDiorama(dt: number): void {
     this.dioramaAngle += dt * 0.22;
     this.level.update(dt);
+    this.renderer.updateAtmosphereEffects(dt);
+
+    const baseYaw = this.currentWorldId === 'venice' ? Math.PI * 0.5 : 0;
+    const baseY = this.currentWorldId === 'venice' ? 6.78 : 4.72;
+    this.playerWorldModel.group.position.y =
+      baseY + Math.abs(Math.sin(this.dioramaAngle * 2.4)) * 0.02;
+    this.playerWorldModel.group.rotation.y =
+      baseYaw + Math.sin(this.dioramaAngle * 0.7) * 0.18;
+    this.playerWorldModel.setPose('idle', this.dioramaAngle);
 
     // Gentle camera sweep on the East Piazza / Canal side framing the Hero Pigeon & Rialto crest
     const cam = this.renderer.camera;
@@ -4841,6 +5163,518 @@ export class GameApp {
     }
   }
 
+  private stepDeathCam(dt: number): void {
+    this.deathCamElapsed += dt;
+    this.deathCamYaw += dt * 0.35;
+    this.level.update(dt * 0.5);
+    this.renderer.updateAtmosphereEffects(dt);
+    this.playerWorldModel.setPose('death', this.deathCamElapsed);
+
+    const pPos = this.playerWorldModel.group.position;
+    const radius = 3.6;
+    const cam = this.renderer.camera;
+    cam.position.set(
+      pPos.x + Math.sin(this.deathCamYaw) * radius,
+      pPos.y + 1.65 + Math.sin(this.deathCamElapsed * 0.7) * 0.12,
+      pPos.z + Math.cos(this.deathCamYaw) * radius
+    );
+    cam.lookAt(pPos.x, pPos.y + 0.42, pPos.z);
+  }
+
+  private restoreCameraAndPointerLock(yaw: number, pitch: number): void {
+    this.player.yaw = yaw;
+    this.player.pitch = pitch;
+    this.player.velocity.set(0, 0, 0);
+    this.input.consumeDeltas();
+
+    const cam = this.renderer.camera;
+    cam.position.copy(this.player.position);
+    cam.rotation.order = 'YXZ';
+    cam.rotation.y = yaw;
+    cam.rotation.x = pitch;
+    cam.rotation.z = 0;
+
+    if (!this.input.isPointerLocked() && !this.input.isTouchDevice() && this.screen === 'playing') {
+      this.input.requestLock();
+    }
+  }
+
+  private updateWaterFreezeRamp(dt: number): void {
+    if (Math.abs(this.waterFreezeTarget - this.waterFreezeCurrent) <= 0.001) {
+      return;
+    }
+    const alpha = 1 - Math.exp(-2.8 * Math.min(dt, 0.1));
+    this.waterFreezeCurrent += (this.waterFreezeTarget - this.waterFreezeCurrent) * alpha;
+    if (Math.abs(this.waterFreezeTarget - this.waterFreezeCurrent) <= 0.001) {
+      this.waterFreezeCurrent = this.waterFreezeTarget;
+    }
+    this.level.setWaterFreezeAmount(this.waterFreezeCurrent);
+  }
+
+  private handleBossEnvironmentShift(
+    state: 'freeze' | 'blizzard' | 'thaw',
+    _bossPos: THREE.Vector3
+  ): void {
+    if (state === 'freeze') {
+      this.renderer.setEnvironmentFreezeState('freeze');
+      this.waterFreezeTarget = 1.0;
+      this.particles.setSnowIntensity(0.6);
+    } else if (state === 'blizzard') {
+      this.renderer.setEnvironmentFreezeState('blizzard');
+      this.waterFreezeTarget = 1.0;
+      this.particles.setSnowIntensity(1.0);
+      audioSynth.playIceShatter();
+    } else {
+      this.renderer.setEnvironmentFreezeState('thaw');
+      this.waterFreezeTarget = 0.0;
+      this.particles.setSnowIntensity(0);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Intro Fly-In Cutscene (2.6s, Skippable)
+  // ---------------------------------------------------------------------------
+
+  private startIntroFlyIn(): void {
+    if (this.screen !== 'playing' || this.isGameOver) return;
+
+    this.introFlyInActive = true;
+    this.introFlyInElapsed = 0;
+    this.introFlyInJustSkippedTimer = 0;
+    this.introFlyInSavedYaw = this.player.yaw;
+    this.introFlyInSavedPitch = this.player.pitch;
+
+    this.player.velocity.set(0, 0, 0);
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+    this.hideRicochetPreview();
+    this.hud.updateInfraredVisor(false);
+
+    if (this.currentWorldId === 'paris') {
+      const lm = PARIS_MAP_BLUEPRINT.landmark;
+      if (lm) {
+        this.introFlyInStartPos.set(lm.flyInStart.x, lm.flyInStart.y, lm.flyInStart.z);
+        this.introFlyInLookAt.set(lm.flyInLookAt.x, lm.flyInLookAt.y, lm.flyInLookAt.z);
+      } else {
+        this.introFlyInStartPos.set(16, 15, 24);
+        this.introFlyInLookAt.set(0, 11, -48);
+      }
+    } else if (this.currentWorldId === 'cathedral') {
+      this.introFlyInStartPos.set(14, 16, -24);
+      this.introFlyInLookAt.set(0, 3.0, 2);
+    } else {
+      this.introFlyInStartPos.set(22, 18, -26);
+      this.introFlyInLookAt.set(6, 2.5, 4);
+    }
+
+    const fwdX = -Math.sin(this.introFlyInSavedYaw);
+    const fwdZ = -Math.cos(this.introFlyInSavedYaw);
+    const feetY = Math.max(0, this.player.position.y - GameConfig.player.cameraHeight);
+
+    this.playerWorldModel.group.position.set(
+      this.player.position.x,
+      feetY,
+      this.player.position.z
+    );
+    this.playerWorldModel.group.rotation.set(0, this.introFlyInSavedYaw + Math.PI, 0);
+    this.playerWorldModel.setAnimeEyes(false);
+    this.playerWorldModel.setPose('idle', 0);
+
+    this.introFlyInShoulderPos.set(
+      this.player.position.x - fwdX * 3.1,
+      feetY + 1.55,
+      this.player.position.z - fwdZ * 3.1
+    );
+    this.introFlyInEndLookAt.set(
+      this.player.position.x + fwdX * 14,
+      this.player.position.y + Math.sin(this.introFlyInSavedPitch) * 14,
+      this.player.position.z + fwdZ * 14
+    );
+
+    this.syncPlayerModelVisibility();
+  }
+
+  private stepIntroFlyIn(dt: number): boolean {
+    if (
+      this.input.keys.has('KeyW') ||
+      this.input.keys.has('KeyA') ||
+      this.input.keys.has('KeyS') ||
+      this.input.keys.has('KeyD') ||
+      this.input.keys.has('Space') ||
+      this.input.keys.has('KeyG') ||
+      Math.hypot(this.input.mouseDeltaX, this.input.mouseDeltaY) >= 4
+    ) {
+      this.skipIntroFlyIn();
+      return false;
+    }
+
+    this.input.consumeDeltas();
+    this.player.velocity.set(0, 0, 0);
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+
+    this.level.update(dt);
+    this.renderer.updateAtmosphereEffects(dt);
+    this.updateWaterFreezeRamp(dt);
+    this.updateWaveTrickleSpawner(dt);
+    this.pruneDeadBots();
+
+    this.introFlyInElapsed += dt;
+    const u = Math.min(1, this.introFlyInElapsed / this.introFlyInDuration);
+    this.playerWorldModel.setPose('idle', this.introFlyInElapsed);
+
+    const pigeonCenter = _botCenter.set(
+      this.playerWorldModel.group.position.x,
+      this.playerWorldModel.group.position.y + 0.85,
+      this.playerWorldModel.group.position.z
+    );
+
+    if (u < 0.72) {
+      const p = u / 0.72;
+      const ease = p * p * (3 - 2 * p);
+      this._cutsceneCamPos.lerpVectors(
+        this.introFlyInStartPos,
+        this.introFlyInShoulderPos,
+        ease
+      );
+      this._cutsceneCamPos.y += Math.sin(p * Math.PI) * 1.4;
+      this._cutsceneLookPos.lerpVectors(this.introFlyInLookAt, pigeonCenter, ease);
+    } else {
+      const p = (u - 0.72) / 0.28;
+      const ease = p * p * (3 - 2 * p);
+      this._cutsceneCamPos.lerpVectors(
+        this.introFlyInShoulderPos,
+        this.player.position,
+        ease
+      );
+      this._cutsceneLookPos.lerpVectors(pigeonCenter, this.introFlyInEndLookAt, ease);
+    }
+
+    const cam = this.renderer.camera;
+    cam.position.copy(this._cutsceneCamPos);
+    cam.lookAt(this._cutsceneLookPos);
+
+    if (u >= 1) {
+      this.endIntroFlyIn();
+    }
+    return true;
+  }
+
+  private skipIntroFlyIn(): void {
+    if (!this.introFlyInActive) return;
+    this.endIntroFlyIn();
+  }
+
+  private endIntroFlyIn(): void {
+    if (!this.introFlyInActive) return;
+    this.introFlyInActive = false;
+    this.introFlyInElapsed = 0;
+    this.restoreCameraAndPointerLock(this.introFlyInSavedYaw, this.introFlyInSavedPitch);
+    this.syncPlayerModelVisibility();
+  }
+
+  private cancelIntroFlyIn(): void {
+    if (!this.introFlyInActive) return;
+    this.introFlyInActive = false;
+    this.introFlyInElapsed = 0;
+    this.syncPlayerModelVisibility();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Anime World-Transition Cutscene (~3.0s, Skippable)
+  // ---------------------------------------------------------------------------
+
+  private startWorldTransitionCutscene(
+    nextBlueprint: WorldGridBlueprint,
+    pendingWave: number,
+    announce: boolean,
+    graceSec: number
+  ): void {
+    this.cancelIntroFlyIn();
+    this.cancelBossIntroCutscene();
+
+    this.worldTransitionActive = true;
+    this.worldTransitionElapsed = 0;
+    this.worldTransitionJustSkippedTimer = 0;
+    this.worldTransitionNextBlueprint = nextBlueprint;
+    this.worldTransitionPendingWave = pendingWave;
+    this.worldTransitionPendingAnnounce = announce;
+    this.worldTransitionPendingGrace = graceSec;
+    this.worldTransitionBlueprintApplied = false;
+    this.worldTransitionSlamTriggered = false;
+    this.worldTransitionLaunchBurstDone = false;
+    this.worldTransitionNextTrailSec = 1.25;
+    this.worldTransitionShakeTimer = 0;
+
+    for (const c of this.playerCorks) c.destroy(false);
+    this.playerCorks.length = 0;
+    for (const c of this.botCorks) c.destroy(false);
+    this.botCorks.length = 0;
+    this.homingCorks.clear();
+    for (const f of this.goldenFeathers) f.dispose();
+    this.goldenFeathers.length = 0;
+    for (const d of this.baguetteDecoys) {
+      this.renderer.scene.remove(d.mesh);
+      d.ringMat.dispose();
+    }
+    this.baguetteDecoys.length = 0;
+    for (const v of this.fizzVortices) {
+      this.renderer.scene.remove(v.mesh);
+      v.ringMat.dispose();
+    }
+    this.fizzVortices.length = 0;
+    for (const k of this.miniKegs) {
+      this.renderer.scene.remove(k.mesh);
+    }
+    this.miniKegs.length = 0;
+
+    const startFeetY = Math.max(0, this.player.position.y - GameConfig.player.cameraHeight);
+    this.worldTransitionStartPos.set(
+      this.player.position.x,
+      startFeetY,
+      this.player.position.z
+    );
+    this.worldTransitionSavedYaw = this.player.yaw;
+    this.worldTransitionSavedPitch = 0;
+
+    this.player.velocity.set(0, 0, 0);
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+    this.hideRicochetPreview();
+    this.hud.updateInfraredVisor(false);
+
+    this.playerWorldModel.group.position.copy(this.worldTransitionStartPos);
+    this.playerWorldModel.group.rotation.set(0, this.worldTransitionSavedYaw + Math.PI, 0);
+    this.playerWorldModel.setAnimeEyes(true);
+    this.playerWorldModel.setPose('idle', 0);
+    this.hud.updateSpeedLines(0.85);
+    this.syncPlayerModelVisibility();
+  }
+
+  private performWorldTransitionBlueprintSwap(): void {
+    if (this.worldTransitionBlueprintApplied) return;
+    this.worldTransitionBlueprintApplied = true;
+    if (this.worldTransitionNextBlueprint) {
+      this.applyWorldBlueprint(this.worldTransitionNextBlueprint);
+    }
+    this.botKnockbackVels.clear();
+    this.botLastPlayerHitSec.clear();
+    const safePos = this.getPlayerSafeSpawnPos();
+    this.worldTransitionDestPos.copy(safePos);
+    this.worldTransitionSavedYaw = 0;
+    this.worldTransitionSavedPitch = 0;
+    this.player.position.set(
+      safePos.x,
+      safePos.y + GameConfig.player.cameraHeight,
+      safePos.z
+    );
+    this.player.velocity.set(0, 0, 0);
+    this.playerWorldModel.group.rotation.set(0, Math.PI, 0);
+  }
+
+  private stepWorldTransitionCutscene(dt: number): void {
+    this.input.consumeDeltas();
+    this.player.velocity.set(0, 0, 0);
+    this.player.isChargingRailgun = false;
+    this.player.isInfraredActive = false;
+    this.player.railgunCharge = 0;
+
+    this.level.update(dt);
+    this.renderer.updateAtmosphereEffects(dt);
+    this.updateWaterFreezeRamp(dt);
+    this.updateFizzWaves(dt);
+
+    this.worldTransitionElapsed += dt;
+    const t = this.worldTransitionElapsed;
+    const cam = this.renderer.camera;
+
+    const fwdX = -Math.sin(this.worldTransitionSavedYaw);
+    const fwdZ = -Math.cos(this.worldTransitionSavedYaw);
+    const rightX = Math.cos(this.worldTransitionSavedYaw);
+    const rightZ = -Math.sin(this.worldTransitionSavedYaw);
+
+    if (t < 1.0) {
+      // Beat 1 (0.0 - 1.0s): Close-up Lock-In with determined anime eyes + speed lines
+      const p = t / 1.0;
+      const dist = THREE.MathUtils.lerp(2.0, 1.48, p * p * (3 - 2 * p));
+      this.playerWorldModel.group.position.copy(this.worldTransitionStartPos);
+      this.playerWorldModel.setAnimeEyes(true);
+      this.playerWorldModel.setPose('idle', t);
+      this.hud.updateSpeedLines(0.85);
+
+      cam.position.set(
+        this.worldTransitionStartPos.x + fwdX * dist + rightX * 0.45,
+        this.worldTransitionStartPos.y + 0.96,
+        this.worldTransitionStartPos.z + fwdZ * dist + rightZ * 0.45
+      );
+      cam.lookAt(
+        this.worldTransitionStartPos.x,
+        this.worldTransitionStartPos.y + 0.92,
+        this.worldTransitionStartPos.z
+      );
+    } else if (t < 2.0) {
+      // Beat 2 (1.0 - 2.0s): Crouch -> Skyward Launch + Feather/Fizz Burst + World Swap at 1.85s
+      this.playerWorldModel.setAnimeEyes(true);
+      this.hud.updateSpeedLines(1.0);
+
+      if (t < 1.25) {
+        this.playerWorldModel.group.position.copy(this.worldTransitionStartPos);
+        this.playerWorldModel.setPose('crouch', t);
+        cam.position.set(
+          this.worldTransitionStartPos.x + fwdX * 1.9 + rightX * 0.85,
+          this.worldTransitionStartPos.y + 0.55,
+          this.worldTransitionStartPos.z + fwdZ * 1.9 + rightZ * 0.85
+        );
+        cam.lookAt(
+          this.worldTransitionStartPos.x,
+          this.worldTransitionStartPos.y + 0.72,
+          this.worldTransitionStartPos.z
+        );
+      } else {
+        if (!this.worldTransitionLaunchBurstDone) {
+          this.worldTransitionLaunchBurstDone = true;
+          this.particles.emitFeatherBurst(this.worldTransitionStartPos, 28, 0x38bdf8);
+          this.particles.emitBreadcrumbBurst(this.worldTransitionStartPos, 18);
+          this.spawnVisualRing(this.worldTransitionStartPos, 5.5, 24.0, 0x38bdf8);
+          audioSynth.playAfterburnerJet();
+        }
+        if (t >= 1.85 && !this.worldTransitionBlueprintApplied) {
+          this.performWorldTransitionBlueprintSwap();
+        }
+        const lp = (t - 1.25) / 0.75;
+        const height = lp * lp * 28.0;
+        const driftFwd = lp * 6.0;
+        this.playerWorldModel.group.position.set(
+          this.worldTransitionStartPos.x + fwdX * driftFwd,
+          this.worldTransitionStartPos.y + height,
+          this.worldTransitionStartPos.z + fwdZ * driftFwd
+        );
+        this.playerWorldModel.setPose('launch', t);
+
+        if (t >= this.worldTransitionNextTrailSec) {
+          this.worldTransitionNextTrailSec = t + 0.11;
+          this.particles.emitFeatherBurst(this.playerWorldModel.group.position, 6, 0x7dd3fc);
+        }
+
+        cam.position.set(
+          this.worldTransitionStartPos.x + rightX * 3.4 - fwdX * 2.2,
+          this.worldTransitionStartPos.y + 1.2 + height * 0.35,
+          this.worldTransitionStartPos.z + rightZ * 3.4 - fwdZ * 2.2
+        );
+        cam.lookAt(
+          this.playerWorldModel.group.position.x,
+          this.playerWorldModel.group.position.y + 0.6,
+          this.playerWorldModel.group.position.z
+        );
+      }
+    } else {
+      // Beat 3 (2.0 - 3.0s): Plummet into new city -> Superhero Slam at 2.65s -> Snap to FP
+      if (!this.worldTransitionBlueprintApplied) {
+        this.performWorldTransitionBlueprintSwap();
+      }
+      const dest = this.worldTransitionDestPos;
+      if (t < 2.65) {
+        const dp = (t - 2.0) / 0.65;
+        const yOffset = (1 - dp * dp) * 24.0;
+        this.playerWorldModel.group.position.set(dest.x, dest.y + yOffset, dest.z);
+        this.playerWorldModel.setPose('fly_in', t);
+        this.hud.updateSpeedLines(0.95);
+
+        cam.position.set(dest.x + 3.2, dest.y + 2.4 + yOffset * 0.25, dest.z + 4.4);
+        cam.lookAt(dest.x, dest.y + yOffset * 0.7 + 0.6, dest.z);
+      } else {
+        if (!this.worldTransitionSlamTriggered) {
+          this.worldTransitionSlamTriggered = true;
+          this.worldTransitionShakeTimer = 0.24;
+          this.spawnVisualRing(dest, 9.5, 26.0, 0xffd32a);
+          this.particles.emitFeatherBurst(dest, 30, 0xffd32a);
+          this.particles.emitBreadcrumbBurst(dest, 20);
+          audioSynth.playDiveBombSlam();
+        }
+        this.playerWorldModel.group.position.copy(dest);
+        this.playerWorldModel.setPose('slam', t);
+
+        const sp = Math.min(1, (t - 2.65) / 0.35);
+        const ease = sp * sp * (3 - 2 * sp);
+        this.hud.updateSpeedLines(0.85 * (1 - ease));
+
+        const heroCamX = dest.x + 2.6;
+        const heroCamY = dest.y + 1.55;
+        const heroCamZ = dest.z + 3.6;
+        this._cutsceneCamPos.set(
+          THREE.MathUtils.lerp(heroCamX, this.player.position.x, ease),
+          THREE.MathUtils.lerp(heroCamY, this.player.position.y, ease),
+          THREE.MathUtils.lerp(heroCamZ, this.player.position.z, ease)
+        );
+        if (this.worldTransitionShakeTimer > 0) {
+          this.worldTransitionShakeTimer = Math.max(0, this.worldTransitionShakeTimer - dt);
+          const amp = (this.worldTransitionShakeTimer / 0.24) * 0.14;
+          this._cutsceneCamPos.x += Math.sin(t * 72) * amp;
+          this._cutsceneCamPos.y += Math.cos(t * 88) * amp;
+        }
+        this._cutsceneLookPos.set(
+          dest.x,
+          THREE.MathUtils.lerp(dest.y + 0.85, this.player.position.y, ease),
+          THREE.MathUtils.lerp(dest.z, this.player.position.z - 12, ease)
+        );
+        cam.position.copy(this._cutsceneCamPos);
+        cam.lookAt(this._cutsceneLookPos);
+      }
+    }
+
+    if (t >= this.worldTransitionDuration) {
+      this.endWorldTransitionCutscene();
+    }
+  }
+
+  private skipWorldTransitionCutscene(): void {
+    if (!this.worldTransitionActive) return;
+    this.worldTransitionJustSkippedTimer = 0.12;
+    this.endWorldTransitionCutscene();
+  }
+
+  private endWorldTransitionCutscene(): void {
+    if (!this.worldTransitionActive) return;
+    this.performWorldTransitionBlueprintSwap();
+    this.worldTransitionActive = false;
+    this.worldTransitionElapsed = 0;
+
+    const pendingWave = this.worldTransitionPendingWave;
+    const pendingAnnounce = this.worldTransitionPendingAnnounce;
+    const pendingGrace = this.worldTransitionPendingGrace;
+    this.worldTransitionNextBlueprint = null;
+    this.worldTransitionPendingWave = 0;
+
+    this.playerWorldModel.setAnimeEyes(false);
+    this.playerWorldModel.setPose('idle', 0);
+    this.hud.updateSpeedLines(0);
+
+    this.restoreCameraAndPointerLock(
+      this.worldTransitionSavedYaw,
+      this.worldTransitionSavedPitch
+    );
+    this.syncPlayerModelVisibility();
+
+    if (pendingWave > 0) {
+      this.startWave(pendingWave, pendingAnnounce, pendingGrace);
+    }
+  }
+
+  private cancelWorldTransitionCutscene(): void {
+    if (!this.worldTransitionActive) return;
+    this.worldTransitionActive = false;
+    this.worldTransitionElapsed = 0;
+    this.worldTransitionNextBlueprint = null;
+    this.worldTransitionPendingWave = 0;
+    this.playerWorldModel.setAnimeEyes(false);
+    this.playerWorldModel.setPose('idle', 0);
+    this.hud.updateSpeedLines(0);
+    this.syncPlayerModelVisibility();
+  }
+
   private restorePlayerAmmoAfterBossIntro(): void {
     this.player.fizzPressure = this.bossIntroSavedFizz;
     this.player.hasCork = this.bossIntroSavedHasCork;
@@ -4851,10 +5685,11 @@ export class GameApp {
 
   private startBossIntroCutscene(): void {
     if (this.activeBosses.length === 0) return;
+    this.cancelIntroFlyIn();
 
     this.bossIntroActive = true;
     this.bossIntroElapsed = 0;
-    this.bossIntroDuration = 2.1;
+    this.bossIntroDuration = 2.4;
     this.bossIntroLanded = false;
     this.bossIntroShakeTimer = 0;
     this.bossIntroFlavor = this.currentWorldId;
@@ -4862,10 +5697,17 @@ export class GameApp {
     this.bossIntroSavedPos.copy(this.player.position);
     this.bossIntroSavedYaw = this.player.yaw;
     this.bossIntroSavedPitch = this.player.pitch;
-    this.bossIntroCamYaw = this.player.yaw;
-    this.bossIntroCamPitch = this.player.pitch;
     this.bossIntroSavedFizz = this.player.fizzPressure;
     this.bossIntroSavedHasCork = this.player.hasCork;
+
+    const fwdX = -Math.sin(this.bossIntroSavedYaw) * Math.cos(this.bossIntroSavedPitch);
+    const fwdY = Math.sin(this.bossIntroSavedPitch);
+    const fwdZ = -Math.cos(this.bossIntroSavedYaw) * Math.cos(this.bossIntroSavedPitch);
+    this.bossIntroSavedLookAt.set(
+      this.bossIntroSavedPos.x + fwdX * 14,
+      this.bossIntroSavedPos.y + fwdY * 14,
+      this.bossIntroSavedPos.z + fwdZ * 14
+    );
 
     this.player.velocity.set(0, 0, 0);
     this.player.isChargingRailgun = false;
@@ -4874,6 +5716,7 @@ export class GameApp {
     this.hideRicochetPreview();
     this.hud.updateInfraredVisor(false);
     this.hud.showBossIntroOverlay(false);
+    this.syncPlayerModelVisibility();
 
     if (this.bossIntroFlavor === 'venice') {
       this.bossIntroKicker = 'VENICE CANAL DROP';
@@ -4884,7 +5727,7 @@ export class GameApp {
     }
 
     this.bossIntroBosses = [...this.activeBosses];
-    const dropDuration = this.bossIntroDuration * 0.68;
+    const dropDuration = this.bossIntroDuration * 0.45;
 
     for (let i = 0; i < this.bossIntroBosses.length; i++) {
       const boss = this.bossIntroBosses[i];
@@ -4924,8 +5767,19 @@ export class GameApp {
 
       boss.startIntroEntrance(_bossIntroStartPos, _bossIntroLandingPos, dropDuration);
       if (i === 0) {
-        this.bossIntroSkyTarget.copy(_bossIntroStartPos);
-        this.bossIntroLandingPos.copy(_bossIntroLandingPos);
+        const heroTarget = boss.getBossIntroTarget();
+        this.bossIntroHeroCamPos.copy(heroTarget.cameraPos);
+        this.bossIntroHeroLookAt.copy(heroTarget.lookAt);
+        // Shift hero camera & lookAt from startPos down to landingPos
+        const deltaY = _bossIntroLandingPos.y - _bossIntroStartPos.y;
+        const deltaX = _bossIntroLandingPos.x - _bossIntroStartPos.x;
+        const deltaZ = _bossIntroLandingPos.z - _bossIntroStartPos.z;
+        this.bossIntroHeroCamPos.x += deltaX;
+        this.bossIntroHeroCamPos.y = Math.max(_bossIntroLandingPos.y + 1.1, this.bossIntroHeroCamPos.y + deltaY);
+        this.bossIntroHeroCamPos.z += deltaZ;
+        this.bossIntroHeroLookAt.x += deltaX;
+        this.bossIntroHeroLookAt.y += deltaY;
+        this.bossIntroHeroLookAt.z += deltaZ;
       }
     }
   }
@@ -4964,6 +5818,7 @@ export class GameApp {
       }
     }
 
+    audioSynth.playBossArrivalFrost();
     audioSynth.playDiveBombSlam();
     if (this.bossIntroFlavor === 'paris') {
       audioSynth.playAwningBounce();
@@ -4973,6 +5828,9 @@ export class GameApp {
 
     const leadBoss = this.bossIntroBosses[0];
     if (leadBoss) {
+      const heroTarget = leadBoss.getBossIntroTarget();
+      this.bossIntroHeroCamPos.copy(heroTarget.cameraPos);
+      this.bossIntroHeroLookAt.copy(heroTarget.lookAt);
       const bossName =
         leadBoss.breed === 'twin_roller' && this.bossIntroBosses.length > 1
           ? 'TWIN ROLLER ELITES'
@@ -4994,6 +5852,8 @@ export class GameApp {
     this.player.railgunCharge = 0;
 
     this.level.update(dt);
+    this.renderer.updateAtmosphereEffects(dt);
+    this.updateWaterFreezeRamp(dt);
     this.updateFizzWaves(dt);
 
     this.bossIntroElapsed += dt;
@@ -5007,74 +5867,60 @@ export class GameApp {
       }
     }
 
-    if (!this.bossIntroLanded && (allLanded || u >= 0.68)) {
+    if (!this.bossIntroLanded && (allLanded || u >= 0.45)) {
       this.triggerBossIntroLanding();
     }
 
     const leadBoss = this.bossIntroBosses[0];
-    if (leadBoss) {
-      leadBoss.getTargetCenter(_botCenter);
-    } else {
-      _botCenter.copy(this.bossIntroLandingPos);
-      _botCenter.y += 1.1;
+    if (leadBoss && this.bossIntroLanded) {
+      const heroTarget = leadBoss.getBossIntroTarget();
+      this.bossIntroHeroCamPos.copy(heroTarget.cameraPos);
+      this.bossIntroHeroLookAt.copy(heroTarget.lookAt);
     }
 
-    if (u < 0.25) {
-      const p = u / 0.25;
+    if (u < 0.35) {
+      const p = u / 0.35;
       const ease = p * p * (3 - 2 * p);
-      computeLookAngles(this.bossIntroSavedPos, this.bossIntroSkyTarget, _bossIntroLook);
-      this.bossIntroCamYaw = lerpAngle(this.bossIntroSavedYaw, _bossIntroLook.yaw, ease);
-      this.bossIntroCamPitch = THREE.MathUtils.lerp(
-        this.bossIntroSavedPitch,
-        _bossIntroLook.pitch,
+      this._cutsceneCamPos.lerpVectors(
+        this.bossIntroSavedPos,
+        this.bossIntroHeroCamPos,
+        ease
+      );
+      this._cutsceneLookPos.lerpVectors(
+        this.bossIntroSavedLookAt,
+        this.bossIntroHeroLookAt,
         ease
       );
     } else if (u < 0.72) {
-      computeLookAngles(this.bossIntroSavedPos, _botCenter, _bossIntroLook);
-      const trackAlpha = 1 - Math.exp(-16 * dt);
-      this.bossIntroCamYaw = lerpAngle(this.bossIntroCamYaw, _bossIntroLook.yaw, trackAlpha);
-      this.bossIntroCamPitch = THREE.MathUtils.lerp(
-        this.bossIntroCamPitch,
-        _bossIntroLook.pitch,
-        trackAlpha
-      );
-    } else if (u < 0.85) {
-      computeLookAngles(this.bossIntroSavedPos, _botCenter, _bossIntroLook);
-      const holdAlpha = 1 - Math.exp(-12 * dt);
-      this.bossIntroCamYaw = lerpAngle(this.bossIntroCamYaw, _bossIntroLook.yaw, holdAlpha);
-      this.bossIntroCamPitch = THREE.MathUtils.lerp(
-        this.bossIntroCamPitch,
-        _bossIntroLook.pitch,
-        holdAlpha
-      );
+      const holdP = (u - 0.35) / 0.37;
+      this._cutsceneCamPos.copy(this.bossIntroHeroCamPos);
+      this._cutsceneCamPos.y += Math.sin(holdP * Math.PI) * 0.25;
+      this._cutsceneLookPos.copy(this.bossIntroHeroLookAt);
     } else {
-      const returnP = (u - 0.85) / 0.15;
+      const returnP = (u - 0.72) / 0.28;
       const easeBack = returnP * returnP * (3 - 2 * returnP);
-      computeLookAngles(this.bossIntroSavedPos, _botCenter, _bossIntroLook);
-      this.bossIntroCamYaw = lerpAngle(_bossIntroLook.yaw, this.bossIntroSavedYaw, easeBack);
-      this.bossIntroCamPitch = THREE.MathUtils.lerp(
-        _bossIntroLook.pitch,
-        this.bossIntroSavedPitch,
+      this._cutsceneCamPos.lerpVectors(
+        this.bossIntroHeroCamPos,
+        this.bossIntroSavedPos,
+        easeBack
+      );
+      this._cutsceneLookPos.lerpVectors(
+        this.bossIntroHeroLookAt,
+        this.bossIntroSavedLookAt,
         easeBack
       );
     }
 
     const cam = this.renderer.camera;
-    cam.position.copy(this.bossIntroSavedPos);
-    let shakeRoll = 0;
+    cam.position.copy(this._cutsceneCamPos);
     if (this.bossIntroShakeTimer > 0) {
       this.bossIntroShakeTimer = Math.max(0, this.bossIntroShakeTimer - dt);
       const shakeFrac = this.bossIntroShakeTimer / 0.28;
       const shakeAmp = shakeFrac * 0.16;
       cam.position.x += Math.sin(this.bossIntroElapsed * 68) * shakeAmp;
       cam.position.y += Math.cos(this.bossIntroElapsed * 83) * shakeAmp * 0.85;
-      shakeRoll = Math.sin(this.bossIntroElapsed * 55) * shakeFrac * 0.022;
     }
-
-    cam.rotation.order = 'YXZ';
-    cam.rotation.y = this.bossIntroCamYaw;
-    cam.rotation.x = this.bossIntroCamPitch;
-    cam.rotation.z = shakeRoll;
+    cam.lookAt(this._cutsceneLookPos);
 
     if (u >= 1) {
       this.endBossIntroCutscene();
@@ -5098,17 +5944,9 @@ export class GameApp {
     this.bossIntroBosses = [];
     this.hud.showBossIntroOverlay(false);
 
-    this.player.yaw = this.bossIntroSavedYaw;
-    this.player.pitch = this.bossIntroSavedPitch;
-    this.player.velocity.set(0, 0, 0);
     this.restorePlayerAmmoAfterBossIntro();
-
-    const cam = this.renderer.camera;
-    cam.position.copy(this.bossIntroSavedPos);
-    cam.rotation.order = 'YXZ';
-    cam.rotation.y = this.bossIntroSavedYaw;
-    cam.rotation.x = this.bossIntroSavedPitch;
-    cam.rotation.z = 0;
+    this.restoreCameraAndPointerLock(this.bossIntroSavedYaw, this.bossIntroSavedPitch);
+    this.syncPlayerModelVisibility();
   }
 
   private cancelBossIntroCutscene(): void {
@@ -5123,8 +5961,26 @@ export class GameApp {
   }
 
   private step(dt: number): void {
+    if (this.introFlyInJustSkippedTimer > 0) {
+      this.introFlyInJustSkippedTimer = Math.max(0, this.introFlyInJustSkippedTimer - dt);
+    }
+    if (this.worldTransitionJustSkippedTimer > 0) {
+      this.worldTransitionJustSkippedTimer = Math.max(
+        0,
+        this.worldTransitionJustSkippedTimer - dt
+      );
+    }
     if (this.bossIntroJustSkippedTimer > 0) {
       this.bossIntroJustSkippedTimer = Math.max(0, this.bossIntroJustSkippedTimer - dt);
+    }
+    if (this.introFlyInActive) {
+      if (this.stepIntroFlyIn(dt)) {
+        return;
+      }
+    }
+    if (this.worldTransitionActive) {
+      this.stepWorldTransitionCutscene(dt);
+      return;
     }
     if (this.bossIntroActive) {
       this.stepBossIntroCutscene(dt);
@@ -5192,8 +6048,11 @@ export class GameApp {
       timeScale = Math.min(timeScale, HIT_STOP_TIME_SCALE);
     }
     const worldDt = dt * timeScale;
+    this.elapsedRunSec += Math.max(worldDt, 0.0001);
 
     this.level.update(worldDt);
+    this.renderer.updateAtmosphereEffects(dt);
+    this.updateWaterFreezeRamp(dt);
 
     // 2. Style Heat Decay
     if (this.styleHeat > 0) {
@@ -5261,13 +6120,9 @@ export class GameApp {
         }
 
         const hz = this.level.queryHazardAt(bot.position);
-        if (
-          (hz && hz.kind === 'rooftop_abyss') ||
-          (hz && hz.kind === 'canal_water' && bot.position.y < 0.25)
-        ) {
-          const isCanal = hz.kind === 'canal_water';
+        if (hz && hz.kind === 'rooftop_abyss') {
           const killPos = bot.position.clone();
-          this.particles.emitFeatherBurst(killPos, 18, isCanal ? 0x7dd3fc : 0xe2e8f0);
+          this.particles.emitFeatherBurst(killPos, 18, 0xe2e8f0);
           this.particles.emitBreadcrumbBurst(killPos, 10);
           this.player.refundFizz(25);
           this.addStyleHeat(22);
@@ -5282,14 +6137,59 @@ export class GameApp {
           this.score += pts;
           this.kills += 1;
           this.hud.updateScore(this.score);
-          this.hud.showKillNotification(
-            isCanal ? `CANAL DUNK +${pts}` : `ROOFTOP DROP +${pts}`,
-            'cooler'
-          );
+          this.hud.showKillNotification(`ROOFTOP DROP +${pts}`, 'cooler');
           this.hud.showHitmarker('bank_kill');
           audioSynth.playHitmarker(false);
           this.player.onKillFocusGain();
           this.botKnockbackVels.delete(bot.id);
+        } else if (hz && hz.kind === 'canal_water' && bot.position.y < 0.25) {
+          const lastHitSec = this.botLastPlayerHitSec.get(bot.id) ?? -1;
+          if (shouldTriggerCanalDunk(lastHitSec, this.elapsedRunSec, 1.5)) {
+            const killPos = bot.position.clone();
+            this.particles.emitFeatherBurst(killPos, 18, 0x7dd3fc);
+            this.particles.emitBreadcrumbBurst(killPos, 10);
+            this.player.refundFizz(25);
+            this.addStyleHeat(22);
+
+            const envMeta = { mode: 'railgun' as const, pierceArmor: true };
+            const target = bot.getProjectileTarget();
+            while (!bot.isDead) {
+              target.onHit(true, bot.position, 1, envMeta);
+            }
+
+            const pts = 175 * this.styleMultiplier;
+            this.score += pts;
+            this.kills += 1;
+            this.hud.updateScore(this.score);
+            this.hud.showKillNotification(`CANAL DUNK +${pts}`, 'cooler');
+            this.hud.showHitmarker('bank_kill');
+            audioSynth.playHitmarker(false);
+            this.player.onKillFocusGain();
+            this.botKnockbackVels.delete(bot.id);
+          } else {
+            const dryBank = getNearestDryBankPoint(
+              bot.position,
+              colliders,
+              this._dryBankPos
+            );
+            const dx = dryBank.x - bot.position.x;
+            const dz = dryBank.z - bot.position.z;
+            const dist = Math.hypot(dx, dz);
+            const splashPos = _burstPos.copy(bot.position);
+            splashPos.y = Math.max(0.05, splashPos.y);
+            this.particles.emitFeatherBurst(splashPos, 6, 0x7dd3fc);
+            if (dist > 0.05) {
+              const nx = dx / dist;
+              const nz = dz / dist;
+              const pushStep = Math.min(dist, 0.9);
+              bot.position.x += nx * pushStep;
+              bot.position.z += nz * pushStep;
+              this.botKnockbackVels.set(bot.id, new THREE.Vector3(nx * 7.5, 0, nz * 7.5));
+            }
+            bot.position.y = Math.max(bot.position.y, 0.3);
+            bot.mesh.position.copy(bot.position);
+            bot.launchUpward(6.2);
+          }
         } else if (hz && hz.kind === 'metro_updraft') {
           bot.launchUpward(hz.updraftVelY ?? 14.5);
         }
@@ -5312,6 +6212,8 @@ export class GameApp {
             onSpawnProjectile: (p) => this.spawnBossProjectile(p.origin, p.direction, p.mode),
             onGroundWave: (ev) => this.handleBossGroundWave(boss, ev),
             onMeleeHitPlayer: (damage) => this.damagePlayer(damage, false, true),
+            onEnvironmentShift: (state, bossPos) =>
+              this.handleBossEnvironmentShift(state, bossPos),
           },
           hasLoS,
           _botPositions
@@ -5386,7 +6288,8 @@ export class GameApp {
         if (boss.phase === 2) anyPhase2 = true;
         if (boss.prismShieldActive) anyShield = true;
       }
-      const leadBoss = this.activeBosses[0];
+      const leadBoss =
+        this.activeBosses.find((b) => !b.isDead) ?? this.activeBosses[0];
       const bossName =
         leadBoss.breed === 'twin_roller' && this.activeBosses.length > 1
           ? 'TWIN ROLLER ELITES'
@@ -5402,7 +6305,17 @@ export class GameApp {
             : 'PHASE I';
       const hpRatio =
         this.waveBossTotalMaxHp > 0 ? totalHp / this.waveBossTotalMaxHp : 0;
-      this.hud.updateBossHud(true, bossName, leadBoss.subtitle, hpRatio, phaseLabel);
+      const cam = this.renderer.camera;
+      cam.updateMatrixWorld();
+      this.projectStragglerTarget(cam, leadBoss.position, this._bossHudIndicator);
+      this.hud.updateBossHud(
+        true,
+        bossName,
+        leadBoss.subtitle,
+        hpRatio,
+        phaseLabel,
+        this._bossHudIndicator
+      );
     } else {
       this.hud.updateBossHud(false);
     }

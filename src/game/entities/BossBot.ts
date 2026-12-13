@@ -35,6 +35,10 @@ export interface BossUpdateCallbacks {
   onGroundWave: (ev: BossShockwaveEvent) => void;
   onMeleeHitPlayer: (damage: number) => void;
   onSummonDecoys?: (positions: THREE.Vector3[]) => void;
+  onEnvironmentShift?: (
+    state: 'freeze' | 'blizzard' | 'thaw',
+    bossPos: THREE.Vector3
+  ) => void;
 }
 
 export interface BossBotOptions {
@@ -66,7 +70,7 @@ const BOSS_CONFIGS: Record<BossBreedId, BossConfig> = {
   jacobin: {
     title: 'THE JACOBIN ("IL CAPO")',
     subtitle: 'Wave 6 Mini-Boss',
-    maxHp: 750,
+    maxHp: 950,
     scale: 1.55,
     walkSpeed: 3.4,
     preferredRangeMin: 6.5,
@@ -77,7 +81,7 @@ const BOSS_CONFIGS: Record<BossBreedId, BossConfig> = {
   ice_pigeon: {
     title: 'THE ICE PIGEON',
     subtitle: 'Wave 12 World Boss',
-    maxHp: 1350,
+    maxHp: 1950,
     scale: 1.75,
     walkSpeed: 3.8,
     preferredRangeMin: 10.0,
@@ -235,10 +239,26 @@ export class BossBot implements ProjectileTarget {
   private attackTimer: number = 1.6;
   private meleeCooldown: number = 0;
   private staggerTimer: number = 0;
+  private phaseTransitionTimer: number = 0;
   private hitFlashTimer: number = 0;
   private thermalState: 'none' | 'infrared' | 'locked' = 'none';
   private lastCallbacks: BossUpdateCallbacks | null = null;
   private pendingFriendlyWaves: number = 0;
+  private readonly pendingHostileWaves: BossShockwaveEvent[] = [];
+  private envFreezeSent: boolean = false;
+  private envThawSent: boolean = false;
+  private pendingBlizzardShift: boolean = false;
+  private readonly icePillars: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshLambertMaterial;
+    targetY: number;
+    age: number;
+  }> = [];
+  private icePillarGeo: THREE.BufferGeometry | null = null;
+  private iceWindupTimer: number = 0;
+  private iceSwoopTimer: number = 0;
+  private iceSwoopCooldown: number = 5.5;
+  private readonly iceSwoopDir = new THREE.Vector3();
 
   // Breed-specific AI state
   private isInhaling: boolean = false;
@@ -320,6 +340,29 @@ export class BossBot implements ProjectileTarget {
 
   public isInIntro(): boolean {
     return this.introActive;
+  }
+
+  public getBossIntroTarget(): {
+    bossPos: THREE.Vector3;
+    cameraPos: THREE.Vector3;
+    lookAt: THREE.Vector3;
+  } {
+    const bossPos = this.position.clone();
+    const lookAt = new THREE.Vector3(
+      bossPos.x,
+      bossPos.y + this.cfg.centerOffsetY + 0.15 * this.cfg.scale,
+      bossPos.z
+    );
+    const yaw = this.visualRoot.rotation.y;
+    const forwardX = Math.sin(yaw);
+    const forwardZ = Math.cos(yaw);
+    const dist = 9.5;
+    const cameraPos = new THREE.Vector3(
+      bossPos.x + forwardX * dist,
+      Math.max(this.groundY + 0.6, lookAt.y - 0.75),
+      bossPos.z + forwardZ * dist
+    );
+    return { bossPos, cameraPos, lookAt };
   }
 
   public startIntroEntrance(
@@ -404,11 +447,22 @@ export class BossBot implements ProjectileTarget {
     this.steering.resetAnchor(this.position);
 
     if (wasInIntro) {
-      this.particles?.emitFeatherBurst(
-        this.getTargetCenter(_tmpOrigin),
-        22,
-        0xffd32a
-      );
+      if (this.breed === 'ice_pigeon') {
+        this.particles?.emitFrostBurst?.(
+          this.getTargetCenter(_tmpOrigin),
+          22
+        );
+        if (this.lastCallbacks && !this.envFreezeSent) {
+          this.envFreezeSent = true;
+          this.lastCallbacks.onEnvironmentShift?.('freeze', this.position.clone());
+        }
+      } else {
+        this.particles?.emitFeatherBurst(
+          this.getTargetCenter(_tmpOrigin),
+          22,
+          0xffd32a
+        );
+      }
     }
   }
 
@@ -420,6 +474,15 @@ export class BossBot implements ProjectileTarget {
   ): DamageResult {
     if (this.isDead || this.introActive) {
       return { killed: false, armorBroken: false };
+    }
+
+    if (this.phaseTransitionTimer > 0) {
+      this.particles?.emitBounceSpark(
+        hitPoint,
+        new THREE.Vector3(0, 1, 0),
+        2
+      );
+      return { killed: false, armorBroken: false, armorClanged: true };
     }
 
     const banked = isRicochet || bounceCount > 0;
@@ -565,6 +628,10 @@ export class BossBot implements ProjectileTarget {
       }
     }
 
+    // Enforce per-hit damage cap so bosses cannot be 1-2 shot
+    const maxSingleHitDamage = Math.max(1, Math.round(this.maxHp * 0.14));
+    damage = Math.min(damage, maxSingleHitDamage);
+
     this.hp = Math.max(0, this.hp - damage);
     this.hitFlashTimer = 0.12;
     this.particles?.emitFeatherBurst(hitPoint, armorBroken ? 16 : 7, 0xffd32a);
@@ -579,6 +646,11 @@ export class BossBot implements ProjectileTarget {
         this.prismShieldMesh.visible = false;
       }
       this.particles?.emitFeatherBurst(hitPoint, 24, 0xffd32a);
+      if (this.breed === 'ice_pigeon') {
+        this.particles?.emitFrostBurst?.(hitPoint, 26);
+        this.shatterIcePillars(true);
+        this.fireThawShift();
+      }
       this.scene.remove(this.mesh);
       return { killed: true, armorBroken, armorClanged };
     }
@@ -595,6 +667,18 @@ export class BossBot implements ProjectileTarget {
     otherPositions?: readonly THREE.Vector3[]
   ): void {
     this.lastCallbacks = callbacks;
+    if (this.breed === 'ice_pigeon' && !this.envFreezeSent && !this.isDead) {
+      this.envFreezeSent = true;
+      callbacks.onEnvironmentShift?.('freeze', this.position.clone());
+    }
+    if (this.pendingBlizzardShift) {
+      this.pendingBlizzardShift = false;
+      callbacks.onEnvironmentShift?.('blizzard', this.position.clone());
+    }
+    while (this.pendingHostileWaves.length > 0) {
+      const ev = this.pendingHostileWaves.shift()!;
+      callbacks.onGroundWave(ev);
+    }
     while (this.pendingFriendlyWaves > 0) {
       this.pendingFriendlyWaves--;
       callbacks.onGroundWave({
@@ -610,6 +694,7 @@ export class BossBot implements ProjectileTarget {
 
     const stepDt = Math.min(dt, 0.05);
     this.animTime += stepDt;
+    this.updateIcePillars(stepDt);
     if (this.meleeCooldown > 0) this.meleeCooldown = Math.max(0, this.meleeCooldown - stepDt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - stepDt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - stepDt);
@@ -624,6 +709,21 @@ export class BossBot implements ProjectileTarget {
     if (horizDistSq > 1e-4 && this.backflipTimer <= 0) {
       const targetYaw = Math.atan2(dx, dz);
       this.visualRoot.rotation.y = targetYaw;
+    }
+
+    // Brief phase-transition invulnerability so Phase 2 is never skipped
+    if (this.phaseTransitionTimer > 0) {
+      this.phaseTransitionTimer = Math.max(0, this.phaseTransitionTimer - stepDt);
+      this.velocity.x = 0;
+      this.velocity.z = 0;
+      this.integrateVerticalGravity(stepDt);
+      this.visualRoot.rotation.z = Math.sin(this.animTime * 18) * 0.08;
+      if (this.phaseTransitionTimer <= 0) {
+        this.visualRoot.rotation.z = 0;
+      }
+      this.updateBreedVisualAnimations(stepDt);
+      this.mesh.position.copy(this.position);
+      return;
     }
 
     // Stagger state: halt attacks and settle to ground
@@ -648,6 +748,8 @@ export class BossBot implements ProjectileTarget {
     // Movement integration (preserving vertical physics over BotSteering)
     if (this.breed === 'twin_roller' && this.backflipTimer > 0) {
       this.updateBackflipMotion(stepDt, colliders);
+    } else if (this.breed === 'ice_pigeon' && this.iceSwoopTimer > 0) {
+      this.updateIcePigeonSwoopMotion(stepDt, colliders, callbacks);
     } else if (this.breed === 'archangel' && this.orbitalPhase !== 'none') {
       this.updateArchangelOrbitalDive(stepDt, callbacks);
     } else {
@@ -721,6 +823,12 @@ export class BossBot implements ProjectileTarget {
   }
 
   public dispose(): void {
+    this.shatterIcePillars(false);
+    this.icePillarGeo?.dispose();
+    this.icePillarGeo = null;
+    if (this.breed === 'ice_pigeon' && this.envFreezeSent && !this.envThawSent) {
+      this.fireThawShift();
+    }
     this.scene.remove(this.mesh);
     for (let i = 0; i < this.instanceGeometries.length; i++) {
       this.instanceGeometries[i].dispose();
@@ -734,21 +842,104 @@ export class BossBot implements ProjectileTarget {
     this.prismShieldMat = null;
   }
 
+  private emitHostileWave(ev: BossShockwaveEvent): void {
+    if (this.lastCallbacks) {
+      this.lastCallbacks.onGroundWave(ev);
+    } else {
+      this.pendingHostileWaves.push(ev);
+    }
+  }
+
+  private fireBlizzardShift(): void {
+    if (this.lastCallbacks) {
+      this.lastCallbacks.onEnvironmentShift?.('blizzard', this.position.clone());
+    } else {
+      this.pendingBlizzardShift = true;
+    }
+  }
+
+  private fireThawShift(): void {
+    if (this.envThawSent) return;
+    this.envThawSent = true;
+    this.lastCallbacks?.onEnvironmentShift?.('thaw', this.position.clone());
+  }
+
+  private spawnIcePillars(): void {
+    if (this.icePillars.length > 0) return;
+    if (!this.icePillarGeo) {
+      this.icePillarGeo = new THREE.CylinderGeometry(0.42, 0.72, 3.2, 6);
+    }
+    const pillarCount = 4;
+    const radius = 4.5;
+    for (let i = 0; i < pillarCount; i++) {
+      const angle = (i / pillarCount) * Math.PI * 2 + Math.PI * 0.25;
+      const mat = new THREE.MeshLambertMaterial({
+        color: 0xbae6fd,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.45,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const pillar = new THREE.Mesh(this.icePillarGeo, mat);
+      const px = this.position.x + Math.cos(angle) * radius;
+      const pz = this.position.z + Math.sin(angle) * radius;
+      const targetY = this.groundY + 1.55;
+      pillar.position.set(px, this.groundY - 1.6, pz);
+      pillar.rotation.y = angle;
+      pillar.castShadow = true;
+      pillar.receiveShadow = true;
+      this.scene.add(pillar);
+      this.icePillars.push({ mesh: pillar, mat, targetY, age: 0 });
+    }
+  }
+
+  private updateIcePillars(stepDt: number): void {
+    for (let i = 0; i < this.icePillars.length; i++) {
+      const rec = this.icePillars[i];
+      rec.age += stepDt;
+      const riseT = Math.min(1, rec.age / 0.35);
+      const smooth = 1 - Math.pow(1 - riseT, 3);
+      rec.mesh.position.y = THREE.MathUtils.lerp(this.groundY - 1.6, rec.targetY, smooth);
+      rec.mat.emissiveIntensity = 0.38 + 0.16 * Math.sin(this.animTime * 4.5 + i);
+    }
+  }
+
+  private shatterIcePillars(emitParticles: boolean): void {
+    for (let i = 0; i < this.icePillars.length; i++) {
+      const rec = this.icePillars[i];
+      if (emitParticles) {
+        this.particles?.emitFrostBurst?.(rec.mesh.position, 14);
+      }
+      this.scene.remove(rec.mesh);
+      rec.mat.dispose();
+    }
+    this.icePillars.length = 0;
+  }
+
   private evaluatePhaseAndShieldThresholds(): void {
     if (this.breed === 'ice_pigeon') {
       if (this.shieldStage < 1 && this.hp <= this.maxHp * 0.75) {
         this.shieldStage = 1;
         this.activatePrismShield();
       }
-      if (this.shieldStage < 2 && this.hp <= this.maxHp * 0.4) {
-        this.shieldStage = 2;
+      if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
+        this.shieldStage = Math.max(this.shieldStage, 2);
         this.phase = 2;
+        this.phaseTransitionTimer = 1.6;
+        this.iceWindupTimer = 0;
+        this.iceSwoopTimer = 0;
         this.activatePrismShield();
-        this.lastCallbacks?.onGroundWave({
+        this.emitHostileWave({
           origin: this.position.clone(),
-          radius: 12.0,
+          radius: 13.0,
           isPlayerFriendly: false,
         });
+        this.particles?.emitFrostBurst?.(
+          this.getTargetCenter(_tmpOrigin),
+          28
+        );
+        this.fireBlizzardShift();
+        this.spawnIcePillars();
       }
       return;
     }
@@ -760,14 +951,18 @@ export class BossBot implements ProjectileTarget {
       }
       if (this.shieldStage < 2 && this.hp <= this.maxHp * 0.35) {
         this.shieldStage = 2;
-        this.phase = 2;
         this.activatePrismShield();
+      }
+      if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
+        this.phase = 2;
+        this.phaseTransitionTimer = 1.6;
       }
       return;
     }
 
-    if (this.hp <= this.maxHp * 0.5) {
+    if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
       this.phase = 2;
+      this.phaseTransitionTimer = 1.6;
     }
   }
 
@@ -841,6 +1036,39 @@ export class BossBot implements ProjectileTarget {
     }
   }
 
+  private updateIcePigeonSwoopMotion(
+    stepDt: number,
+    colliders: ColliderSet | THREE.Object3D[],
+    callbacks: BossUpdateCallbacks
+  ): void {
+    const dashSpeed = this.phase === 2 ? 15.5 : 13.0;
+    this.velocity.x = this.iceSwoopDir.x * dashSpeed;
+    this.velocity.z = this.iceSwoopDir.z * dashSpeed;
+    this.position.x += this.velocity.x * stepDt;
+    this.position.z += this.velocity.z * stepDt;
+    const savedY = this.position.y;
+    const savedVy = this.velocity.y;
+    this.steering.resolveCollisions(this.position, this.velocity, colliders);
+    this.position.y = savedY;
+    this.velocity.y = savedVy;
+    this.integrateVerticalGravity(stepDt);
+
+    this.iceSwoopTimer = Math.max(0, this.iceSwoopTimer - stepDt);
+    this.visualRoot.rotation.x = 0.28;
+    if (this.iceSwoopTimer <= 0 || (this.position.y <= this.groundY + 0.01 && this.velocity.y <= 0)) {
+      this.iceSwoopTimer = 0;
+      this.visualRoot.rotation.x = 0;
+      this.particles?.emitFrostBurst?.(this.position, 18);
+      if (this.phase === 2) {
+        callbacks.onGroundWave({
+          origin: this.position.clone(),
+          radius: 9.0,
+          isPlayerFriendly: false,
+        });
+      }
+    }
+  }
+
   private updateArchangelOrbitalDive(
     stepDt: number,
     callbacks: BossUpdateCallbacks
@@ -897,20 +1125,52 @@ export class BossBot implements ProjectileTarget {
     }
 
     if (this.breed === 'ice_pigeon') {
+      if (this.iceSwoopTimer > 0) return;
+
+      if (this.iceWindupTimer > 0) {
+        this.iceWindupTimer = Math.max(0, this.iceWindupTimer - stepDt);
+        this.haloFlare = 1.0;
+        if (this.iceWindupTimer <= 0) {
+          this.nicobarVolleyCount++;
+          const angles =
+            this.phase === 2 ? [-24, -12, 0, 12, 24] : [-16, 0, 16];
+          this.emitSpreadVolley(playerPos, callbacks, 'boss_spear', angles);
+          this.particles?.emitFrostBurst?.(
+            this.getTargetCenter(_tmpOrigin),
+            12
+          );
+          if (this.phase === 2 && this.nicobarVolleyCount % 2 === 0) {
+            callbacks.onGroundWave({
+              origin: this.position.clone(),
+              radius: 11.5,
+              isPlayerFriendly: false,
+            });
+          }
+        }
+        return;
+      }
+
+      this.iceSwoopCooldown = Math.max(0, this.iceSwoopCooldown - stepDt);
+      if (this.iceSwoopCooldown <= 0) {
+        const dx = playerPos.x - this.position.x;
+        const dz = playerPos.z - this.position.z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > 16 && distSq < 400) {
+          const dist = Math.sqrt(distSq);
+          this.iceSwoopDir.set(dx / dist, 0, dz / dist);
+          this.iceSwoopTimer = 0.7;
+          this.iceSwoopCooldown = this.phase === 2 ? 4.4 : 6.2;
+          this.velocity.y = 7.2;
+          this.position.y = Math.max(this.position.y, this.groundY + 0.06);
+          this.particles?.emitFrostBurst?.(this.position, 12);
+          return;
+        }
+      }
+
       this.attackTimer -= stepDt;
       if (this.attackTimer <= 0) {
-        this.attackTimer = this.phase === 2 ? 1.75 : 2.5;
-        this.nicobarVolleyCount++;
-        const angles =
-          this.phase === 2 ? [-22, -11, 0, 11, 22] : [-16, 0, 16];
-        this.emitSpreadVolley(playerPos, callbacks, 'enemy_orb', angles);
-        if (this.phase === 2 && this.nicobarVolleyCount % 2 === 0) {
-          callbacks.onGroundWave({
-            origin: this.position.clone(),
-            radius: 10.5,
-            isPlayerFriendly: false,
-          });
-        }
+        this.attackTimer = this.phase === 2 ? 1.65 : 2.35;
+        this.iceWindupTimer = this.phase === 2 ? 0.38 : 0.55;
       }
       return;
     }
@@ -1133,7 +1393,7 @@ export class BossBot implements ProjectileTarget {
       }
     }
 
-    // Subtle white hit flash
+    // Subtle white hit flash or icy windup / phase-transition telegraph glow
     if (this.thermalState === 'none' && this.hitFlashTimer > 0) {
       const ratio = this.hitFlashTimer / 0.12;
       for (let i = 0; i < this.materialRecords.length; i++) {
@@ -1141,6 +1401,20 @@ export class BossBot implements ProjectileTarget {
         if (mat instanceof THREE.MeshLambertMaterial) {
           mat.emissive.setHex(0xffffff);
           mat.emissiveIntensity = ratio * 0.65;
+        }
+      }
+    } else if (
+      this.thermalState === 'none' &&
+      (this.phaseTransitionTimer > 0 ||
+        (this.breed === 'ice_pigeon' && this.iceWindupTimer > 0))
+    ) {
+      const pulse = 0.65 + 0.35 * Math.sin(this.animTime * 16);
+      const glowHex = this.breed === 'ice_pigeon' ? 0x7dd3fc : 0xffd32a;
+      for (let i = 0; i < this.materialRecords.length; i++) {
+        const mat = this.materialRecords[i].material;
+        if (mat instanceof THREE.MeshLambertMaterial) {
+          mat.emissive.setHex(glowHex);
+          mat.emissiveIntensity = pulse;
         }
       }
     } else if (this.thermalState === 'none' && this.hitFlashTimer <= 0) {

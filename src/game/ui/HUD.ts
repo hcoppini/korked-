@@ -44,6 +44,14 @@ export interface StragglerIndicator {
   isOffscreen: boolean;
 }
 
+export interface BossHudIndicator {
+  screenX: number;
+  screenY: number;
+  angleRad: number;
+  isOffscreen: boolean;
+  distanceMeters: number;
+}
+
 const MAX_STRAGGLER_PIPS = 3;
 
 const PIGEONS_HUD_STYLE = `
@@ -157,6 +165,195 @@ const PIGEONS_HUD_STYLE = `
     opacity: 1;
   }
 }
+
+/* Gold-Tier (Rank 2) Upgrade Card Clarity */
+.perk-card.is-awaken {
+  border: 1.5px solid #ffd32a;
+  border-left: 5px solid #ffd32a;
+  background: linear-gradient(145deg, rgba(64, 44, 10, 0.96), rgba(18, 14, 10, 0.96));
+  box-shadow:
+    0 0 24px rgba(255, 211, 42, 0.42),
+    inset 0 0 18px rgba(255, 211, 42, 0.12),
+    4px 4px 0 rgba(255, 211, 42, 0.8);
+}
+
+.perk-gold-delta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.perk-gold-delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  background: linear-gradient(90deg, #ffd32a, #f59e0b);
+  color: #0f0d0c;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  box-shadow: 2px 2px 0 rgba(15, 13, 12, 0.88);
+}
+
+.perk-desc.perk-gold-desc {
+  color: #fef08a;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.perk-base-desc {
+  margin-top: 2px;
+  font-size: 10px;
+  color: rgba(230, 213, 184, 0.68);
+  line-height: 1.25;
+}
+
+/* Gold Proc Flash near Reticle */
+.gold-proc-flash {
+  position: fixed;
+  top: calc(50% + 48px);
+  left: 50%;
+  transform: translate(-50%, 6px) scale(0.92);
+  padding: 2px 10px;
+  background: linear-gradient(90deg, rgba(28, 20, 6, 0.92), rgba(48, 34, 8, 0.92));
+  border: 1.5px solid #ffd32a;
+  color: #ffd32a;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(15, 13, 12, 0.95);
+  box-shadow: 0 0 14px rgba(255, 211, 42, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 16;
+  white-space: nowrap;
+}
+
+.gold-proc-flash.show {
+  animation: gold-proc-pop 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes gold-proc-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.86);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1.06);
+  }
+  72% {
+    opacity: 0.95;
+    transform: translate(-50%, -4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.96);
+  }
+}
+
+/* Boss 50% Phase Notch, Phase 2 Glow & Off-Screen Directional Chevron */
+.boss-hp-track {
+  position: relative;
+}
+
+.boss-hp-notch {
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #fdf6e9;
+  box-shadow: 0 0 6px rgba(255, 211, 42, 0.9);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.boss-hud.is-phase-2 {
+  border-color: #ffd32a;
+  box-shadow:
+    0 0 22px rgba(220, 38, 38, 0.55),
+    0 0 14px rgba(255, 211, 42, 0.45),
+    4px 4px 0 rgba(15, 13, 12, 0.92);
+  animation: boss-phase2-pulse 1.1s ease-in-out infinite alternate;
+}
+
+.boss-hud.is-phase-2 .boss-phase-tag {
+  background: #dc2626;
+  color: #fdf6e9;
+  box-shadow: 0 0 10px rgba(255, 211, 42, 0.6);
+}
+
+.boss-hud.is-phase-2 .boss-hp-fill {
+  background: linear-gradient(90deg, #7f1d1d, #ef4444 45%, #ffd32a);
+  box-shadow: 0 0 14px rgba(255, 211, 42, 0.78);
+}
+
+@keyframes boss-phase2-pulse {
+  from {
+    filter: drop-shadow(0 0 2px rgba(220, 38, 38, 0.4));
+  }
+  to {
+    filter: drop-shadow(0 0 10px rgba(255, 211, 42, 0.55));
+  }
+}
+
+.boss-offscreen-indicator {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  z-index: 15;
+  color: #ef4444;
+  filter: drop-shadow(0 2px 4px rgba(15, 13, 12, 0.95));
+  animation: boss-indicator-pulse 0.8s ease-in-out infinite alternate;
+}
+
+.boss-offscreen-indicator[hidden] {
+  display: none !important;
+}
+
+.boss-offscreen-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  transform-origin: center center;
+}
+
+.boss-offscreen-tag {
+  padding: 1px 6px;
+  background: rgba(15, 13, 12, 0.9);
+  border: 1.5px solid #ffd32a;
+  color: #ffd32a;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+@keyframes boss-indicator-pulse {
+  from {
+    opacity: 0.78;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
 `;
 
 export interface DraftCardView extends FizzPerkCard {
@@ -238,6 +435,11 @@ export class HUD {
   private bossSubtitleEl: HTMLElement | null;
   private bossHpFillEl: HTMLElement | null;
   private bossPhaseTagEl: HTMLElement | null;
+  private bossOffscreenIndicatorEl: HTMLElement | null = null;
+  private bossOffscreenArrowEl: HTMLElement | null = null;
+  private bossOffscreenTagEl: HTMLElement | null = null;
+  private goldProcFlashEl: HTMLElement | null = null;
+  private goldProcTimeoutId: number | null = null;
 
   private bossIntroOverlayEl: HTMLElement | null;
   private bossIntroKickerEl: HTMLElement | null;
@@ -508,6 +710,59 @@ export class HUD {
       }
     }
     this.hudOverlay.dataset.stragglerCount = '0';
+
+    // 50% Phase Notch inside boss HP track
+    const bossHpTrack = this.bossHudEl?.querySelector<HTMLElement>('.boss-hp-track');
+    if (bossHpTrack && !bossHpTrack.querySelector('.boss-hp-notch')) {
+      const notch = document.createElement('div');
+      notch.className = 'boss-hp-notch';
+      notch.setAttribute('aria-hidden', 'true');
+      bossHpTrack.appendChild(notch);
+    }
+
+    // Off-screen directional Boss chevron indicator
+    const existingBossInd = document.getElementById('boss-offscreen-indicator');
+    if (existingBossInd) {
+      this.bossOffscreenIndicatorEl = existingBossInd;
+      this.bossOffscreenArrowEl = existingBossInd.querySelector('.boss-offscreen-arrow');
+      this.bossOffscreenTagEl = existingBossInd.querySelector('.boss-offscreen-tag');
+    } else {
+      const bossInd = document.createElement('div');
+      bossInd.id = 'boss-offscreen-indicator';
+      bossInd.className = 'boss-offscreen-indicator';
+      bossInd.hidden = true;
+      bossInd.setAttribute('aria-hidden', 'true');
+
+      const arrow = document.createElement('span');
+      arrow.className = 'boss-offscreen-arrow';
+      arrow.innerHTML =
+        '<svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true">' +
+        '<path d="M10 1.5L18.5 16.5L10 12.2L1.5 16.5Z" fill="#ef4444" stroke="#ffd32a" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '</svg>';
+
+      const tag = document.createElement('span');
+      tag.className = 'boss-offscreen-tag';
+      tag.textContent = 'BOSS 0M';
+
+      bossInd.append(arrow, tag);
+      this.hudOverlay.appendChild(bossInd);
+      this.bossOffscreenIndicatorEl = bossInd;
+      this.bossOffscreenArrowEl = arrow;
+      this.bossOffscreenTagEl = tag;
+    }
+
+    // Non-intrusive Gold-tier perk proc flash near reticle
+    const existingGoldFlash = document.getElementById('gold-proc-flash');
+    if (existingGoldFlash) {
+      this.goldProcFlashEl = existingGoldFlash;
+    } else {
+      const goldFlash = document.createElement('div');
+      goldFlash.id = 'gold-proc-flash';
+      goldFlash.className = 'gold-proc-flash';
+      goldFlash.setAttribute('aria-hidden', 'true');
+      this.hudOverlay.appendChild(goldFlash);
+      this.goldProcFlashEl = goldFlash;
+    }
   }
 
   private detectTouchDevice(): boolean {
@@ -597,6 +852,12 @@ export class HUD {
       this.updateSpeedLines(0);
       this.updateStragglerIndicators([], 0);
       this.showBossIntroOverlay(false);
+      if (this.bossOffscreenIndicatorEl) {
+        this.bossOffscreenIndicatorEl.hidden = true;
+      }
+      if (this.goldProcFlashEl) {
+        this.goldProcFlashEl.classList.remove('show');
+      }
     }
   }
 
@@ -1777,16 +2038,44 @@ export class HUD {
     });
   }
 
+  public showGoldProcFlash(perkBadge: string): void {
+    if (!this.goldProcFlashEl) return;
+    if (this.goldProcTimeoutId !== null) {
+      window.clearTimeout(this.goldProcTimeoutId);
+    }
+
+    const cleanBadge = perkBadge.trim().toUpperCase();
+    this.goldProcFlashEl.textContent = cleanBadge.startsWith('★')
+      ? cleanBadge
+      : `★ ${cleanBadge}`;
+    this.goldProcFlashEl.classList.remove('show');
+    void this.goldProcFlashEl.offsetWidth;
+    this.goldProcFlashEl.classList.add('show');
+
+    this.goldProcTimeoutId = window.setTimeout(() => {
+      this.goldProcFlashEl?.classList.remove('show');
+      this.goldProcTimeoutId = null;
+    }, 850);
+  }
+
   public updateBossHud(
     visible: boolean,
     name?: string,
     subtitle?: string,
     hpRatio?: number,
-    phaseLabel?: string
+    phaseLabel?: string,
+    indicator?: BossHudIndicator | null
   ): void {
     if (!this.bossHudEl) return;
     this.bossHudEl.hidden = !visible;
-    if (!visible) return;
+    if (!visible) {
+      this.bossHudEl.classList.remove('is-phase-2');
+      delete this.bossHudEl.dataset.phase;
+      if (this.bossOffscreenIndicatorEl) {
+        this.bossOffscreenIndicatorEl.hidden = true;
+      }
+      return;
+    }
 
     if (name !== undefined && this.bossNameEl) {
       this.bossNameEl.textContent = name;
@@ -1800,6 +2089,34 @@ export class HUD {
     }
     if (phaseLabel !== undefined && this.bossPhaseTagEl) {
       this.bossPhaseTagEl.textContent = phaseLabel;
+    }
+
+    const isPhase2 =
+      Boolean(phaseLabel && /phase\s*(2|ii)|blizzard/i.test(phaseLabel)) ||
+      (hpRatio !== undefined &&
+        hpRatio <= 0.5 &&
+        !Boolean(phaseLabel && /phase\s*(1|i)\b/i.test(phaseLabel)));
+    this.bossHudEl.classList.toggle('is-phase-2', isPhase2);
+    this.bossHudEl.dataset.phase = isPhase2 ? '2' : '1';
+
+    if (this.bossOffscreenIndicatorEl) {
+      if (indicator && indicator.isOffscreen && this.currentScreen === 'playing') {
+        const xPct = Math.max(6, Math.min(94, indicator.screenX * 100));
+        const yPct = Math.max(10, Math.min(88, indicator.screenY * 100));
+        const deg = (indicator.angleRad * 180) / Math.PI;
+        const meters = Math.max(1, Math.round(indicator.distanceMeters));
+        this.bossOffscreenIndicatorEl.hidden = false;
+        this.bossOffscreenIndicatorEl.style.left = `${xPct.toFixed(2)}%`;
+        this.bossOffscreenIndicatorEl.style.top = `${yPct.toFixed(2)}%`;
+        if (this.bossOffscreenArrowEl) {
+          this.bossOffscreenArrowEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+        }
+        if (this.bossOffscreenTagEl) {
+          this.bossOffscreenTagEl.textContent = `BOSS ${meters}M`;
+        }
+      } else {
+        this.bossOffscreenIndicatorEl.hidden = true;
+      }
     }
   }
 
@@ -2004,19 +2321,41 @@ export class HUD {
 
     const badge = document.createElement('span');
     badge.className = isAwaken ? 'perk-badge awaken' : 'perk-badge';
-    badge.textContent = isAwaken ? 'RANK II GOLD ★' : card.badge;
+    badge.textContent = isAwaken ? 'GOLD ★ II' : card.badge;
 
     topEl.append(leftEl, badge);
 
     const titleEl = document.createElement('div');
     titleEl.className = 'perk-title';
-    titleEl.textContent = card.title;
+    titleEl.textContent = isAwaken ? `${card.title} ★ II` : card.title;
 
-    const descEl = document.createElement('div');
-    descEl.className = 'perk-desc';
-    descEl.textContent = card.desc;
+    if (isAwaken) {
+      cardEl.dataset.rank = '2';
 
-    cardEl.append(topEl, titleEl, descEl);
+      const deltaRow = document.createElement('div');
+      deltaRow.className = 'perk-gold-delta-row';
+      const deltaPill = document.createElement('span');
+      deltaPill.className = 'perk-gold-delta';
+      deltaPill.textContent = card.goldDelta || 'RANK II UPGRADE';
+      deltaRow.appendChild(deltaPill);
+
+      const goldDescEl = document.createElement('div');
+      goldDescEl.className = 'perk-desc perk-gold-desc';
+      goldDescEl.textContent = card.goldDesc || card.desc;
+
+      const baseDescEl = document.createElement('div');
+      baseDescEl.className = 'perk-base-desc';
+      baseDescEl.textContent = `Base: ${card.desc}`;
+
+      cardEl.append(topEl, titleEl, deltaRow, goldDescEl, baseDescEl);
+    } else {
+      const descEl = document.createElement('div');
+      descEl.className = 'perk-desc';
+      descEl.textContent = card.desc;
+
+      cardEl.append(topEl, titleEl, descEl);
+    }
+
     return cardEl;
   }
 
@@ -2173,6 +2512,13 @@ export class HUD {
     if (this.featherHealTimeoutId !== null) {
       window.clearTimeout(this.featherHealTimeoutId);
       this.featherHealTimeoutId = null;
+    }
+    if (this.goldProcTimeoutId !== null) {
+      window.clearTimeout(this.goldProcTimeoutId);
+      this.goldProcTimeoutId = null;
+    }
+    if (this.goldProcFlashEl) {
+      this.goldProcFlashEl.classList.remove('show');
     }
     if (this.bottomLeftHudEl) {
       this.bottomLeftHudEl.classList.remove('hit-flash', 'heal-pulse');

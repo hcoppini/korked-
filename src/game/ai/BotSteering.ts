@@ -1,8 +1,17 @@
 import * as THREE from 'three';
 import { GameConfig } from '../config/GameConfig.js';
 import { toColliderSet } from '../types/WorldTypes.js';
-import type { ArenaBox, ColliderSet } from '../types/WorldTypes.js';
+import type { ArenaBox, ColliderSet, HazardZone } from '../types/WorldTypes.js';
 import type { RunnerTactic } from '../types/CombatTypes.js';
+import {
+  evalRampSurfaceY,
+  getNearestDryBankPoint,
+  getRampMeta,
+  sampleRampSurfaceY,
+  shouldTriggerCanalDunk,
+} from '../world/AlleyLevel.js';
+
+export { getNearestDryBankPoint, sampleRampSurfaceY, shouldTriggerCanalDunk };
 
 const colliderCache = new WeakMap<THREE.Object3D[], { length: number; set: ColliderSet }>();
 let lastRawRef: THREE.Object3D[] | null = null;
@@ -119,10 +128,16 @@ export class BotSteering {
   private rushElapsed: number = 0;
   private readonly flankSeed: number;
 
-  // Scratch fields for zero-allocation 2D ray-vs-AABB probes
+  // Scratch fields for zero-allocation 2D ray-vs-AABB probes & water avoidance
   private probeT: number = 1;
   private probeNx: number = 0;
   private probeNz: number = 0;
+  private readonly tmpDryBank: THREE.Vector3 = new THREE.Vector3();
+
+  /** Set to true when steering detects a narrow jumpable canal ahead or needs to hop back onto a dry bank. */
+  public wantsWaterJump: boolean = false;
+  /** Suggested upward jump impulse (m/s) when wantsWaterJump is true. */
+  public waterJumpVelY: number = 0;
 
   constructor(seed?: number) {
     const r = seed !== undefined ? seed : Math.random();
@@ -172,6 +187,16 @@ export class BotSteering {
         const arenaBox = boxes[i];
         if (isWalkableCurb(arenaBox)) {
           continue;
+        }
+        const rampMeta = getRampMeta(arenaBox);
+        if (rampMeta) {
+          const rampY = evalRampSurfaceY(arenaBox, rampMeta, pos.x, pos.z);
+          if (arenaBox.isBridge && maxY <= rampY - (rampMeta.deckThickness ?? 0.55)) {
+            continue;
+          }
+          if (pos.y + 0.48 >= rampY) {
+            continue;
+          }
         }
         const box = arenaBox.box;
         if (box.max.y <= minY || box.min.y >= maxY) {
@@ -304,6 +329,8 @@ export class BotSteering {
     if (!Number.isFinite(pos.z)) pos.z = 0;
 
     const colliderSet = resolveColliderSet(input.colliders);
+    this.wantsWaterJump = false;
+    this.waterJumpVelY = 0;
 
     if (!this.anchorInitialized) {
       this.resetAnchor(pos);
@@ -582,7 +609,18 @@ export class BotSteering {
           candX * this.lastUnstickDirX + candZ * this.lastUnstickDirZ > 0.85
             ? -1.5
             : 0;
-        const score = clearDist * 6.0 + (dotDes > -0.2 ? 0.5 : 0) + sideTie + repeatPenalty;
+        const hazPenalty = this.probeHazardAlongDir(
+          pos.x,
+          pos.z,
+          groundY,
+          candX,
+          candZ,
+          2.2,
+          colliderSet
+        )
+          ? -25.0
+          : 0;
+        const score = clearDist * 6.0 + (dotDes > -0.2 ? 0.5 : 0) + sideTie + repeatPenalty + hazPenalty;
 
         if (score > bestScore) {
           bestScore = score;
@@ -735,16 +773,183 @@ export class BotSteering {
       }
     }
 
-    // 5. Integrate XZ movement (keep pos.y untouched / grounded)
-    velocity.set(steerX * speed, 0, steerZ * speed);
+    // 4b. Smart Water & Hazard Avoidance (hop narrow canals or steer along embankments)
+    const hazards = colliderSet.hazardZones;
+    if (hazards && hazards.length > 0 && !this.isSupportedOverHazard(pos.x, pos.z, groundY, boxes)) {
+      const standingHazard = this.findHazardAtXZ(pos.x, pos.z, groundY, hazards);
+      if (standingHazard && (standingHazard.kind === 'canal_water' || standingHazard.kind === 'rooftop_abyss')) {
+        // Already inside water: steer immediately back toward nearest dry bank & hop out
+        const dry = getNearestDryBankPoint(pos, colliderSet, this.tmpDryBank);
+        const bx = dry.x - pos.x;
+        const bz = dry.z - pos.z;
+        const bLen = Math.hypot(bx, bz);
+        if (bLen > 1e-4) {
+          steerX = bx / bLen;
+          steerZ = bz / bLen;
+        }
+        this.wantsWaterJump = true;
+        this.waterJumpVelY = 7.6;
+      } else {
+        const aheadHz =
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, steerX, steerZ, 1.2, colliderSet) ??
+          this.probeHazardAlongDir(pos.x, pos.z, groundY, steerX, steerZ, 2.3, colliderSet);
+        if (aheadHz) {
+          const canJumpCanal =
+            aheadHz.kind === 'canal_water' &&
+            this.canHopAcrossCanal(pos.x, pos.z, steerX, steerZ, hazards, boxes);
+          if (canJumpCanal) {
+            this.wantsWaterJump = true;
+            this.waterJumpVelY = 7.8;
+          } else {
+            // Steer smoothly along the canal bank toward the nearest crossing instead of entering water
+            const hb = aheadHz.bounds;
+            const probeX = pos.x + steerX * 1.6;
+            const probeZ = pos.z + steerZ * 1.6;
+            const dMinX = Math.abs(probeX - hb.min.x);
+            const dMaxX = Math.abs(hb.max.x - probeX);
+            const dMinZ = Math.abs(probeZ - hb.min.z);
+            const dMaxZ = Math.abs(hb.max.z - probeZ);
+            let hnxOut = 0;
+            let hnzOut = 0;
+            if (dMinX <= dMaxX && dMinX <= dMinZ && dMinX <= dMaxZ) {
+              hnxOut = -1;
+            } else if (dMaxX <= dMinZ && dMaxX <= dMaxZ) {
+              hnxOut = 1;
+            } else if (dMinZ <= dMaxZ) {
+              hnzOut = -1;
+            } else {
+              hnzOut = 1;
+            }
+            const t1X = -hnzOut;
+            const t1Z = hnxOut;
+            const t2X = hnzOut;
+            const t2Z = -hnxOut;
+            const dot1 = t1X * desX + t1Z * desZ;
+            const dot2 = t2X * desX + t2Z * desZ;
+            const tanX = dot1 >= dot2 ? t1X : t2X;
+            const tanZ = dot1 >= dot2 ? t1Z : t2Z;
+            // Blend tangent with a slight outward bias away from the water edge
+            steerX = tanX * 0.85 + hnxOut * 0.35;
+            steerZ = tanZ * 0.85 + hnzOut * 0.35;
+            const sLen = Math.hypot(steerX, steerZ);
+            if (sLen > 1e-4) {
+              steerX /= sLen;
+              steerZ /= sLen;
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Integrate XZ movement and follow smooth ramp surfaces
+    velocity.set(steerX * speed, this.wantsWaterJump ? this.waterJumpVelY : 0, steerZ * speed);
     pos.x += velocity.x * dt;
     pos.z += velocity.z * dt;
     pos.y = groundY;
 
     // 6. 2-Pass Cylinder-vs-AABB resolution
     this.resolveCollisions(pos, velocity, colliderSet);
-    pos.y = groundY;
-    velocity.y = 0;
+    const rampY = sampleRampSurfaceY(pos.x, pos.z, groundY, colliderSet, 0.25);
+    pos.y = rampY !== null ? rampY : groundY;
+    if (!this.wantsWaterJump) {
+      velocity.y = 0;
+    }
+  }
+
+  private isSupportedOverHazard(x: number, z: number, y: number, boxes: ArenaBox[]): boolean {
+    for (let i = 0; i < boxes.length; i++) {
+      const ab = boxes[i];
+      if (!ab.isBridge && !getRampMeta(ab)) continue;
+      const b = ab.box;
+      if (x < b.min.x - 0.2 || x > b.max.x + 0.2 || z < b.min.z - 0.2 || z > b.max.z + 0.2) {
+        continue;
+      }
+      const rampMeta = getRampMeta(ab);
+      const topY = rampMeta ? evalRampSurfaceY(ab, rampMeta, x, z) : b.max.y;
+      if (y >= topY - 0.65 && topY > -0.1) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private findHazardAtXZ(
+    x: number,
+    z: number,
+    y: number,
+    hazards: readonly HazardZone[]
+  ): HazardZone | null {
+    for (let i = 0; i < hazards.length; i++) {
+      const hz = hazards[i];
+      if (hz.kind !== 'canal_water' && hz.kind !== 'rooftop_abyss' && hz.kind !== 'metro_updraft') {
+        continue;
+      }
+      const b = hz.bounds;
+      if (
+        x >= b.min.x &&
+        x <= b.max.x &&
+        z >= b.min.z &&
+        z <= b.max.z &&
+        y <= b.max.y + 0.35
+      ) {
+        return hz;
+      }
+    }
+    return null;
+  }
+
+  private probeHazardAlongDir(
+    ox: number,
+    oz: number,
+    y: number,
+    dx: number,
+    dz: number,
+    dist: number,
+    colliderSet: ColliderSet
+  ): HazardZone | null {
+    const hazards = colliderSet.hazardZones;
+    if (!hazards || hazards.length === 0) return null;
+    const px = ox + dx * dist;
+    const pz = oz + dz * dist;
+    if (this.isSupportedOverHazard(px, pz, y, colliderSet.arenaBoxes)) {
+      return null;
+    }
+    return this.findHazardAtXZ(px, pz, y, hazards);
+  }
+
+  private canHopAcrossCanal(
+    ox: number,
+    oz: number,
+    dx: number,
+    dz: number,
+    hazards: readonly HazardZone[],
+    boxes: ArenaBox[]
+  ): boolean {
+    // A canal crossing is jumpable by a bot if dry unobstructed land lies within 3.5m..6.5m ahead
+    const checkDists = [3.5, 5.0, 6.5];
+    for (let k = 0; k < checkDists.length; k++) {
+      const d = checkDists[k];
+      const tx = ox + dx * d;
+      const tz = oz + dz * d;
+      if (this.findHazardAtXZ(tx, tz, 0, hazards) !== null) {
+        continue;
+      }
+      let blocked = false;
+      for (let i = 0; i < boxes.length; i++) {
+        const ab = boxes[i];
+        if (ab.isFloor || ab.isWalkable || getRampMeta(ab)) continue;
+        const b = ab.box;
+        if (b.max.y <= 0.25 || b.min.y >= 1.35) continue;
+        if (tx >= b.min.x - 0.5 && tx <= b.max.x + 0.5 && tz >= b.min.z - 0.5 && tz <= b.max.z + 0.5) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -770,6 +975,16 @@ export class BotSteering {
       const arenaBox = boxes[i];
       if (isWalkableCurb(arenaBox)) {
         continue;
+      }
+      const rampMeta = getRampMeta(arenaBox);
+      if (rampMeta) {
+        const rampY = evalRampSurfaceY(arenaBox, rampMeta, ox, oz);
+        if (arenaBox.isBridge && maxY <= rampY - (rampMeta.deckThickness ?? 0.55)) {
+          continue;
+        }
+        if (minY + 0.35 >= rampY) {
+          continue;
+        }
       }
       const box = arenaBox.box;
       if (box.max.y <= minY || box.min.y >= maxY) {

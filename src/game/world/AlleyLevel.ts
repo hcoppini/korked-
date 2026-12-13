@@ -35,7 +35,6 @@ import {
   buildVeniceEnvironmentDressings,
   buildVeniceMarketStall,
   buildVenicePalazzo,
-  buildVeniceStaircase,
   buildVeniceTerrace,
   type VenicePrefabContext,
 } from './VenicePrefabs.js';
@@ -43,6 +42,212 @@ import {
   createVeniceWaterMaterial,
   type VeniceWaterMaterialHandle,
 } from './VeniceWater.js';
+
+export interface RampSurfaceMeta {
+  axis: 'x' | 'z';
+  shape: 'linear' | 'arch';
+  dir: 1 | -1;
+  minY: number;
+  maxY: number;
+  archPower?: number;
+  deckThickness?: number;
+}
+
+const RAMP_META_MAP = new WeakMap<ArenaBox, RampSurfaceMeta>();
+
+export function getRampMeta(arenaBox: ArenaBox): RampSurfaceMeta | undefined {
+  return RAMP_META_MAP.get(arenaBox);
+}
+
+export function evalRampSurfaceY(
+  arenaBox: ArenaBox,
+  meta: RampSurfaceMeta,
+  x: number,
+  z: number
+): number {
+  const box = arenaBox.box;
+  const minC = meta.axis === 'x' ? box.min.x : box.min.z;
+  const maxC = meta.axis === 'x' ? box.max.x : box.max.z;
+  const span = Math.max(1e-4, maxC - minC);
+  const coord = meta.axis === 'x' ? x : z;
+  const t = Math.max(0, Math.min(1, (coord - minC) / span));
+  if (meta.shape === 'arch') {
+    const power = meta.archPower ?? 1.2;
+    const hump = 1 - Math.pow(Math.abs(2 * t - 1), power);
+    return meta.minY + (meta.maxY - meta.minY) * hump;
+  }
+  const u = meta.dir === 1 ? t : 1 - t;
+  return meta.minY + (meta.maxY - meta.minY) * u;
+}
+
+/**
+ * Samples the highest smooth sloped ramp surface directly under (x, z) reachable from currentY.
+ * Returns null if (x, z) is not over a ramp collider.
+ */
+export function sampleRampSurfaceY(
+  x: number,
+  z: number,
+  currentY: number,
+  colliders: ColliderSet,
+  footprintMargin: number = 0.25
+): number | null {
+  const boxes = colliders.arenaBoxes;
+  let bestY = -Infinity;
+  for (let i = 0; i < boxes.length; i++) {
+    const ab = boxes[i];
+    const meta = RAMP_META_MAP.get(ab);
+    if (!meta) continue;
+    const b = ab.box;
+    if (
+      x < b.min.x - footprintMargin ||
+      x > b.max.x + footprintMargin ||
+      z < b.min.z - footprintMargin ||
+      z > b.max.z + footprintMargin
+    ) {
+      continue;
+    }
+    const surfaceY = evalRampSurfaceY(ab, meta, x, z);
+    if (surfaceY <= currentY + 0.65 && surfaceY >= currentY - 1.4 && surfaceY > bestY) {
+      bestY = surfaceY;
+    }
+  }
+  return bestY > -Infinity ? bestY : null;
+}
+
+/**
+ * Skill-based Canal Dunk rule: returns true only if the bot was knocked/hit by the player
+ * within the recent windowSec (default 1.5s). Bots that wander into water on their own
+ * should be safely bounced onto the nearest dry bank instead of dying.
+ */
+export function shouldTriggerCanalDunk(
+  lastPlayerHitSec: number,
+  nowSec: number,
+  windowSec: number = 1.5
+): boolean {
+  if (!Number.isFinite(lastPlayerHitSec) || !Number.isFinite(nowSec) || lastPlayerHitSec <= 0) {
+    return false;
+  }
+  const elapsed = nowSec - lastPlayerHitSec;
+  return elapsed >= 0 && elapsed <= windowSec;
+}
+
+function isPointInsideHazard(
+  x: number,
+  z: number,
+  hazards: readonly HazardZone[],
+  pad: number
+): boolean {
+  for (let i = 0; i < hazards.length; i++) {
+    const hz = hazards[i];
+    if (hz.kind !== 'canal_water' && hz.kind !== 'rooftop_abyss') continue;
+    const b = hz.bounds;
+    if (x >= b.min.x - pad && x <= b.max.x + pad && z >= b.min.z - pad && z <= b.max.z + pad) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isPointBlockedBySolidWall(x: number, z: number, boxes: readonly ArenaBox[], pad: number): boolean {
+  for (let i = 0; i < boxes.length; i++) {
+    const ab = boxes[i];
+    if (ab.isFloor || ab.isWalkable || RAMP_META_MAP.has(ab)) continue;
+    const b = ab.box;
+    if (b.max.y <= 0.25 || b.min.y >= 1.4) continue;
+    if (x >= b.min.x - pad && x <= b.max.x + pad && z >= b.min.z - pad && z <= b.max.z + pad) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Finds the nearest safe, dry, unobstructed bank point outside all canal_water / rooftop_abyss
+ * hazard zones so non-dunked bots can flutter/bounce back onto dry ground.
+ */
+export function getNearestDryBankPoint(
+  pos: THREE.Vector3,
+  colliders: ColliderSet,
+  out?: THREE.Vector3
+): THREE.Vector3 {
+  const result = out ?? new THREE.Vector3();
+  const hazards = colliders.hazardZones ?? [];
+  const boxes = colliders.arenaBoxes;
+  const halfSize = Math.max(8, (colliders.halfSize ?? GameConfig.arena.halfSize) - 2.0);
+  const px = Number.isFinite(pos.x) ? pos.x : 0;
+  const pz = Number.isFinite(pos.z) ? pos.z : 0;
+
+  if (!isPointInsideHazard(px, pz, hazards, 0) && !isPointBlockedBySolidWall(px, pz, boxes, 0.5)) {
+    return result.set(
+      THREE.MathUtils.clamp(px, -halfSize, halfSize),
+      Math.max(0, Number.isFinite(pos.y) ? pos.y : 0),
+      THREE.MathUtils.clamp(pz, -halfSize, halfSize)
+    );
+  }
+
+  let bestX = 0;
+  let bestZ = 0;
+  let bestDistSq = Infinity;
+
+  const tryCandidate = (cx: number, cz: number): void => {
+    const clampedX = THREE.MathUtils.clamp(cx, -halfSize, halfSize);
+    const clampedZ = THREE.MathUtils.clamp(cz, -halfSize, halfSize);
+    if (isPointInsideHazard(clampedX, clampedZ, hazards, 0.35)) return;
+    if (isPointBlockedBySolidWall(clampedX, clampedZ, boxes, 0.6)) return;
+    const dx = clampedX - px;
+    const dz = clampedZ - pz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = clampedX;
+      bestZ = clampedZ;
+    }
+  };
+
+  // 1. Check the 4 bank edges of any containing or nearby water/abyss hazard zone
+  const edgePad = 1.65;
+  for (let i = 0; i < hazards.length; i++) {
+    const hz = hazards[i];
+    if (hz.kind !== 'canal_water' && hz.kind !== 'rooftop_abyss') continue;
+    const b = hz.bounds;
+    const clampedZ = THREE.MathUtils.clamp(pz, b.min.z, b.max.z);
+    const clampedX = THREE.MathUtils.clamp(px, b.min.x, b.max.x);
+    tryCandidate(b.min.x - edgePad, clampedZ);
+    tryCandidate(b.max.x + edgePad, clampedZ);
+    tryCandidate(clampedX, b.min.z - edgePad);
+    tryCandidate(clampedX, b.max.z + edgePad);
+  }
+
+  // 2. Radial ring fallback if adjacent bank edges were obstructed
+  if (bestDistSq === Infinity) {
+    const radii = [3.5, 6.5, 10.0, 14.5, 20.0];
+    for (let rIdx = 0; rIdx < radii.length && bestDistSq === Infinity; rIdx++) {
+      const r = radii[rIdx];
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        tryCandidate(px + Math.cos(ang) * r, pz + Math.sin(ang) * r);
+      }
+    }
+  }
+
+  // 3. District ground anchor fallback
+  if (bestDistSq === Infinity && colliders.districts) {
+    for (let i = 0; i < colliders.districts.length; i++) {
+      const anchors = colliders.districts[i].anchors;
+      for (let j = 0; j < anchors.length; j++) {
+        const a = anchors[j];
+        if (a.kind === 'ground' || a.kind === 'doorway') {
+          tryCandidate(a.pos.x, a.pos.z);
+        }
+      }
+    }
+  }
+
+  if (bestDistSq < Infinity) {
+    return result.set(bestX, 0, bestZ);
+  }
+  return result.set(px >= 0 ? Math.min(halfSize, px + 4) : Math.max(-halfSize, px - 4), 0, pz);
+}
 
 interface ColliderRegisterOptions {
   isBankWall: boolean;
@@ -61,6 +266,7 @@ interface ColliderRegisterOptions {
   targetPropKind?: TargetPropKind;
   targetPropId?: string;
   registerArenaBox?: boolean;
+  rampMeta?: RampSurfaceMeta;
 }
 
 interface AwningAnimEntry {
@@ -487,6 +693,12 @@ export class AlleyLevel {
     }
   }
 
+  public setWaterFreezeAmount(amount: number): void {
+    for (let i = 0; i < this.waterHandles.length; i++) {
+      this.waterHandles[i].setFreezeAmount?.(amount);
+    }
+  }
+
   public update(dt: number): void {
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) return;
     const step = Math.min(dt, 0.05);
@@ -692,6 +904,7 @@ export class AlleyLevel {
       district: options.district,
       targetPropKind: options.targetPropKind,
       targetPropId: options.targetPropId,
+      rampMeta: options.rampMeta,
     };
 
     this.colliderSet.moveColliders.push(mesh);
@@ -726,6 +939,9 @@ export class AlleyLevel {
       targetPropKind: options.targetPropKind,
       targetPropId: options.targetPropId,
     };
+    if (options.rampMeta) {
+      RAMP_META_MAP.set(arenaBox, options.rampMeta);
+    }
     this.colliderSet.arenaBoxes.push(arenaBox);
   }
 
@@ -751,6 +967,7 @@ export class AlleyLevel {
       geoOverride?: THREE.BufferGeometry;
       castShadow?: boolean;
       receiveShadow?: boolean;
+      rampMeta?: RampSurfaceMeta;
     }
   ): THREE.Mesh {
     const geo = opts.geoOverride ?? this.getBoxGeo(w, h, d);
@@ -771,8 +988,156 @@ export class AlleyLevel {
       district: opts.district,
       colliderId: id,
       registerArenaBox: opts.registerArenaBox,
+      rampMeta: opts.rampMeta,
     });
     return mesh;
+  }
+
+  private createRampWedgeGeo(
+    w: number,
+    h: number,
+    d: number,
+    axis: 'x' | 'z',
+    dir: 1 | -1
+  ): THREE.BufferGeometry {
+    const run = axis === 'x' ? w : d;
+    const width = axis === 'x' ? d : w;
+    const shape = new THREE.Shape();
+    shape.moveTo(-run * 0.5, -h * 0.5);
+    shape.lineTo(run * 0.5, -h * 0.5);
+    if (dir === 1) {
+      shape.lineTo(run * 0.5, h * 0.5);
+    } else {
+      shape.lineTo(-run * 0.5, h * 0.5);
+    }
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: width,
+      bevelEnabled: false,
+      steps: 1,
+    });
+    geo.translate(0, 0, -width * 0.5);
+    if (axis === 'z') {
+      geo.rotateY(-Math.PI * 0.5);
+    }
+    geo.computeVertexNormals();
+    return this.trackGeo(geo);
+  }
+
+  private createArchRampDeckGeo(
+    spanLen: number,
+    crossLen: number,
+    minY: number,
+    maxY: number,
+    thickness: number,
+    alongX: boolean,
+    archPower: number = 1.2,
+    segments: number = 14
+  ): THREE.BufferGeometry {
+    const shape = new THREE.Shape();
+    const halfSpan = spanLen * 0.5;
+    const yMid = (minY + maxY) * 0.5;
+
+    const evalY = (t: number): number => {
+      const hump = 1 - Math.pow(Math.abs(2 * t - 1), archPower);
+      return minY + (maxY - minY) * hump - yMid;
+    };
+
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const x = -halfSpan + t * spanLen;
+      const y = evalY(t);
+      if (i === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    }
+    for (let i = segments; i >= 0; i--) {
+      const t = i / segments;
+      const x = -halfSpan + t * spanLen;
+      const y = evalY(t) - thickness;
+      shape.lineTo(x, y);
+    }
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: crossLen,
+      bevelEnabled: false,
+      steps: 1,
+    });
+    geo.translate(0, 0, -crossLen * 0.5);
+    if (!alongX) {
+      geo.rotateY(-Math.PI * 0.5);
+    }
+    geo.computeVertexNormals();
+    return this.trackGeo(geo);
+  }
+
+  private buildVeniceSmoothRamp(
+    bp: WorldGridBlueprint,
+    mat: WorldMaterials,
+    spec: (typeof VENICE_ARCHITECTURE.stairs)[number]
+  ): void {
+    const ts = bp.tileSize;
+    const origin = this.gridOrigin(bp);
+    const w = spec.gw * ts;
+    const d = spec.gd * ts;
+    const cx = origin + (spec.gx0 + spec.gw * 0.5) * ts;
+    const cz = origin + (spec.gz0 + spec.gd * 0.5) * ts;
+    const totalRise = Math.max(0.1, spec.endY - spec.startY);
+    const alongZ = spec.dir === 'N' || spec.dir === 'S';
+    const climbDir: 1 | -1 = spec.dir === 'S' || spec.dir === 'E' ? 1 : -1;
+    const treadInset = spec.balustrade ? 0.56 : 0.0;
+    const rw = alongZ ? Math.max(1.2, w - treadInset) : w;
+    const rd = alongZ ? d : Math.max(1.2, d - treadInset);
+    const axis: 'x' | 'z' = alongZ ? 'z' : 'x';
+
+    const wedgeGeo = this.createRampWedgeGeo(rw, totalRise, rd, axis, climbDir);
+    const rampMat = totalRise > 0.6 ? mat.istrian : mat.campoFloor;
+    this.addBoxCollider(`${spec.id}_ramp`, cx, spec.startY, cz, rw, totalRise, rd, rampMat, {
+      isBankWall: totalRise > 0.6,
+      isLowProp: totalRise <= 0.6,
+      isWalkable: true,
+      registerArenaBox: true,
+      district: spec.district,
+      geoOverride: wedgeGeo,
+      castShadow: totalRise > 0.6,
+      receiveShadow: true,
+      rampMeta: {
+        axis,
+        shape: 'linear',
+        dir: climbDir,
+        minY: spec.startY,
+        maxY: spec.endY,
+      },
+    });
+
+    if (spec.balustrade) {
+      const runLen = alongZ ? d : w;
+      const stairWidth = alongZ ? w : d;
+      const sideOff = stairWidth * 0.5 - 0.18;
+      const railSlope = Math.atan2(totalRise, runLen);
+      const railLen = Math.hypot(runLen, totalRise);
+      const midY = (spec.startY + spec.endY) * 0.5;
+      for (const sideSign of [-1, 1]) {
+        const rail = new THREE.Mesh(
+          this.getBoxGeo(alongZ ? 0.28 : railLen, 0.95, alongZ ? railLen : 0.28),
+          mat.istrian
+        );
+        rail.position.set(
+          alongZ ? cx + sideSign * sideOff : cx,
+          midY + 0.45,
+          alongZ ? cz : cz + sideSign * sideOff
+        );
+        if (alongZ) {
+          rail.rotation.x = -climbDir * railSlope;
+        } else {
+          rail.rotation.z = climbDir * railSlope;
+        }
+        rail.castShadow = true;
+        rail.receiveShadow = true;
+        this.rootGroup.add(rail);
+      }
+    }
   }
 
   private createMaterials(): WorldMaterials {
@@ -886,6 +1251,8 @@ export class AlleyLevel {
         metalness: 0.04,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        emissive: 0x3b3127,
+        emissiveIntensity: 0.14,
       }),
       canalWater: this.trackMat(
         this.textures.canalEmeraldWater
@@ -943,6 +1310,8 @@ export class AlleyLevel {
           metalness: 0.02,
           bumpMap: stuccoBump,
           bumpScale: 0.06,
+          emissive: 0x3a3025,
+          emissiveIntensity: 0.12,
         }
       ),
       plasterRose: std(0xd48672, this.textures.venetianRose, {
@@ -1415,19 +1784,132 @@ export class AlleyLevel {
     });
 
     for (const ws of VENICE_ARCHITECTURE.waterSteps) {
-      buildVeniceStaircase(vCtx, ws);
+      this.buildVeniceSmoothRamp(bp, mat, ws);
     }
+
+    // Build Venetian bridges with continuous smooth ramp colliders (filtering out jagged _step_ AABBs)
+    const bridgeCtx: VenicePrefabContext = {
+      ...vCtx,
+      addBoxCollider: (id, x, yBottom, z, w, h, d, m, opts) => {
+        if (/_step_\d+$/.test(id)) {
+          const dummy = new THREE.Mesh(this.getBoxGeo(0.01, 0.01, 0.01), mat.proxy);
+          dummy.visible = false;
+          return dummy;
+        }
+        return this.addBoxCollider(id, x, yBottom, z, w, h, d, m, opts);
+      },
+    };
+    const ts = bp.tileSize;
+    const gridOrigin = this.gridOrigin(bp);
     for (const br of VENICE_ARCHITECTURE.bridges) {
-      buildVeniceBridge(vCtx, br);
+      buildVeniceBridge(bridgeCtx, br);
+
+      const xMin = gridOrigin + br.gx0 * ts;
+      const spanLen = br.gw * ts;
+      const crossLen = br.gd * ts;
+      const cz = gridOrigin + (br.gz0 + br.gd * 0.5) * ts;
+      if (br.style === 'rialto') {
+        const rampLen = spanLen * 0.5;
+        const rampCx = xMin + rampLen + rampLen * 0.5;
+        const rampRise = Math.max(0.1, br.peakY - br.eastY);
+        this.addBoxCollider(
+          `${br.id}_smooth_ramp`,
+          rampCx,
+          br.eastY - 0.55,
+          cz,
+          rampLen + 0.08,
+          rampRise + 0.55,
+          crossLen,
+          mat.proxy,
+          {
+            isBankWall: true,
+            isLowProp: true,
+            isWalkable: true,
+            isBridge: true,
+            registerArenaBox: true,
+            district: 'canal',
+            castShadow: false,
+            receiveShadow: false,
+            rampMeta: {
+              axis: 'x',
+              shape: 'linear',
+              dir: -1,
+              minY: br.eastY,
+              maxY: br.peakY,
+              deckThickness: 0.55,
+            },
+          }
+        );
+      } else {
+        const bridgeCx = xMin + spanLen * 0.5;
+        const archRise = Math.max(0.1, br.peakY - br.westY);
+        this.addBoxCollider(
+          `${br.id}_smooth_arch`,
+          bridgeCx,
+          br.westY - 0.55,
+          cz,
+          spanLen + 0.08,
+          archRise + 0.55,
+          crossLen,
+          mat.proxy,
+          {
+            isBankWall: true,
+            isLowProp: true,
+            isWalkable: true,
+            isBridge: true,
+            registerArenaBox: true,
+            district: 'canal',
+            castShadow: false,
+            receiveShadow: false,
+            rampMeta: {
+              axis: 'x',
+              shape: 'arch',
+              dir: 1,
+              minY: br.westY,
+              maxY: br.peakY,
+              archPower: 1.2,
+              deckThickness: 0.55,
+            },
+          }
+        );
+      }
     }
+
     for (const p of VENICE_ARCHITECTURE.palazzi) {
       buildVenicePalazzo(vCtx, p);
+      // Seal pitched/hip palazzo roofs so players cannot clip inside hollow attic geometry
+      if (p.roofStyle !== 'flat_terrace') {
+        const pw = p.gw * ts;
+        const pd = p.gd * ts;
+        const pcx = gridOrigin + (p.gx0 + p.gw * 0.5) * ts;
+        const pcz = gridOrigin + (p.gz0 + p.gd * 0.5) * ts;
+        const roofH = p.roofHeight ?? 2.6;
+        this.addBoxCollider(
+          `${p.id}_roof_seal`,
+          pcx,
+          p.baseY + p.height,
+          pcz,
+          pw,
+          roofH,
+          pd,
+          mat.proxy,
+          {
+            isBankWall: true,
+            isLowProp: false,
+            isWalkable: Boolean(p.walkableRoof),
+            registerArenaBox: true,
+            district: p.district,
+            castShadow: false,
+            receiveShadow: false,
+          }
+        );
+      }
     }
     for (const tr of VENICE_ARCHITECTURE.terraces) {
       buildVeniceTerrace(vCtx, tr);
     }
     for (const st of VENICE_ARCHITECTURE.stairs) {
-      buildVeniceStaircase(vCtx, st);
+      this.buildVeniceSmoothRamp(bp, mat, st);
     }
     buildPiazzaFountain(
       vCtx,
@@ -1840,7 +2322,7 @@ export class AlleyLevel {
         kind: 'canal_water',
         bounds: new THREE.Box3(
           new THREE.Vector3(cx - w * 0.5, -1.5, cz - d * 0.5),
-          new THREE.Vector3(cx + w * 0.5, 1.65, cz + d * 0.5)
+          new THREE.Vector3(cx + w * 0.5, 1.12, cz + d * 0.5)
         ),
         updraftVelY: GameConfig.arena.canalUpdraftLiftY,
         pushForce: Math.abs(GameConfig.arena.canalUpdraftPushX),
@@ -2090,7 +2572,7 @@ export class AlleyLevel {
     const deepRects = this.mergeRects(bp, isDeepWaterTile);
     buildWaterRects(deepRects, deepBedY, deepWaterMat, 'deep_canal');
 
-    // Istrian stone wading steps (CANAL_STEP) descending smoothly from bank (0.0m) into shallow canal (-0.38m)
+    // Smooth Istrian stone wading ramps (CANAL_STEP) descending cleanly from bank (0.0m) into shallow canal (-0.38m)
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         if (this.getTile(bp, gx, gz) !== 'CANAL_STEP') continue;
@@ -2098,23 +2580,24 @@ export class AlleyLevel {
         const cz = this.tileCenterZ(bp, gz);
         const canalEast = CANAL_OPEN_WATER_TILES.has(this.getTile(bp, gx + 1, gz));
         const canalWest = CANAL_OPEN_WATER_TILES.has(this.getTile(bp, gx - 1, gz));
-        const dirSign = canalEast ? 1 : canalWest ? -1 : 1;
+        const climbDir: 1 | -1 = canalEast ? -1 : canalWest ? 1 : -1;
+        const rampH = 0.38;
+        const rampGeo = this.createRampWedgeGeo(ts, rampH, ts, 'x', climbDir);
 
-        // Upper step on bank half (top = -0.18m), lower step on canal half (top = -0.30m)
-        const stepW = ts * 0.52;
-        this.addBoxCollider(`canal_step_hi_${gx}_${gz}`, cx - dirSign * ts * 0.25, -0.38, cz, stepW, 0.2, ts, mat.istrian, {
+        this.addBoxCollider(`canal_step_ramp_${gx}_${gz}`, cx, -rampH, cz, ts, rampH, ts, mat.istrian, {
           isBankWall: false,
           isLowProp: true,
           isWalkable: true,
           district: 'canal',
+          geoOverride: rampGeo,
           castShadow: false,
-        });
-        this.addBoxCollider(`canal_step_lo_${gx}_${gz}`, cx + dirSign * ts * 0.25, -0.38, cz, stepW, 0.1, ts, mat.istrian, {
-          isBankWall: false,
-          isLowProp: true,
-          isWalkable: true,
-          district: 'canal',
-          castShadow: false,
+          rampMeta: {
+            axis: 'x',
+            shape: 'linear',
+            dir: climbDir,
+            minY: -rampH,
+            maxY: 0.0,
+          },
         });
       }
     }
@@ -2250,7 +2733,7 @@ export class AlleyLevel {
     const ts = bp.tileSize;
     const origin = this.gridOrigin(bp);
 
-    const wallColHeight = 8.2;
+    const wallColHeight = 10.6;
 
     // 1. Merged smooth butter-wall colliders for CALLE_WALL & MANSARD_WALL
     const wallRects = this.mergeRects(bp, (c) => WALL_TILES.has(c));
@@ -2397,36 +2880,36 @@ export class AlleyLevel {
       this.rootGroup.add(trim);
     }
 
-    // 2b. Walkable Istrian stone staircases (STAIR_N / STAIR_S / STAIR_E / STAIR_W) rising 0 -> 2.8m
+    // 2b. Smooth sloped Istrian stone ramps (STAIR_N / STAIR_S / STAIR_E / STAIR_W) rising 0 -> 2.8m
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         const code = this.getTile(bp, gx, gz);
         if (!STAIR_TILES.has(code)) continue;
         const cx = this.tileCenterX(bp, gx);
         const cz = this.tileCenterZ(bp, gz);
-        const steps = 14;
         const targetH = 2.8;
-        const stepH = targetH / steps;
-        const stepRun = ts / steps;
         const alongZ = code === 'STAIR_N' || code === 'STAIR_S';
-        const climbDir = code === 'STAIR_S' || code === 'STAIR_E' ? 1 : -1;
+        const climbDir: 1 | -1 = code === 'STAIR_S' || code === 'STAIR_E' ? 1 : -1;
+        const axis: 'x' | 'z' = alongZ ? 'z' : 'x';
+        const rw = alongZ ? ts - 0.16 : ts;
+        const rd = alongZ ? ts : ts - 0.16;
+        const wedgeGeo = this.createRampWedgeGeo(rw, targetH, rd, axis, climbDir);
 
-        for (let s = 0; s < steps; s++) {
-          const topY = (s + 1) * stepH;
-          const yBot = Math.max(0, topY - 0.28);
-          const off = climbDir * (-ts * 0.5 + (s + 0.5) * stepRun);
-          const sx = alongZ ? cx : cx + off;
-          const sz = alongZ ? cz + off : cz;
-          const sw = alongZ ? ts - 0.24 : stepRun + 0.04;
-          const sd = alongZ ? stepRun + 0.04 : ts - 0.24;
-          this.addBoxCollider(`stair_${gx}_${gz}_${s}`, sx, yBot, sz, sw, topY - yBot, sd, mat.istrian, {
-            isBankWall: false,
-            isLowProp: true,
-            isWalkable: true,
-            district: 'rooftops',
-            castShadow: false,
-          });
-        }
+        this.addBoxCollider(`stair_ramp_${gx}_${gz}`, cx, 0, cz, rw, targetH, rd, mat.istrian, {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: true,
+          district: 'rooftops',
+          geoOverride: wedgeGeo,
+          castShadow: false,
+          rampMeta: {
+            axis,
+            shape: 'linear',
+            dir: climbDir,
+            minY: 0.0,
+            maxY: targetH,
+          },
+        });
       }
     }
 
@@ -2507,31 +2990,47 @@ export class AlleyLevel {
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
 
-      // Smooth ~0.85m steps rising 0.0 -> 1.6m (step height <= 0.14m -> silky smooth walking)
-      const stepCount = Math.max(8, Math.round(spanLen * 1.15));
-      const stepWidth = spanLen / stepCount;
-      const peakSteps = stepCount * 0.5;
-      for (let s = 0; s < stepCount; s++) {
-        const distFromEdge = Math.min(s + 1, stepCount - s);
-        const t = Math.min(1, distFromEdge / Math.max(1, peakSteps - 0.5));
-        const topY = Math.round(t * 1.6 * 100) / 100;
-        const isOverCenter = t > 0.45;
-        const yBottom = isOverCenter ? Math.max(0.25, topY - 0.48) : 0;
-        const h = topY - yBottom;
-        const offset = -spanLen * 0.5 + (s + 0.5) * stepWidth;
-        const sx = alongX ? cx + offset : cx;
-        const sz = alongX ? cz : cz + offset;
-        const sw = alongX ? stepWidth + 0.02 : crossLen;
-        const sd = alongX ? crossLen : stepWidth + 0.02;
-        this.addBoxCollider(`rialto_step_${i}_${s}`, sx, yBottom, sz, sw, h, sd, mat.istrian, {
+      // Single continuous smooth arched ramp deck rising 0.0 -> 1.6m -> 0.0 (zero step jitter)
+      const peakY = 1.6;
+      const deckThick = 0.48;
+      const archGeo = this.createArchRampDeckGeo(
+        spanLen,
+        crossLen,
+        0,
+        peakY,
+        deckThick,
+        alongX,
+        1.2,
+        14
+      );
+      this.addBoxCollider(
+        `rialto_arch_ramp_${i}`,
+        cx,
+        0,
+        cz,
+        alongX ? spanLen : crossLen,
+        peakY,
+        alongX ? crossLen : spanLen,
+        mat.istrian,
+        {
           isBankWall: true,
           isLowProp: true,
           isWalkable: true,
           isBridge: true,
           district: 'canal',
+          geoOverride: archGeo,
           castShadow: false,
-        });
-      }
+          rampMeta: {
+            axis: alongX ? 'x' : 'z',
+            shape: 'arch',
+            dir: 1,
+            minY: 0,
+            maxY: peakY,
+            archPower: 1.2,
+            deckThickness: deckThick,
+          },
+        }
+      );
 
       // Side arcade pillars + high open portico roof beams (y = 5.45m -> zero jump/flap bonk!)
       const sideOffset = crossLen * 0.5 - 0.35;
@@ -2592,13 +3091,23 @@ export class AlleyLevel {
           district: 'rooftops',
         }
       );
-      // Central decorative keystone arch beam high overhead at y = 5.9m
-      const archRing = new THREE.Mesh(
-        this.getBoxGeo(alongX ? 1.4 : crossLen, 0.35, alongX ? crossLen : 1.4),
-        mat.istrian
+      // Central decorative keystone arch beam high overhead at y = 5.9m (sealed solid collider)
+      this.addBoxCollider(
+        `rialto_arch_ring_${i}`,
+        cx,
+        5.725,
+        cz,
+        alongX ? 1.4 : crossLen,
+        0.35,
+        alongX ? crossLen : 1.4,
+        mat.istrian,
+        {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: true,
+          district: 'rooftops',
+        }
       );
-      archRing.position.set(cx, 5.9, cz);
-      this.rootGroup.add(archRing);
 
       // Sculpted Istrian balustrade ledges along the canal span (walkable perch + clean edge guard)
       const railSpan = Math.max(4, spanLen * 0.58);

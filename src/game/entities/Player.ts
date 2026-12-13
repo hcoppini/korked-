@@ -4,6 +4,7 @@ import { InputManager } from '../../engine/input/InputManager.js';
 import { audioSynth } from '../../engine/audio/AudioSynth.js';
 import { toColliderSet } from '../types/WorldTypes.js';
 import type { ArenaBox, ColliderSet } from '../types/WorldTypes.js';
+import { evalRampSurfaceY, getRampMeta } from '../world/AlleyLevel.js';
 import type {
   CombatState,
   DamageResult,
@@ -896,8 +897,8 @@ export class Player {
       this.velocity.z *= scale;
     }
 
-    if (!this.isGrounded) {
-      this.velocity.y = Math.max(this.velocity.y, 2.6);
+    if (!this.isGrounded && !this.isGliding && this.velocity.y < -1.5) {
+      this.velocity.y = -1.5;
     }
 
     this.viewmodel?.triggerStab();
@@ -1310,6 +1311,7 @@ export class Player {
       this.airDodgesRemaining -= 1;
       this.airDodgeTimer = 0.22;
       this.airDodgeTilt = strafeInput !== 0 ? -strafeInput * 0.08 : 0.05;
+      this.isGliding = false;
 
       const dodgeDirX = hasMoveInput ? wishX : -Math.sin(this.yaw);
       const dodgeDirZ = hasMoveInput ? wishZ : -Math.cos(this.yaw);
@@ -1321,7 +1323,10 @@ export class Player {
       );
       this.velocity.x = dodgeDirX * dodgeSpeed;
       this.velocity.z = dodgeDirZ * dodgeSpeed;
-      this.velocity.y = Math.max(this.velocity.y, 2.2);
+      // Air-dodge is strictly horizontal: never grant upward vertical lift (prevents Shift+Glide flying)
+      if (!this.wasGliding && this.velocity.y < -1.5) {
+        this.velocity.y = -1.5;
+      }
       this.events?.onAirDodge?.();
     } else if (
       slideJustPressed &&
@@ -1488,10 +1493,11 @@ export class Player {
     }
 
     // Apex-Only Mid-Air Wing-Glide & Personal Wing-Brake Hover (Multiplayer-safe: zero global slow-mo)
+    // Rule: Gliding/Wing-Brake NEVER add upward velocity or reduce upward gravity when vy > 0.
     const isAiming = this.isChargingRailgun;
     const isWingBraking =
       !this.isGrounded && isAiming && this.focusSlowMoRemaining > 0;
-    if (isWingBraking) {
+    if (isWingBraking && this.velocity.y <= 0) {
       this.isDiveBombing = false;
       this.isGliding = false;
       const drainRate = this.hasChronoPerch ? 0.5 : 1.0;
@@ -1510,13 +1516,12 @@ export class Player {
         GameConfig.player.wingBrakeGravityScale *
         clampedDt;
       const maxWingBrakeFall = this.hasChronoPerch ? -0.45 : -1.35;
-      if (this.velocity.y < maxWingBrakeFall) {
-        this.velocity.y = maxWingBrakeFall;
-      }
+      this.velocity.y = Math.min(0, Math.max(this.velocity.y, maxWingBrakeFall));
     } else if (
       !this.isGrounded &&
       !this.isDiveBombing &&
-      this.velocity.y <= 0 &&
+      !slideDown &&
+      this.velocity.y < 0 &&
       spaceDown &&
       this.wingGlideRemaining > 0
     ) {
@@ -1526,9 +1531,10 @@ export class Player {
       }
       this.wingGlideRemaining = Math.max(0, this.wingGlideRemaining - clampedDt);
       this.velocity.y -= GameConfig.player.wingGlideGravity * clampedDt;
-      if (this.velocity.y < GameConfig.player.wingGlideMaxFallSpeed) {
-        this.velocity.y = GameConfig.player.wingGlideMaxFallSpeed;
-      }
+      this.velocity.y = Math.min(
+        0,
+        Math.max(this.velocity.y, GameConfig.player.wingGlideMaxFallSpeed)
+      );
     } else {
       this.isGliding = false;
       if (!this.isGrounded) {
@@ -1536,6 +1542,10 @@ export class Player {
       }
     }
     this.wasGliding = this.isGliding;
+
+    if (this.velocity.y > GameConfig.player.maxUpwardVelY) {
+      this.velocity.y = GameConfig.player.maxUpwardVelY;
+    }
 
     // 5. Corner-Safe Cylinder-vs-AABB Sliding & Vertical Prop / Perch / Bounce-Pad Collision
     const colliderSet = this.resolveColliderSet(levelColliders);
@@ -1856,8 +1866,9 @@ export class Player {
     const stepDx = totalDx / subSteps;
     const stepDz = totalDz / subSteps;
 
-    // Sits strictly behind solid perimeter palazzo walls on land sides (halfSize = 72m vs walls at ±64m)
+    // Soft-to-hard arena perimeter containment boundary
     const boundLimit = Math.max(1, (colliderSet.halfSize ?? GameConfig.arena.halfSize) - radius);
+    const softBound = Math.max(0.5, boundLimit - 1.0);
 
     // Horizontal sub-stepped cylinder-vs-AABB sliding collision
     for (let s = 0; s < subSteps; s++) {
@@ -1868,6 +1879,19 @@ export class Player {
         for (let i = 0; i < boxes.length; i++) {
           const arenaBox = boxes[i];
           const box = arenaBox.box;
+          const rampMeta = getRampMeta(arenaBox);
+          if (rampMeta) {
+            const rampY = evalRampSurfaceY(arenaBox, rampMeta, curX, curZ);
+            if (arenaBox.isBridge) {
+              const deckBottomY = rampY - (rampMeta.deckThickness ?? 0.55);
+              if (prevHeadY <= deckBottomY) {
+                continue;
+              }
+            }
+            if (prevFootY + 0.48 >= rampY) {
+              continue;
+            }
+          }
           const stepMargin =
             (arenaBox.isLowProp || arenaBox.isWalkable) && !arenaBox.isBankWall
               ? stepUpHeight
@@ -1933,7 +1957,22 @@ export class Player {
           }
         }
 
-        // Hard arena perimeter containment clamp
+        // Soft pushback + hard arena perimeter containment clamp
+        if (curX < -softBound) {
+          const t = Math.min(1, (-softBound - curX) / Math.max(0.01, boundLimit - softBound));
+          this.velocity.x += t * 18.0 * dt;
+        } else if (curX > softBound) {
+          const t = Math.min(1, (curX - softBound) / Math.max(0.01, boundLimit - softBound));
+          this.velocity.x -= t * 18.0 * dt;
+        }
+        if (curZ < -softBound) {
+          const t = Math.min(1, (-softBound - curZ) / Math.max(0.01, boundLimit - softBound));
+          this.velocity.z += t * 18.0 * dt;
+        } else if (curZ > softBound) {
+          const t = Math.min(1, (curZ - softBound) / Math.max(0.01, boundLimit - softBound));
+          this.velocity.z -= t * 18.0 * dt;
+        }
+
         if (curX < -boundLimit) {
           curX = -boundLimit;
           if (this.velocity.x < 0) this.velocity.x = 0;
@@ -1968,11 +2007,23 @@ export class Player {
         const dz = curZ - cz;
         if (dx * dx + dz * dz >= vertSkinRadiusSq) continue;
 
-        if (prevHeadY <= box.min.y + 0.05 && nextHeadY > box.min.y) {
-          nextHeadY = box.min.y;
+        const rampMeta = getRampMeta(arenaBox);
+        const ceilingMinY =
+          rampMeta && arenaBox.isBridge
+            ? evalRampSurfaceY(arenaBox, rampMeta, curX, curZ) -
+              (rampMeta.deckThickness ?? 0.55)
+            : box.min.y;
+
+        if (prevHeadY <= ceilingMinY + 0.05 && nextHeadY > ceilingMinY) {
+          nextHeadY = ceilingMinY;
           nextFootY = nextHeadY - bodyHeight;
           this.velocity.y = 0;
         }
+      }
+      if (nextHeadY > GameConfig.arena.safetyCeilingY) {
+        nextHeadY = GameConfig.arena.safetyCeilingY;
+        nextFootY = nextHeadY - bodyHeight;
+        this.velocity.y = 0;
       }
       this.isGrounded = false;
     } else {
@@ -2031,20 +2082,27 @@ export class Player {
         const dz = curZ - cz;
         if (dx * dx + dz * dz >= vertSkinRadiusSq) continue;
 
-        if (prevFootY >= box.max.y - stepUpHeight && nextFootY <= box.max.y + groundEpsilon) {
-          if (box.max.y > supportY) {
-            supportY = box.max.y;
+        const rampMeta = getRampMeta(arenaBox);
+        const boxTopY = rampMeta
+          ? evalRampSurfaceY(arenaBox, rampMeta, curX, curZ)
+          : box.max.y;
+        const effStepUp = rampMeta ? 0.52 : stepUpHeight;
+        const effStepDown = rampMeta ? 0.55 : stepDownHeight;
+
+        if (prevFootY >= boxTopY - effStepUp && nextFootY <= boxTopY + groundEpsilon) {
+          if (boxTopY > supportY) {
+            supportY = boxTopY;
             landedBox = arenaBox;
           }
         }
         if (
           !arenaBox.isBouncePad &&
           !arenaBox.isWire &&
-          box.max.y <= prevFootY + groundEpsilon &&
-          nextFootY - box.max.y <= stepDownHeight &&
-          box.max.y > stepDownSupportY
+          boxTopY <= prevFootY + (rampMeta ? 0.12 : groundEpsilon) &&
+          nextFootY - boxTopY <= effStepDown &&
+          boxTopY > stepDownSupportY
         ) {
-          stepDownSupportY = box.max.y;
+          stepDownSupportY = boxTopY;
         }
       }
 
@@ -2055,7 +2113,10 @@ export class Player {
       if (nextFootY <= supportY + groundEpsilon) {
         if (landedBox?.isBouncePad) {
           nextFootY = supportY + 0.05;
-          this.velocity.y = landedBox.bounceVelocity ?? GameConfig.player.awningBounceVelY;
+          const diminishScale = Math.max(0.65, 1.0 - this.consecutiveAwningBounces * 0.12);
+          const rawBounce =
+            (landedBox.bounceVelocity ?? GameConfig.player.awningBounceVelY) * diminishScale;
+          this.velocity.y = Math.min(GameConfig.player.maxUpwardVelY, rawBounce);
           this.isGrounded = false;
           this.isSliding = false;
           this.isDiveBombing = false;
@@ -2147,7 +2208,10 @@ export class Player {
           : Math.max(this.velocity.z, inwardZ);
     }
 
-    this.velocity.y = Math.max(this.velocity.y, Math.max(liftY, 12.5));
+    this.velocity.y = Math.min(
+      GameConfig.player.maxUpwardVelY,
+      Math.max(this.velocity.y, Math.max(liftY, 11.5))
+    );
     this.isGrounded = false;
     this.isDiveBombing = false;
     this.airFlapsRemaining = this.getMaxAirFlaps();

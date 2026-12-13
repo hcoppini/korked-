@@ -55,9 +55,12 @@ interface SharedBotAssets {
   eyeGeo: THREE.SphereGeometry;
   pupilGeo: THREE.SphereGeometry;
   beakGeo: THREE.ConeGeometry;
+  cereGeo: THREE.SphereGeometry;
   wingGeo: THREE.BoxGeometry;
   wingBarGeo: THREE.BoxGeometry;
+  wingSmearGeo: THREE.BoxGeometry;
   tailGeo: THREE.BoxGeometry;
+  tailBandGeo: THREE.BoxGeometry;
   // Sniper: Brass ocular monocle scope geometries
   plagueLensGeo: THREE.CylinderGeometry;
   plagueLensRimGeo: THREE.TorusGeometry;
@@ -91,6 +94,9 @@ interface SharedBotAssets {
   // Shared anatomy & weapon materials
   eyeMat: THREE.MeshBasicMaterial;
   pupilMat: THREE.MeshBasicMaterial;
+  cereMat: THREE.MeshLambertMaterial;
+  wingSmearMat: THREE.MeshLambertMaterial;
+  tailBandMat: THREE.MeshLambertMaterial;
   popgunMat: THREE.MeshLambertMaterial;
   popgunRingMat: THREE.MeshLambertMaterial;
   popgunCorkMat: THREE.MeshLambertMaterial;
@@ -159,9 +165,14 @@ function getSharedAssets(): SharedBotAssets {
   const beakGeo = new THREE.ConeGeometry(0.068, 0.20, 5);
   beakGeo.rotateX(Math.PI / 2);
 
+  const cereGeo = new THREE.SphereGeometry(0.044, 6, 5);
+  cereGeo.scale(1.12, 0.72, 0.85);
+
   const wingGeo = new THREE.BoxGeometry(0.10, 0.34, 0.50);
   const wingBarGeo = new THREE.BoxGeometry(0.114, 0.29, 0.052);
+  const wingSmearGeo = new THREE.BoxGeometry(0.112, 0.14, 0.16);
   const tailGeo = new THREE.BoxGeometry(0.28, 0.06, 0.36);
+  const tailBandGeo = new THREE.BoxGeometry(0.288, 0.066, 0.10);
 
   // Sniper: Brass ocular monocle scope
   const plagueLensGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.028, 12);
@@ -201,40 +212,42 @@ function getSharedAssets(): SharedBotAssets {
     8
   );
 
+  // Authentic urban gray plaza pigeons (basic & runner flock)
   const basicPlumage = createPlumageMaterials({
-    body: { color: 0x64748b },
-    head: { color: 0x475569 },
-    breast: { color: 0x94a3b8 },
-    wing: { color: 0xcbd5e1 },
-    wingBar: { color: 0x1e293b },
-    tail: { color: 0x334155 },
-    neck: { color: 0x7e22ce, emissive: 0x3b0764, emissiveIntensity: 0.26 },
-    neckHighlight: { color: 0x10b981, emissive: 0x065f46, emissiveIntensity: 0.28 },
-    beak: { color: 0x334155 },
+    body: { color: 0x7c8590 },
+    head: { color: 0x68717c },
+    breast: { color: 0x9aa3ae },
+    wing: { color: 0x7c8590 },
+    wingBar: { color: 0x2f353d },
+    tail: { color: 0x68717c },
+    neck: { color: 0x3f7d6b, emissive: 0x1e473c, emissiveIntensity: 0.16 },
+    neckHighlight: { color: 0x6b4c7a, emissive: 0x3b2647, emissiveIntensity: 0.16 },
+    beak: { color: 0x2f353d },
   });
 
   const runnerPlumage = createPlumageMaterials({
-    body: { color: 0xdc2626, emissive: 0x450a0a, emissiveIntensity: 0.22 },
-    head: { color: 0x991b1b },
-    breast: { color: 0xf97316, emissive: 0x7c2d12, emissiveIntensity: 0.22 },
-    wing: { color: 0xfb923c },
-    wingBar: { color: 0x450a0a },
-    tail: { color: 0x991b1b },
-    neck: { color: 0xea580c, emissive: 0x7c2d12, emissiveIntensity: 0.24 },
-    neckHighlight: { color: 0xfbbf24, emissive: 0x78350f, emissiveIntensity: 0.28 },
-    beak: { color: 0x334155 },
+    body: { color: 0x68717c },
+    head: { color: 0x57606b },
+    breast: { color: 0x8c95a0 },
+    wing: { color: 0x7c8590 },
+    wingBar: { color: 0x2f353d },
+    tail: { color: 0x57606b },
+    neck: { color: 0x3f7d6b, emissive: 0x1e473c, emissiveIntensity: 0.18 },
+    neckHighlight: { color: 0x6b4c7a, emissive: 0x3b2647, emissiveIntensity: 0.18 },
+    beak: { color: 0x2f353d },
   });
 
+  // Crisp bright white v2 shotgunner pigeons (high combat readability against gray flock)
   const lobberPlumage = createPlumageMaterials({
-    body: { color: 0x0d9488, emissive: 0x042f2e, emissiveIntensity: 0.22 },
-    head: { color: 0x115e59 },
-    breast: { color: 0xf59e0b, emissive: 0x78350f, emissiveIntensity: 0.24 },
-    wing: { color: 0x2dd4bf },
-    wingBar: { color: 0x134e4a },
-    tail: { color: 0x115e59 },
-    neck: { color: 0x0891b2, emissive: 0x164e63, emissiveIntensity: 0.24 },
-    neckHighlight: { color: 0xfbbf24, emissive: 0x78350f, emissiveIntensity: 0.28 },
-    beak: { color: 0x334155 },
+    body: { color: 0xf4f6f8 },
+    head: { color: 0xffffff },
+    breast: { color: 0xf8fafc },
+    wing: { color: 0xdfe4ea },
+    wingBar: { color: 0xc84b31 },
+    tail: { color: 0xe2e8f0 },
+    neck: { color: 0xd97706, emissive: 0x92400e, emissiveIntensity: 0.18 },
+    neckHighlight: { color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.16 },
+    beak: { color: 0x475569 },
   });
 
   const enforcerPlumage = createPlumageMaterials({
@@ -270,9 +283,12 @@ function getSharedAssets(): SharedBotAssets {
     eyeGeo,
     pupilGeo,
     beakGeo,
+    cereGeo,
     wingGeo,
     wingBarGeo,
+    wingSmearGeo,
     tailGeo,
+    tailBandGeo,
     plagueLensGeo,
     plagueLensRimGeo,
     sniperScopeHousingGeo,
@@ -311,8 +327,11 @@ function getSharedAssets(): SharedBotAssets {
       color: 0xfbbf24,
       toneMapped: false,
     }),
-    eyeMat: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    eyeMat: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
     pupilMat: new THREE.MeshBasicMaterial({ color: 0x111111 }),
+    cereMat: new THREE.MeshLambertMaterial({ color: 0xece4d4 }),
+    wingSmearMat: new THREE.MeshLambertMaterial({ color: 0xe5e7eb }),
+    tailBandMat: new THREE.MeshLambertMaterial({ color: 0x2f353d }),
     popgunMat: new THREE.MeshLambertMaterial({
       color: 0x1e5631,
       emissive: 0x10b981,
@@ -457,7 +476,7 @@ export class Bot {
   // Enforcer Ground Fizz-Wave Slam state
   private isSlamWindingUp: boolean = false;
   private slamWindupTimer: number = 0;
-  private slamCooldownTimer: number = 1.6 + Math.random() * 1.2;
+  private slamCooldownTimer: number = 0.9 + Math.random() * 0.7;
 
   // Sniper Gull Laser state
   private sniperAimLocked: boolean = false;
@@ -577,7 +596,7 @@ export class Bot {
     this.pincerAngleRad = THREE.MathUtils.degToRad(35 + Math.random() * 15);
 
     this.shootCooldown =
-      this.role === 'sniper' ? 1.2 + Math.random() * 0.9 : 1.1 + Math.random() * 1.1;
+      this.role === 'sniper' ? 0.7 + Math.random() * 0.55 : 0.55 + Math.random() * 0.55;
     this.flankRole = Bot.nextId + Math.floor(Math.random() * 4);
     this.steering = new BotSteering(Math.random());
 
@@ -724,6 +743,10 @@ export class Bot {
     beak.position.set(0, 0.91, 0.47);
     this.visualRoot.add(beak);
 
+    const beakCere = new THREE.Mesh(assets.cereGeo, assets.cereMat);
+    beakCere.position.set(0, 0.935, 0.405);
+    this.visualRoot.add(beakCere);
+
     if (activeRole === 'sniper') {
       // Crisp brass sniper monocle/ocular scope on the right eye + pulsing gold glint
       const lens = new THREE.Mesh(assets.plagueLensGeo, assets.plagueLensMat);
@@ -770,9 +793,10 @@ export class Bot {
       this.visualRoot.add(rightPupil);
     }
 
-    // 4. Flappable wings with twin wing-bars + tail
+    // 4. Flappable wings with twin wing-bars + plaza white wing smears + tail
     const wingX = activeRole === 'enforcer' ? 0.44 : 0.33;
     const isEnforcer = activeRole === 'enforcer';
+    const isPlazaPigeon = activeRole === 'basic' || activeRole === 'runner';
 
     this.wingLeftPivot = new THREE.Group();
     this.wingLeftPivot.position.set(-wingX, 0.56, 0.0);
@@ -793,6 +817,12 @@ export class Bot {
       }
       this.registerThermalMesh(bar, plumage.wingBar, 'wing');
       this.wingLeftPivot.add(bar);
+    }
+    if (isPlazaPigeon) {
+      const smearL = new THREE.Mesh(assets.wingSmearGeo, assets.wingSmearMat);
+      smearL.position.set(-0.042, 0.03, -0.02);
+      this.registerThermalMesh(smearL, assets.wingSmearMat, 'wing');
+      this.wingLeftPivot.add(smearL);
     }
     this.visualRoot.add(this.wingLeftPivot);
 
@@ -816,6 +846,12 @@ export class Bot {
       this.registerThermalMesh(bar, plumage.wingBar, 'wing');
       this.wingRightPivot.add(bar);
     }
+    if (isPlazaPigeon) {
+      const smearR = new THREE.Mesh(assets.wingSmearGeo, assets.wingSmearMat);
+      smearR.position.set(0.042, 0.03, -0.02);
+      this.registerThermalMesh(smearR, assets.wingSmearMat, 'wing');
+      this.wingRightPivot.add(smearR);
+    }
     this.visualRoot.add(this.wingRightPivot);
 
     const tail = new THREE.Mesh(assets.tailGeo, plumage.tail);
@@ -824,6 +860,14 @@ export class Bot {
     tail.castShadow = true;
     this.registerThermalMesh(tail, plumage.tail, 'wing');
     this.visualRoot.add(tail);
+
+    if (isPlazaPigeon) {
+      const tailBand = new THREE.Mesh(assets.tailBandGeo, assets.tailBandMat);
+      tailBand.position.set(0, 0.31, -0.58);
+      tailBand.rotation.x = 0.42;
+      this.registerThermalMesh(tailBand, assets.tailBandMat, 'wing');
+      this.visualRoot.add(tailBand);
+    }
 
     // 5. Held Mortar / Ranged Launcher (compact bottle launcher for Lobber; barrel for Sniper)
     this.popgunGroup = new THREE.Group();
@@ -1353,10 +1397,10 @@ export class Bot {
 
     const aimY = playerPos.y >= 0.9 ? playerPos.y - 0.25 : playerPos.y + 0.85;
 
-    // 1. Periodic Line-of-Sight update (~10 Hz)
+    // 1. Periodic Line-of-Sight update (~13 Hz for tighter engagement responsiveness)
     this.losCheckTimer -= safeDt;
     if (this.losCheckTimer <= 0) {
-      this.losCheckTimer = 0.1;
+      this.losCheckTimer = 0.075;
       this.hasLineOfSight = this.checkLineOfSight(playerPos, aimY, colliderSet);
     }
 
@@ -1576,7 +1620,7 @@ export class Bot {
         if (this.rushTimer <= 0) {
           this.isRushing = false;
           this.hasCork = true;
-          this.shootCooldown = 0.9 + Math.random() * 0.6;
+          this.shootCooldown = 0.45 + Math.random() * 0.35;
           this.updateWeaponVisuals();
         }
       }
@@ -1629,7 +1673,7 @@ export class Bot {
           shootCb?.(_safeMuzzle.clone(), _shootDir.clone(), false, 'sniper_bolt', true);
 
           this.releaseCurrentToken();
-          this.shootCooldown = GameConfig.bots.sniperCooldownSec + Math.random() * 0.9;
+          this.shootCooldown = GameConfig.bots.sniperCooldownSec * 0.82 + Math.random() * 0.5;
         }
       } else {
         if (this.sniperLaserMesh) {
@@ -1650,10 +1694,10 @@ export class Bot {
               this.windupTimer = GameConfig.bots.sniperTrackSec;
               this.lockedAimTarget.set(playerPos.x, aimY, playerPos.z);
             } else {
-              this.shootCooldown = 0.35;
+              this.shootCooldown = 0.18;
             }
           } else {
-            this.shootCooldown = 0.25;
+            this.shootCooldown = 0.15;
           }
         }
       }
@@ -1716,8 +1760,8 @@ export class Bot {
 
           this.releaseCurrentToken();
           this.hasCork = false;
-          this.reloadTimer = 1.6;
-          this.shootCooldown = 2.0 + Math.random() * 1.4;
+          this.reloadTimer = 1.05;
+          this.shootCooldown = 1.25 + Math.random() * 0.85;
           this.updateWeaponVisuals();
         }
       } else {
@@ -1744,10 +1788,10 @@ export class Bot {
               const distVol = audioSynth.computeDistanceVolume(postHorizDist);
               audioSynth.playBottleShake(distVol);
             } else {
-              this.shootCooldown = 0.35;
+              this.shootCooldown = 0.18;
             }
           } else {
-            this.shootCooldown = 0.25;
+            this.shootCooldown = 0.15;
           }
         }
       }

@@ -42,6 +42,21 @@ interface ParticleSlot {
 }
 
 const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
+const SNOW_MAX_FLAKES = 140;
+const SNOW_HALF_EXTENT_XZ = 18;
+const SNOW_HEIGHT_SPAN = 14;
+
+interface SnowFlakeSlot {
+  ox: number;
+  oy: number;
+  oz: number;
+  fallSpeed: number;
+  swirlFreq: number;
+  swirlAmp: number;
+  phase: number;
+  scale: number;
+  colorHex: number;
+}
 
 function createFeatherGeometry(): THREE.BufferGeometry {
   // 6-vertex tapered double-sided diamond blade with subtle camber along Z
@@ -115,8 +130,13 @@ export class ParticleSystem implements IParticleSystem {
   private readonly crumbMesh: THREE.InstancedMesh;
   private readonly sparkMesh: THREE.InstancedMesh;
   private readonly puffMesh: THREE.InstancedMesh;
+  private readonly snowMesh: THREE.InstancedMesh;
   private readonly meshes: readonly THREE.InstancedMesh[];
   private readonly kindCounts = new Int32Array(4);
+  private readonly snowFlakes: SnowFlakeSlot[] = [];
+  private snowIntensity: number = 0;
+  private snowClock: number = 0;
+  private cachedCamera: THREE.Object3D | null = null;
 
   // Pre-allocated scratch math objects (zero hot-loop allocations)
   private readonly _pos = new THREE.Vector3();
@@ -179,6 +199,47 @@ export class ParticleSystem implements IParticleSystem {
     for (let i = 0; i < this.meshes.length; i++) {
       this.scene.add(this.meshes[i]);
     }
+
+    // 5. Dedicated lightweight ambient snowstorm mesh (independent of combat pool)
+    const snowGeo = new THREE.IcosahedronGeometry(0.055, 0);
+    const snowMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    });
+    this.snowMesh = new THREE.InstancedMesh(snowGeo, snowMat, SNOW_MAX_FLAKES);
+    this.snowMesh.frustumCulled = false;
+    this.snowMesh.castShadow = false;
+    this.snowMesh.receiveShadow = false;
+    this.snowMesh.raycast = NOOP_RAYCAST;
+    this.snowMesh.visible = false;
+    this.snowMesh.count = 0;
+
+    const snowPalette = [0xffffff, 0xf0f9ff, 0xe0f2fe, 0xbae6fd];
+    this._mat.makeScale(0, 0, 0);
+    for (let i = 0; i < SNOW_MAX_FLAKES; i++) {
+      const colorHex = snowPalette[i % snowPalette.length];
+      this.snowFlakes.push({
+        ox: (Math.random() - 0.5) * SNOW_HALF_EXTENT_XZ * 2,
+        oy: Math.random() * SNOW_HEIGHT_SPAN,
+        oz: (Math.random() - 0.5) * SNOW_HALF_EXTENT_XZ * 2,
+        fallSpeed: 0.75 + Math.random() * 0.7,
+        swirlFreq: 1.3 + Math.random() * 1.8,
+        swirlAmp: 0.4 + Math.random() * 0.9,
+        phase: Math.random() * Math.PI * 2,
+        scale: 0.65 + Math.random() * 0.75,
+        colorHex,
+      });
+      this._color.setHex(colorHex);
+      this.snowMesh.setColorAt(i, this._color);
+      this.snowMesh.setMatrixAt(i, this._mat);
+    }
+    if (this.snowMesh.instanceColor) {
+      this.snowMesh.instanceColor.needsUpdate = true;
+    }
+    this.snowMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.snowMesh);
   }
 
   private createInstancedMesh(
@@ -560,6 +621,244 @@ export class ParticleSystem implements IParticleSystem {
     }
   }
 
+  public setSnowIntensity(intensity: number): void {
+    const clamped = Number.isFinite(intensity)
+      ? Math.max(0, Math.min(1, intensity))
+      : 0;
+    this.snowIntensity = clamped;
+    if (clamped <= 0.01) {
+      this.snowMesh.visible = false;
+      this.snowMesh.count = 0;
+    }
+  }
+
+  public emitFrostBurst(position: THREE.Vector3, count: number = 18): void {
+    if (this.disposed || !Number.isFinite(count) || count <= 0) return;
+
+    const total = Math.min(Math.floor(count), this.maxParticles);
+    const shardCount = Math.max(1, Math.round(total * 0.68));
+    const mistCount = Math.max(0, total - shardCount);
+    const frostPalette = [0x38bdf8, 0x7dd3fc, 0xe0f2fe, 0xffffff];
+
+    for (let i = 0; i < shardCount; i++) {
+      const slot = this.allocateSlot();
+      const theta = Math.random() * Math.PI * 2;
+      const elev = -0.2 + Math.random() * 1.1;
+      const speed = 5.0 + Math.random() * 6.5;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.SPARK;
+      slot.age = 0;
+      slot.maxLife = 0.28 + Math.random() * 0.22;
+      slot.px = position.x + (Math.random() - 0.5) * 0.2;
+      slot.py = position.y + (Math.random() - 0.5) * 0.2;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.2;
+      slot.vx = Math.cos(theta) * speed;
+      slot.vy = Math.sin(elev) * speed + 1.8;
+      slot.vz = Math.sin(theta) * speed;
+      slot.rx = 0;
+      slot.ry = 0;
+      slot.rz = 0;
+      slot.avx = 0;
+      slot.avy = 0;
+      slot.avz = 0;
+      const s = 0.9 + Math.random() * 0.65;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s;
+      slot.baseScaleZ = s;
+      slot.drag = 2.4;
+      slot.gravity = 9.5;
+      slot.bounce = 0;
+      slot.flutterAmp = 0;
+      slot.flutterFreq = 0;
+      slot.flutterPhase = 0;
+      slot.colorHex = frostPalette[i % frostPalette.length];
+    }
+
+    for (let i = 0; i < mistCount; i++) {
+      const slot = this.allocateSlot();
+      const theta = Math.random() * Math.PI * 2;
+      const speed = 1.6 + Math.random() * 2.8;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.PUFF;
+      slot.age = 0;
+      slot.maxLife = 0.35 + Math.random() * 0.22;
+      slot.px = position.x + (Math.random() - 0.5) * 0.28;
+      slot.py = position.y + (Math.random() - 0.5) * 0.2;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.28;
+      slot.vx = Math.cos(theta) * speed;
+      slot.vy = 0.8 + Math.random() * 1.8;
+      slot.vz = Math.sin(theta) * speed;
+      slot.rx = Math.random() * Math.PI;
+      slot.ry = Math.random() * Math.PI;
+      slot.rz = 0;
+      slot.avx = (Math.random() - 0.5) * 3.0;
+      slot.avy = (Math.random() - 0.5) * 3.0;
+      slot.avz = 0;
+      const s = 0.85 + Math.random() * 0.65;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s;
+      slot.baseScaleZ = s;
+      slot.drag = 4.2;
+      slot.gravity = -0.4;
+      slot.bounce = 0;
+      slot.flutterAmp = 0;
+      slot.flutterFreq = 0;
+      slot.flutterPhase = 0;
+      slot.colorHex = i % 2 === 0 ? 0xe0f2fe : 0xbae6fd;
+    }
+  }
+
+  public emitGoldProcBurst(position: THREE.Vector3, _label?: string): void {
+    if (this.disposed) return;
+
+    const goldPalette = [0xffd32a, 0xfef08a, 0xf59e0b, 0xffffff];
+    for (let i = 0; i < 14; i++) {
+      const slot = this.allocateSlot();
+      const theta = (i / 14) * Math.PI * 2 + Math.random() * 0.25;
+      const speed = 4.5 + Math.random() * 4.5;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.SPARK;
+      slot.age = 0;
+      slot.maxLife = 0.24 + Math.random() * 0.16;
+      slot.px = position.x + (Math.random() - 0.5) * 0.16;
+      slot.py = position.y + (Math.random() - 0.5) * 0.16;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.16;
+      slot.vx = Math.cos(theta) * speed;
+      slot.vy = 1.6 + Math.random() * 3.6;
+      slot.vz = Math.sin(theta) * speed;
+      slot.rx = 0;
+      slot.ry = 0;
+      slot.rz = 0;
+      slot.avx = 0;
+      slot.avy = 0;
+      slot.avz = 0;
+      const s = 0.95 + Math.random() * 0.5;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s;
+      slot.baseScaleZ = s;
+      slot.drag = 2.8;
+      slot.gravity = 7.5;
+      slot.bounce = 0;
+      slot.flutterAmp = 0;
+      slot.flutterFreq = 0;
+      slot.flutterPhase = 0;
+      slot.colorHex = goldPalette[i % goldPalette.length];
+    }
+
+    for (let i = 0; i < 5; i++) {
+      const slot = this.allocateSlot();
+      const theta = Math.random() * Math.PI * 2;
+      const speed = 2.0 + Math.random() * 2.2;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.FEATHER;
+      slot.age = 0;
+      slot.maxLife = 0.65 + Math.random() * 0.25;
+      slot.px = position.x;
+      slot.py = position.y;
+      slot.pz = position.z;
+      slot.vx = Math.cos(theta) * speed;
+      slot.vy = 2.4 + Math.random() * 1.8;
+      slot.vz = Math.sin(theta) * speed;
+      slot.rx = Math.random() * Math.PI * 2;
+      slot.ry = Math.random() * Math.PI * 2;
+      slot.rz = Math.random() * Math.PI * 2;
+      slot.avx = (Math.random() - 0.5) * 6.0;
+      slot.avy = (Math.random() - 0.5) * 6.0;
+      slot.avz = (Math.random() - 0.5) * 6.0;
+      const s = 0.75 + Math.random() * 0.35;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s;
+      slot.baseScaleZ = s;
+      slot.drag = 3.5;
+      slot.gravity = 2.2;
+      slot.bounce = 0;
+      slot.flutterAmp = 2.2;
+      slot.flutterFreq = 8.0;
+      slot.flutterPhase = Math.random() * Math.PI * 2;
+      slot.colorHex = i % 2 === 0 ? 0xffd32a : 0xfef08a;
+    }
+  }
+
+  private getSnowCenter(): THREE.Vector3 {
+    if (!this.cachedCamera || this.cachedCamera.parent !== this.scene) {
+      this.cachedCamera = null;
+      const children = this.scene.children;
+      for (let i = 0; i < children.length; i++) {
+        const obj = children[i] as THREE.Object3D & { isCamera?: boolean };
+        if (obj.isCamera) {
+          this.cachedCamera = obj;
+          break;
+        }
+      }
+    }
+    if (this.cachedCamera) {
+      return this.cachedCamera.position;
+    }
+    return this._pos.set(0, 6, 0);
+  }
+
+  private updateSnow(step: number): void {
+    if (this.snowIntensity <= 0.01) {
+      if (this.snowMesh.visible) {
+        this.snowMesh.visible = false;
+        this.snowMesh.count = 0;
+      }
+      return;
+    }
+
+    this.snowClock += step;
+    const activeCount = Math.max(
+      1,
+      Math.min(
+        SNOW_MAX_FLAKES,
+        Math.round(SNOW_MAX_FLAKES * (0.25 + 0.75 * this.snowIntensity))
+      )
+    );
+    const center = this.getSnowCenter();
+    const cx = center.x;
+    const baseY = Math.max(0.15, center.y - 3.0);
+    const cz = center.z;
+    const spanXZ = SNOW_HALF_EXTENT_XZ * 2;
+    const fallBase = 2.2 + 3.4 * this.snowIntensity;
+    const windX = 1.0 + 4.4 * this.snowIntensity;
+    const windZ = 0.6 + 2.6 * this.snowIntensity;
+    const scaleBoost = 0.8 + 0.45 * this.snowIntensity;
+
+    this.snowMesh.visible = true;
+    this.snowMesh.count = activeCount;
+    this._quat.identity();
+
+    for (let i = 0; i < activeCount; i++) {
+      const f = this.snowFlakes[i];
+      const swirl = Math.sin(this.snowClock * f.swirlFreq + f.phase) * f.swirlAmp * step;
+      const swirlZ = Math.cos(this.snowClock * (f.swirlFreq * 0.85) + f.phase) * f.swirlAmp * step;
+
+      f.ox += windX * step + swirl;
+      f.oz += windZ * step + swirlZ;
+      f.oy -= fallBase * f.fallSpeed * step;
+
+      if (f.ox > SNOW_HALF_EXTENT_XZ) f.ox -= spanXZ;
+      else if (f.ox < -SNOW_HALF_EXTENT_XZ) f.ox += spanXZ;
+
+      if (f.oz > SNOW_HALF_EXTENT_XZ) f.oz -= spanXZ;
+      else if (f.oz < -SNOW_HALF_EXTENT_XZ) f.oz += spanXZ;
+
+      if (f.oy < 0) f.oy += SNOW_HEIGHT_SPAN;
+
+      this._pos.set(cx + f.ox, baseY + f.oy, cz + f.oz);
+      const s = f.scale * scaleBoost;
+      this._scale.set(s, s, s);
+      this._mat.compose(this._pos, this._quat, this._scale);
+      this.snowMesh.setMatrixAt(i, this._mat);
+    }
+
+    this.snowMesh.instanceMatrix.needsUpdate = true;
+  }
+
   public update(dt: number): void {
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) {
       return;
@@ -693,6 +992,8 @@ export class ParticleSystem implements IParticleSystem {
         }
       }
     }
+
+    this.updateSnow(step);
   }
 
   public dispose(): void {
@@ -716,5 +1017,17 @@ export class ParticleSystem implements IParticleSystem {
         mesh.material.dispose();
       }
     }
+
+    this.scene.remove(this.snowMesh);
+    this.snowMesh.dispose();
+    this.snowMesh.geometry.dispose();
+    if (Array.isArray(this.snowMesh.material)) {
+      for (let m = 0; m < this.snowMesh.material.length; m++) {
+        this.snowMesh.material[m].dispose();
+      }
+    } else {
+      this.snowMesh.material.dispose();
+    }
+    this.cachedCamera = null;
   }
 }

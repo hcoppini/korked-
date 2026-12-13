@@ -54,6 +54,19 @@ export interface WorldPropPlacement {
   yaw?: number;
 }
 
+export interface WorldLandmarkSpec {
+  name: string;
+  position: { x: number; y: number; z: number };
+  flyInStart: { x: number; y: number; z: number };
+  flyInLookAt: { x: number; y: number; z: number };
+}
+
+export interface WorldTemplateMetrics {
+  innerCoverRadius: number;
+  outerCircuitRadius: number;
+  jumpableChannelWidth: number;
+}
+
 export interface WorldGridBlueprint {
   id: WorldId;
   title: string;
@@ -72,6 +85,8 @@ export interface WorldGridBlueprint {
     hemiSky: number;
     hemiGround: number;
   };
+  landmark?: WorldLandmarkSpec;
+  templateMetrics?: WorldTemplateMetrics;
 }
 
 export interface PerimeterGateSpawn {
