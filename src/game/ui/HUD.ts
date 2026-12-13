@@ -37,6 +37,87 @@ const FEATHER_SVG =
   '<path d="M6.2 17.8L17.4 6.6" stroke="#d95d39" stroke-width="1.5" stroke-linecap="round"/>' +
   '</svg>';
 
+type MugshotMood = 'idle' | 'smirk' | 'overdrive' | 'critical' | 'hurt';
+type MugshotLook = -1 | 0 | 1;
+
+function renderPigeonMugshotSvg(mood: MugshotMood, look: MugshotLook, blink: boolean): string {
+  const px = look;
+  const ruffled =
+    mood === 'critical' || mood === 'hurt'
+      ? '<rect x="5" y="1" width="1" height="2" fill="#475569"/><rect x="8" y="1" width="1" height="2" fill="#64748b"/><rect x="11" y="2" width="1" height="1" fill="#475569"/>'
+      : '';
+
+  let eyes = '';
+  if (mood === 'overdrive') {
+    eyes =
+      '<rect x="3" y="6" width="10" height="3" fill="#0b0a0a"/>' +
+      '<rect x="4" y="7" width="3" height="1" fill="#f59e0b"/>' +
+      '<rect x="9" y="7" width="3" height="1" fill="#f59e0b"/>' +
+      '<rect x="4" y="6" width="1" height="1" fill="#ffd32a"/>' +
+      '<rect x="9" y="6" width="1" height="1" fill="#ffd32a"/>';
+  } else if (mood === 'hurt') {
+    eyes =
+      '<rect x="4" y="6" width="2" height="1" fill="#0b0a0a"/>' +
+      '<rect x="5" y="7" width="2" height="1" fill="#0b0a0a"/>' +
+      '<rect x="4" y="8" width="2" height="1" fill="#0b0a0a"/>' +
+      '<rect x="10" y="6" width="2" height="1" fill="#0b0a0a"/>' +
+      '<rect x="9" y="7" width="2" height="1" fill="#0b0a0a"/>' +
+      '<rect x="10" y="8" width="2" height="1" fill="#0b0a0a"/>';
+  } else if (blink && mood === 'idle') {
+    eyes =
+      '<rect x="4" y="7" width="3" height="1" fill="#0b0a0a"/>' +
+      '<rect x="9" y="7" width="3" height="1" fill="#0b0a0a"/>';
+  } else {
+    const irisColor = mood === 'critical' ? '#f97316' : '#f59e0b';
+    const eyeH = mood === 'smirk' ? 2 : 3;
+    const eyeY = mood === 'smirk' ? 7 : 6;
+    const leftPupilX = 5 + px;
+    const rightPupilX = 10 + px;
+    eyes =
+      `<rect x="4" y="${eyeY}" width="3" height="${eyeH}" fill="${irisColor}"/>` +
+      `<rect x="9" y="${eyeY}" width="3" height="${eyeH}" fill="${irisColor}"/>` +
+      `<rect x="${leftPupilX}" y="7" width="1" height="1" fill="#0b0a0a"/>` +
+      `<rect x="${rightPupilX}" y="7" width="1" height="1" fill="#0b0a0a"/>` +
+      '<rect x="3" y="5" width="3" height="1" fill="#0b0a0a"/>' +
+      '<rect x="6" y="6" width="1" height="1" fill="#0b0a0a"/>' +
+      '<rect x="10" y="5" width="3" height="1" fill="#0b0a0a"/>' +
+      '<rect x="9" y="6" width="1" height="1" fill="#0b0a0a"/>';
+  }
+
+  const beak =
+    mood === 'hurt'
+      ? '<rect x="6" y="9" width="4" height="3" fill="#d95d39"/><rect x="7" y="10" width="2" height="1" fill="#1c1917"/>'
+      : mood === 'smirk'
+        ? '<rect x="6" y="9" width="4" height="2" fill="#f59e0b"/><rect x="10" y="9" width="1" height="1" fill="#ffd32a"/><rect x="7" y="11" width="2" height="1" fill="#b45309"/>'
+        : '<rect x="6" y="9" width="4" height="2" fill="#f59e0b"/><rect x="7" y="11" width="2" height="1" fill="#b45309"/>';
+
+  const extras =
+    mood === 'critical'
+      ? '<rect x="13" y="4" width="1" height="2" fill="#38bdf8"/>'
+      : mood === 'smirk'
+        ? '<rect x="13" y="2" width="1" height="1" fill="#ffd32a"/><rect x="12" y="3" width="3" height="1" fill="#ffd32a"/><rect x="13" y="4" width="1" height="1" fill="#ffd32a"/>'
+        : '';
+
+  return (
+    '<svg viewBox="0 0 16 16" width="48" height="48" shape-rendering="crispEdges" aria-hidden="true">' +
+    '<rect width="16" height="16" fill="#181513"/>' +
+    '<rect x="2" y="13" width="12" height="3" fill="#334155"/>' +
+    '<rect x="4" y="12" width="8" height="2" fill="#10b981"/>' +
+    '<rect x="5" y="13" width="6" height="1" fill="#0d9488"/>' +
+    ruffled +
+    '<rect x="4" y="2" width="8" height="2" fill="#64748b"/>' +
+    '<rect x="3" y="4" width="10" height="8" fill="#94a3b8"/>' +
+    '<rect x="3" y="4" width="2" height="8" fill="#64748b"/>' +
+    '<rect x="11" y="4" width="2" height="8" fill="#64748b"/>' +
+    '<rect x="5" y="3" width="6" height="2" fill="#cbd5e1"/>' +
+    eyes +
+    '<rect x="7" y="8" width="2" height="1" fill="#e2e8f0"/>' +
+    beak +
+    extras +
+    '</svg>'
+  );
+}
+
 export interface StragglerIndicator {
   screenX: number;
   screenY: number;
@@ -56,6 +137,56 @@ export interface BossHudIndicator {
 const MAX_STRAGGLER_PIPS = 3;
 
 const PIGEONS_HUD_STYLE = `
+.pigeon-mugshot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  margin-right: 8px;
+  background: #141210;
+  border: 2px solid #d6c8b2;
+  box-shadow: 0 3px 0 #090807, inset 0 0 0 2px #2b2623;
+  image-rendering: pixelated;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: transform 0.08s steps(2), border-color 0.1s ease;
+}
+
+.pigeon-mugshot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.22) 2px,
+    rgba(0, 0, 0, 0.22) 4px
+  );
+  pointer-events: none;
+}
+
+.pigeon-mugshot[data-mood='overdrive'] {
+  border-color: #ffd32a;
+  box-shadow: 0 3px 0 #090807, 0 0 12px rgba(255, 211, 42, 0.45);
+}
+
+.pigeon-mugshot[data-mood='smirk'] {
+  border-color: #34d399;
+  transform: scale(1.06);
+}
+
+.pigeon-mugshot[data-mood='hurt'] {
+  border-color: #d95d39;
+  transform: translate(-2px, 2px) scale(0.95);
+}
+
+.pigeon-mugshot[data-mood='critical'] {
+  border-color: #f97316;
+}
+
 .birds-left-counter {
   display: inline-flex;
   align-items: center;
@@ -654,6 +785,14 @@ export interface HUDMenuCallbacks {
 export class HUD {
   private hudOverlay: HTMLElement;
   private bottomLeftHudEl: HTMLElement | null;
+  private mugshotEl: HTMLElement | null = null;
+  private mugshotMood: MugshotMood = 'idle';
+  private mugshotLook: MugshotLook = 0;
+  private mugshotBlink: boolean = false;
+  private mugshotOverrideMood: MugshotMood | null = null;
+  private mugshotOverrideTimeoutId: number | null = null;
+  private mugshotIdleIntervalId: number | null = null;
+  private mugshotIsRush: boolean = false;
   private feathersContainer: HTMLElement;
   private featherCountEl: HTMLElement | null;
   private scoreEl: HTMLElement;
@@ -804,6 +943,7 @@ export class HUD {
     this.bottomLeftHudEl = document.getElementById('bottom-left-hud');
     this.feathersContainer = document.getElementById('feathers-display')!;
     this.featherCountEl = document.getElementById('feather-count');
+    this.mountPigeonMugshot();
     this.scoreEl = document.getElementById('score-value')!;
     this.bankCounterEl = document.getElementById('bank-counter');
     this.wavePrefixEl = document.getElementById('wave-prefix');
@@ -1658,6 +1798,11 @@ export class HUD {
     if (this.bottomLeftHudEl) {
       this.bottomLeftHudEl.dataset.critical = String(clamped > 0 && clamped <= 1);
     }
+    if (broke) {
+      this.triggerMugshotMood('hurt', 340);
+    } else {
+      this.refreshPigeonMugshot();
+    }
 
     if (broke) {
       if (this.featherBreakTimeoutId !== null) {
@@ -1773,6 +1918,11 @@ export class HUD {
       ? Math.max(0, rushRemaining).toFixed(2)
       : '0.00';
 
+    if (this.mugshotIsRush !== isRush) {
+      this.mugshotIsRush = isRush;
+      this.refreshPigeonMugshot();
+    }
+
     if (isRush) {
       this.crosshairDot.className = 'crosshair-dot rush-active';
       if (this.hudOverlay.dataset.active !== 'false') {
@@ -1879,6 +2029,7 @@ export class HUD {
   }
 
   public showKillNotification(text: string, kind?: KillSource): void {
+    this.triggerMugshotMood('smirk', 850);
     if (this.killTimeoutId !== null) {
       window.clearTimeout(this.killTimeoutId);
     }
@@ -1932,6 +2083,7 @@ export class HUD {
   }
 
   public flashDamage(isRushDamage: boolean = false): void {
+    this.triggerMugshotMood('hurt', 340);
     if (this.damageTimeoutId !== null) {
       window.clearTimeout(this.damageTimeoutId);
     }
@@ -3066,5 +3218,75 @@ export class HUD {
       : GameConfig.player.maxFeathers;
     this.updateFeathers(defaultMaxFeathers, defaultMaxFeathers);
     this.updateWeaponStance('popgun', true);
+    this.mugshotIsRush = false;
+    this.mugshotOverrideMood = null;
+    this.refreshPigeonMugshot();
+  }
+
+  private mountPigeonMugshot(): void {
+    if (!this.bottomLeftHudEl) return;
+    const row = this.bottomLeftHudEl.querySelector('.feather-hud-row');
+    if (!row) return;
+    let el = document.getElementById('pigeon-mugshot');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pigeon-mugshot';
+      el.className = 'pigeon-mugshot';
+      el.setAttribute('aria-hidden', 'true');
+      row.prepend(el);
+    }
+    this.mugshotEl = el;
+    this.refreshPigeonMugshot();
+
+    if (this.mugshotIdleIntervalId === null) {
+      const lookCycle: MugshotLook[] = [0, -1, 0, 1, 0, -1, 1, 0];
+      let step = 0;
+      this.mugshotIdleIntervalId = window.setInterval(() => {
+        step = (step + 1) % lookCycle.length;
+        this.mugshotLook = lookCycle[step];
+        const shouldBlink = step === 2 || step === 6;
+        if (shouldBlink && this.mugshotMood === 'idle') {
+          this.mugshotBlink = true;
+          this.refreshPigeonMugshot();
+          window.setTimeout(() => {
+            this.mugshotBlink = false;
+            this.refreshPigeonMugshot();
+          }, 120);
+        } else {
+          this.refreshPigeonMugshot();
+        }
+      }, 1350);
+    }
+  }
+
+  private triggerMugshotMood(mood: MugshotMood, durationMs: number): void {
+    if (this.mugshotOverrideTimeoutId !== null) {
+      window.clearTimeout(this.mugshotOverrideTimeoutId);
+    }
+    this.mugshotOverrideMood = mood;
+    this.refreshPigeonMugshot();
+    this.mugshotOverrideTimeoutId = window.setTimeout(() => {
+      this.mugshotOverrideMood = null;
+      this.mugshotOverrideTimeoutId = null;
+      this.refreshPigeonMugshot();
+    }, durationMs);
+  }
+
+  private refreshPigeonMugshot(): void {
+    if (!this.mugshotEl) return;
+    const resolved: MugshotMood =
+      this.mugshotOverrideMood ??
+      (this.mugshotIsRush
+        ? 'overdrive'
+        : this.lastFeathers > 0 && this.lastFeathers <= 1
+          ? 'critical'
+          : 'idle');
+    this.mugshotMood = resolved;
+    this.mugshotEl.dataset.mood = resolved;
+    this.mugshotEl.innerHTML = renderPigeonMugshotSvg(
+      resolved,
+      this.mugshotLook,
+      this.mugshotBlink
+    );
   }
 }

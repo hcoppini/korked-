@@ -7,6 +7,29 @@ const PENTATONIC_FREQS = [523.25, 659.25, 783.99, 1046.5, 1318.51] as const;
 const KILL_CHORD_FREQS = [1046.5, 1567.98, 2093.0] as const;
 const MASTER_GAIN_LEVEL = 0.85;
 
+/**
+ * Drop-in local audio samples in public/sfx/.
+ * If a file is present, AudioSynth plays it with subtle pitch variance;
+ * otherwise it seamlessly falls back to procedural WebAudio synthesis.
+ */
+export const SFX_SAMPLE_MANIFEST = {
+  cork_pop: 'sfx/cork_pop.ogg',
+  cork_reload: 'sfx/cork_reload.ogg',
+  glass_shatter: 'sfx/glass_shatter.ogg',
+  hit_crunch: 'sfx/hit_crunch.ogg',
+  ricochet_ping: 'sfx/ricochet_ping.ogg',
+  slide_gravel: 'sfx/slide_gravel.ogg',
+  wing_flap: 'sfx/wing_flap.ogg',
+  shiv_whoosh: 'sfx/shiv_whoosh.ogg',
+  kill_confirm: 'sfx/kill_confirm.ogg',
+  pigeon_coo: 'sfx/pigeon_coo.ogg',
+  footstep: 'sfx/footstep.ogg',
+  player_hurt: 'sfx/player_hurt.ogg',
+  ambience_piazza: 'sfx/ambience_piazza.ogg',
+} as const;
+
+export type SfxSampleKey = keyof typeof SFX_SAMPLE_MANIFEST;
+
 export class AudioSynth {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -17,6 +40,13 @@ export class AudioSynth {
   private unlocked: boolean = false;
   private eventsPlayed: number = 0;
   private lastCue: string | null = null;
+
+  // Drop-in real sample buffers + living piazza ambient bed
+  private sampleBuffers: Map<SfxSampleKey, AudioBuffer> = new Map();
+  private samplePreloadStarted: boolean = false;
+  private ambienceStarted: boolean = false;
+  private ambienceNodes: AudioNode[] = [];
+  private ambienceStopFns: Array<() => void> = [];
 
   private initContext(allowResume: boolean): AudioContext | null {
     if (typeof window === 'undefined') {
@@ -124,7 +154,160 @@ export class AudioSynth {
   }
 
   public unlock(): void {
-    this.initContext(true);
+    const ctx = this.initContext(true);
+    if (ctx) {
+      this.preloadSamples();
+      this.startAmbience();
+    }
+  }
+
+  private preloadSamples(): void {
+    if (this.samplePreloadStarted || typeof fetch === 'undefined' || !this.ctx) {
+      return;
+    }
+    this.samplePreloadStarted = true;
+    const ctx = this.ctx;
+    const entries = Object.entries(SFX_SAMPLE_MANIFEST) as Array<[SfxSampleKey, string]>;
+    for (const [key, url] of entries) {
+      void fetch(url)
+        .then(async (res) => {
+          if (!res.ok) return;
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('text/html')) return;
+          const buf = await res.arrayBuffer();
+          if (!buf || buf.byteLength < 64 || ctx.state === 'closed') return;
+          const decoded = await ctx.decodeAudioData(buf.slice(0));
+          this.sampleBuffers.set(key, decoded);
+          if (key === 'ambience_piazza' && this.ambienceStarted) {
+            this.stopAmbience();
+            this.startAmbience();
+          }
+        })
+        .catch(() => {
+          // Sample not installed yet — procedural fallback stays active
+        });
+    }
+  }
+
+  private tryPlaySample(
+    key: SfxSampleKey,
+    pitchMul: number = 1.0,
+    volume: number = 1.0,
+    jitter: number = 0.05
+  ): boolean {
+    if (!this.ctx || !this.masterGain || this.muted) return false;
+    const buffer = this.sampleBuffers.get(key);
+    if (!buffer) return false;
+    const v = this.clampVolume(volume);
+    if (v <= 0.002) return true;
+
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      const randJitter = jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1;
+      const rate = Math.max(0.4, Math.min(3.0, pitchMul * randJitter));
+      src.playbackRate.setValueAtTime(rate, this.ctx.currentTime);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(v, this.ctx.currentTime);
+
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(this.ctx.currentTime);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Starts a subtle living piazza ambient bed (real ambience_piazza.ogg if present, else gentle breeze/water). */
+  public startAmbience(): void {
+    if (this.ambienceStarted || !this.ctx || !this.masterGain || this.ctx.state === 'closed') {
+      return;
+    }
+    this.ambienceStarted = true;
+
+    try {
+      const t = this.ctx.currentTime;
+      const customLoop = this.sampleBuffers.get('ambience_piazza');
+      if (customLoop) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = customLoop;
+        src.loop = true;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.24, t + 0.8);
+        src.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(t);
+        this.ambienceNodes.push(src, gain);
+        this.ambienceStopFns.push(() => {
+          try {
+            src.stop();
+          } catch {
+            // ignore
+          }
+        });
+        return;
+      }
+
+      // Soft warm Mediterranean breeze + gentle canal water lap (ultra-low gain so combat always cuts through)
+      if (!this.noiseBuffer) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.loop = true;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(340, t);
+      bp.Q.setValueAtTime(0.85, t);
+
+      const lfo = this.ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(0.18, t);
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.setValueAtTime(110, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(bp.frequency);
+
+      const bedGain = this.ctx.createGain();
+      bedGain.gain.setValueAtTime(0.001, t);
+      bedGain.gain.linearRampToValueAtTime(0.038, t + 1.0);
+
+      src.connect(bp);
+      bp.connect(bedGain);
+      bedGain.connect(this.masterGain);
+
+      src.start(t);
+      lfo.start(t);
+      this.ambienceNodes.push(src, bp, lfo, lfoGain, bedGain);
+      this.ambienceStopFns.push(() => {
+        try {
+          src.stop();
+          lfo.stop();
+        } catch {
+          // ignore
+        }
+      });
+    } catch {
+      this.ambienceStarted = false;
+    }
+  }
+
+  public stopAmbience(): void {
+    for (const stop of this.ambienceStopFns) {
+      stop();
+    }
+    for (const node of this.ambienceNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.ambienceStopFns.length = 0;
+    this.ambienceNodes.length = 0;
+    this.ambienceStarted = false;
   }
 
   private syncMasterGain(): void {
@@ -233,6 +416,7 @@ export class AudioSynth {
   public playCorkPop(pitchMul: number = 1.0, volume: number = 1.0): void {
     this.recordCue('cork_pop');
     if (!this.canSynthesize()) return;
+    if (this.tryPlaySample('cork_pop', pitchMul, volume, 0.06)) return;
 
     try {
       this.synthCorkPop(pitchMul, volume);
@@ -253,6 +437,9 @@ export class AudioSynth {
       const t = this.ctx.currentTime;
       const idx = Math.max(0, Math.min(PENTATONIC_FREQS.length - 1, Math.floor(bounceIndex)));
       const freq = PENTATONIC_FREQS[idx];
+
+      // Layer real metallic-glass ping pitched up per bounce (keeps pentatonic triangle for tonal clarity & E2E)
+      this.tryPlaySample('ricochet_ping', 0.92 + idx * 0.14, 0.78 * v, 0.03);
 
       // Body triangle ping
       const osc = this.ctx.createOscillator();
@@ -289,6 +476,8 @@ export class AudioSynth {
   // 3. Toothpick Shiv Stab: Fast filtered whoosh + sharp transient
   public playToothpickStab(volume: number = 1.0): void {
     this.recordCue('toothpick_stab');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('shiv_whoosh', 1.15, 0.85 * volume, 0.08)) return;
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
     const v = this.clampVolume(volume);
@@ -341,6 +530,7 @@ export class AudioSynth {
   public playKillChime(isBankShot: boolean = false): void {
     this.recordCue('kill_chime');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('kill_confirm', isBankShot ? 1.15 : 1.0, 0.9, 0.04)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -478,6 +668,7 @@ export class AudioSynth {
   public playFlap(): void {
     this.recordCue('flap');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('wing_flap', 1.0, 0.85, 0.08)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -610,6 +801,7 @@ export class AudioSynth {
   public playReload(): void {
     this.recordCue('reload');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('cork_reload', 1.05, 0.85, 0.05)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -646,6 +838,7 @@ export class AudioSynth {
   public playHitmarker(armorBroken: boolean = false): void {
     this.recordCue('hitmarker');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('hit_crunch', armorBroken ? 1.18 : 1.0, 0.8, 0.06)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -684,6 +877,7 @@ export class AudioSynth {
   public playPlayerHurt(): void {
     this.recordCue('player_hurt');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('player_hurt', 1.0, 0.95, 0.05)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -724,6 +918,7 @@ export class AudioSynth {
   public playSlide(): void {
     this.recordCue('slide');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('slide_gravel', 1.0, 0.82, 0.06)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -753,6 +948,7 @@ export class AudioSynth {
   public playAirDodge(): void {
     this.recordCue('air_dodge');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('shiv_whoosh', 1.32, 0.72, 0.07)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -940,6 +1136,7 @@ export class AudioSynth {
   public playParryTing(): void {
     this.recordCue('parry_ting');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('ricochet_ping', 1.28, 0.95, 0.03)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -965,6 +1162,7 @@ export class AudioSynth {
   public playCoolerBurst(): void {
     this.recordCue('cooler_burst');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    this.tryPlaySample('glass_shatter', 0.96, 0.85, 0.05);
 
     try {
       const t = this.ctx.currentTime;
@@ -1443,6 +1641,7 @@ export class AudioSynth {
   public playIceShatter(): void {
     this.recordCue('ice_shatter');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (this.tryPlaySample('glass_shatter', 1.12, 0.92, 0.05)) return;
 
     try {
       const t = this.ctx.currentTime;
@@ -1504,6 +1703,55 @@ export class AudioSynth {
         osc.start(start);
         osc.stop(start + 0.3);
       }
+    } catch {
+      // Headless-safe
+    }
+  }
+  // 38. Expressive Pigeon Coo / Alert Trill (uses sfx/pigeon_coo.ogg if installed)
+  public playPigeonCoo(pitchMul: number = 1.0, volume: number = 0.65): void {
+    this.recordCue('pigeon_coo');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    const v = this.clampVolume(volume);
+    if (v <= 0.004) return;
+    if (this.tryPlaySample('pigeon_coo', pitchMul, v, 0.1)) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const p = Number.isFinite(pitchMul) ? Math.max(0.65, Math.min(1.6, pitchMul)) : 1.0;
+
+      // Two-syllable organic street-pigeon coo with gentle throat trill LFO
+      const osc = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(310 * p, t);
+      osc.frequency.exponentialRampToValueAtTime(420 * p, t + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(275 * p, t + 0.19);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(26 * p, t);
+      lfoGain.gain.setValueAtTime(16 * p, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1150, t);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.24 * v, t + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(t);
+      lfo.start(t);
+      osc.stop(t + 0.22);
+      lfo.stop(t + 0.22);
     } catch {
       // Headless-safe
     }

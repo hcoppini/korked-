@@ -5,16 +5,16 @@ import type {
   WorldPropPlacement,
 } from '../types/WorldTypes.js';
 
-export const PARIS_GRID_SIZE = 23;
-export const PARIS_TILE_SIZE = 3.6;
-export const PARIS_HALF_SIZE = (PARIS_GRID_SIZE * PARIS_TILE_SIZE) / 2; // 41.4m (82.8m x 82.8m)
+export const PARIS_GRID_SIZE = 36;
+export const PARIS_TILE_SIZE = 4.0;
+export const PARIS_HALF_SIZE = (PARIS_GRID_SIZE * PARIS_TILE_SIZE) / 2; // 72m (144m x 144m)
 
 export function gridToWorldX(gx: number): number {
-  return (gx - 11) * PARIS_TILE_SIZE;
+  return (gx - 17.5) * PARIS_TILE_SIZE;
 }
 
 export function gridToWorldZ(gz: number): number {
-  return (gz - 11) * PARIS_TILE_SIZE;
+  return (gz - 17.5) * PARIS_TILE_SIZE;
 }
 
 const W: GridTileCode = 'MANSARD_WALL';
@@ -32,69 +32,84 @@ const UN: GridTileCode = 'STAIR_N';
 const US: GridTileCode = 'STAIR_S';
 
 /**
- * 23x23 Spacious Place Montmartre & Parisian Boulevard Arena (82.8m x 82.8m)
- * Rows: gz = 0..22 (North to South), Cols: gx = 0..22 (West to East)
- * Center tile (11, 11) maps to world (0, 0).
+ * 36x36 Spacious Place Montmartre & Grand Haussmann Boulevard Arena (144m x 144m)
+ * Rows: gz = 0..35 (North to South), Cols: gx = 0..35 (West to East)
+ * World center (0, 0) lies between tiles (17, 17) and (18, 18).
  *
- * - Wide Outer Parisian Boulevard Loop (3 tiles = 10.8m wide) with Haussmann mansard facades,
- *   wrought-iron kiosks, striped cafe bounce awnings, and 4 cardinal Metro updraft vents.
- * - Grand Central Place Montmartre Plaza: warm herringbone bistro terraces, tiered central
- *   fountain dais, and 8 angled Haussmann arcade walls for crisp 45-degree bank shots.
- * - Symmetrical Grounded Montmartre Stone Terraces (W & E) with smooth stone steps (STAIR_S/N),
- *   with zero floating white slabs and zero mid-air chandeliers.
- * - Open North Champ-de-Mars vista framing the illuminated Eiffel Tower & park hedges.
+ * - Grand Haussmann Perimeter Avenues & Outer Boulevard Loop (5 tiles = 20m wide, outerCircuitRadius ~52m)
+ *   with alternating Lutetian limestone, rose-sand stone, and arched storefront facades + zinc mansard roofs,
+ *   striped cafe bounce awnings, Haussmann boutique pavilions, and 4 cardinal Metro updraft vents.
+ * - Expansive Place Montmartre Central Square: cream Lutetian limestone plaza floor, tiered central
+ *   marble dais with twin stone wellhead fountains, colonnade pillars, and 8 angled 45-degree bank-shot arcades.
+ * - Symmetrical Grounded Montmartre Stone Terraces (W & E) with smooth dressed limestone steps (STAIR_S/N).
+ * - Wide 48m North Champ-de-Mars vista framing the illuminated Eiffel Tower & park hedges at z = -96m.
  */
 const PARIS_TILES: readonly (readonly GridTileCode[])[] = [
-  // gx:  0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18  19  20  21  22
-  /* 0 */ [W,  W,  W,  W,  W,  W,  W,  W,  C,  C,  C,  C,  C,  C,  C,  W,  W,  W,  W,  W,  W,  W,  W],
-  /* 1 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
-  /* 2 */ [W,  C,  M,  C,  C,  C,  K,  C,  C,  C,  C,  P,  C,  C,  C,  C,  K,  C,  C,  C,  M,  C,  W],
-  /* 3 */ [W,  C,  C,  C,  A,  C,  C,  C,  C,  F,  F,  F,  F,  F,  C,  C,  C,  C,  A,  C,  C,  C,  W],
-  /* 4 */ [W,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  W],
-  /* 5 */ [W,  C,  C,  C,  C,  C,  C,  I,  F,  F,  I,  F,  I,  F,  F,  I,  C,  C,  C,  C,  C,  C,  W],
-  /* 6 */ [W,  C,  K,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  K,  C,  W],
-  /* 7 */ [W,  C,  C,  C,  C, US, US,  F,  F,  A,  F,  F,  F,  A,  F,  F, US, US,  C,  C,  C,  C,  W],
-  /* 8 */ [W,  C,  C,  C,  C,  T,  T,  F,  F,  F,  F,  F,  F,  F,  F,  F,  T,  T,  C,  C,  C,  C,  W],
-  /* 9 */ [W,  C,  C,  C,  C,  T,  T,  F,  F,  F,  F,  F,  F,  F,  F,  F,  T,  T,  C,  C,  C,  C,  W],
-  /*10 */ [W,  C,  C,  C,  C,  T,  T,  F,  F,  F,  D,  D,  D,  F,  F,  F,  T,  T,  C,  C,  C,  C,  W],
-  /*11 */ [W,  C,  C,  P,  C,  T,  T,  F,  F,  F,  D,  H,  D,  F,  F,  F,  T,  T,  C,  P,  C,  C,  W],
-  /*12 */ [W,  C,  C,  C,  C,  T,  T,  F,  F,  F,  D,  D,  D,  F,  F,  F,  T,  T,  C,  C,  C,  C,  W],
-  /*13 */ [W,  C,  C,  C,  C,  T,  T,  F,  F,  F,  F,  F,  F,  F,  F,  F,  T,  T,  C,  C,  C,  C,  W],
-  /*14 */ [W,  C,  C,  C,  C,  T,  T,  F,  F,  F,  F,  F,  F,  F,  F,  F,  T,  T,  C,  C,  C,  C,  W],
-  /*15 */ [W,  C,  C,  C,  C, UN, UN,  F,  F,  A,  F,  F,  F,  A,  F,  F, UN, UN,  C,  C,  C,  C,  W],
-  /*16 */ [W,  C,  K,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  K,  C,  W],
-  /*17 */ [W,  C,  C,  C,  C,  C,  C,  I,  F,  F,  I,  F,  I,  F,  F,  I,  C,  C,  C,  C,  C,  C,  W],
-  /*18 */ [W,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  W],
-  /*19 */ [W,  C,  C,  C,  A,  C,  C,  C,  C,  F,  F,  F,  F,  F,  C,  C,  C,  C,  A,  C,  C,  C,  W],
-  /*20 */ [W,  C,  M,  C,  C,  C,  K,  C,  C,  C,  C,  P,  C,  C,  C,  C,  K,  C,  C,  C,  M,  C,  W],
-  /*21 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
-  /*22 */ [W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W],
+  // gx:  0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18  19  20  21  22  23  24  25  26  27  28  29  30  31  32  33  34  35
+  /* 0 */ [W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W],
+  /* 1 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /* 2 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /* 3 */ [W,  C,  C,  M,  C,  C,  C,  C,  C,  K,  C,  C,  C,  C,  C,  C,  C,  P,  P,  C,  C,  C,  C,  C,  C,  C,  K,  C,  C,  C,  C,  C,  M,  C,  C,  W],
+  /* 4 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /* 5 */ [W,  C,  C,  C,  C,  A,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  A,  C,  C,  C,  C,  W],
+  /* 6 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /* 7 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  I,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  I,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /* 8 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /* 9 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*10 */ [W,  C,  C,  K,  C,  C,  C,  C,  C,  C,  C,  C,  F,  A,  F,  F,  F,  F,  F,  F,  F,  F,  A,  F,  C,  C,  C,  C,  C,  C,  C,  C,  K,  C,  C,  W],
+  /*11 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*12 */ [W,  C,  C,  C,  W,  W,  C,  C, US, US, US,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C, US, US, US,  C,  C,  W,  W,  C,  C,  C,  W],
+  /*13 */ [W,  C,  C,  C,  W,  W,  C,  C,  T,  T,  T,  C,  M,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  M,  C,  T,  T,  T,  C,  C,  W,  W,  C,  C,  C,  W],
+  /*14 */ [W,  C,  C,  C,  C,  C,  C,  C,  T,  T,  T,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  T,  T,  T,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*15 */ [W,  C,  C,  C,  C,  C,  C,  C,  T,  T,  T,  I,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  I,  T,  T,  T,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*16 */ [W,  C,  C,  C,  C,  C,  C,  C,  T,  T,  T,  C,  F,  F,  F,  F,  D,  D,  D,  D,  F,  F,  F,  F,  C,  T,  T,  T,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*17 */ [W,  C,  C,  P,  C,  C,  C,  C,  T,  T,  T,  C,  F,  F,  F,  H,  D,  D,  D,  D,  H,  F,  F,  F,  C,  T,  T,  T,  C,  C,  C,  C,  P,  C,  C,  W],
+  /*18 */ [W,  C,  C,  P,  C,  C,  C,  C,  T,  T,  T,  C,  F,  F,  F,  F,  D,  D,  D,  D,  F,  F,  F,  F,  C,  T,  T,  T,  C,  C,  C,  C,  P,  C,  C,  W],
+  /*19 */ [W,  C,  C,  C,  C,  C,  C,  C,  T,  T,  T,  C,  F,  F,  F,  F,  D,  D,  D,  D,  F,  F,  F,  F,  C,  T,  T,  T,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*20 */ [W,  C,  C,  C,  C,  C,  C,  C,  T,  T,  T,  I,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  I,  T,  T,  T,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*21 */ [W,  C,  C,  C,  C,  C,  C,  C,  T,  T,  T,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  T,  T,  T,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*22 */ [W,  C,  C,  C,  W,  W,  C,  C,  T,  T,  T,  C,  M,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  M,  C,  T,  T,  T,  C,  C,  W,  W,  C,  C,  C,  W],
+  /*23 */ [W,  C,  C,  C,  W,  W,  C,  C, UN, UN, UN,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C, UN, UN, UN,  C,  C,  W,  W,  C,  C,  C,  W],
+  /*24 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*25 */ [W,  C,  C,  K,  C,  C,  C,  C,  C,  C,  C,  C,  F,  A,  F,  F,  F,  F,  F,  F,  F,  F,  A,  F,  C,  C,  C,  C,  C,  C,  C,  C,  K,  C,  C,  W],
+  /*26 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*27 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  F,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*28 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  I,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  I,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*29 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*30 */ [W,  C,  C,  C,  C,  A,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  A,  C,  C,  C,  C,  W],
+  /*31 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*32 */ [W,  C,  C,  M,  C,  C,  C,  C,  C,  K,  C,  C,  C,  C,  C,  C,  C,  P,  P,  C,  C,  C,  C,  C,  C,  C,  K,  C,  C,  C,  C,  C,  M,  C,  C,  W],
+  /*33 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*34 */ [W,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  C,  W],
+  /*35 */ [W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W,  W],
 ];
 
 const PARIS_PROPS: readonly WorldPropPlacement[] = [
-  // 8 angled Parisian bistro mirror ricochet targets (boulevard corners + central plaza quadrants)
-  { id: 'paris_sign_nw_blvd', kind: 'guild_sign', gx: 3, gz: 3, y: 2.2, yaw: Math.PI * 0.25 },
-  { id: 'paris_sign_ne_blvd', kind: 'guild_sign', gx: 19, gz: 3, y: 2.2, yaw: -Math.PI * 0.25 },
-  { id: 'paris_sign_sw_blvd', kind: 'guild_sign', gx: 3, gz: 19, y: 2.2, yaw: -Math.PI * 0.25 },
-  { id: 'paris_sign_se_blvd', kind: 'guild_sign', gx: 19, gz: 19, y: 2.2, yaw: Math.PI * 0.25 },
-  { id: 'paris_sign_plaza_nw', kind: 'guild_sign', gx: 8, gz: 6, y: 2.2, yaw: Math.PI * 0.25 },
-  { id: 'paris_sign_plaza_ne', kind: 'guild_sign', gx: 14, gz: 6, y: 2.2, yaw: -Math.PI * 0.25 },
-  { id: 'paris_sign_plaza_sw', kind: 'guild_sign', gx: 8, gz: 16, y: 2.2, yaw: -Math.PI * 0.25 },
-  { id: 'paris_sign_plaza_se', kind: 'guild_sign', gx: 14, gz: 16, y: 2.2, yaw: Math.PI * 0.25 },
+  // 8 facade-mounted Parisian Guild Mirror ricochet targets (boulevard corners + Haussmann pavilion flank alleys)
+  { id: 'paris_sign_nw_blvd', kind: 'guild_sign', gx: 9, gz: 1, y: 2.25, yaw: Math.PI * 0.25 },
+  { id: 'paris_sign_ne_blvd', kind: 'guild_sign', gx: 26, gz: 1, y: 2.25, yaw: -Math.PI * 0.25 },
+  { id: 'paris_sign_sw_blvd', kind: 'guild_sign', gx: 9, gz: 34, y: 2.25, yaw: -Math.PI * 0.25 },
+  { id: 'paris_sign_se_blvd', kind: 'guild_sign', gx: 26, gz: 34, y: 2.25, yaw: Math.PI * 0.25 },
+  { id: 'paris_sign_alley_nw', kind: 'guild_sign', gx: 6, gz: 12, y: 2.25, yaw: Math.PI * 0.25 },
+  { id: 'paris_sign_alley_ne', kind: 'guild_sign', gx: 29, gz: 12, y: 2.25, yaw: -Math.PI * 0.25 },
+  { id: 'paris_sign_alley_sw', kind: 'guild_sign', gx: 6, gz: 23, y: 2.25, yaw: -Math.PI * 0.25 },
+  { id: 'paris_sign_alley_se', kind: 'guild_sign', gx: 29, gz: 23, y: 2.25, yaw: Math.PI * 0.25 },
 
   // 4 Montmartre Bronze Bells grounded cleanly on terraces and plaza approaches
-  { id: 'paris_bell_terrace_w', kind: 'bronze_bell', gx: 5, gz: 11, y: 4.5 },
-  { id: 'paris_bell_terrace_e', kind: 'bronze_bell', gx: 17, gz: 11, y: 4.5 },
-  { id: 'paris_bell_plaza_n', kind: 'bronze_bell', gx: 11, gz: 4, y: 1.9 },
-  { id: 'paris_bell_plaza_s', kind: 'bronze_bell', gx: 11, gz: 18, y: 1.9 },
+  { id: 'paris_bell_terrace_w', kind: 'bronze_bell', gx: 9, gz: 17, y: 4.6 },
+  { id: 'paris_bell_terrace_e', kind: 'bronze_bell', gx: 26, gz: 17, y: 4.6 },
+  { id: 'paris_bell_plaza_n', kind: 'bronze_bell', gx: 17, gz: 8, y: 1.9 },
+  { id: 'paris_bell_plaza_s', kind: 'bronze_bell', gx: 18, gz: 27, y: 1.9 },
 
-  // 6 Champagne & Crepe Kegs (fizz_cooler) on terraces and bistro plaza pockets
-  { id: 'paris_keg_terrace_w', kind: 'fizz_cooler', gx: 6, gz: 11, y: 2.8 },
-  { id: 'paris_keg_terrace_e', kind: 'fizz_cooler', gx: 16, gz: 11, y: 2.8 },
-  { id: 'paris_keg_plaza_nw', kind: 'fizz_cooler', gx: 7, gz: 8, y: 0.08 },
-  { id: 'paris_keg_plaza_ne', kind: 'fizz_cooler', gx: 15, gz: 8, y: 0.08 },
-  { id: 'paris_keg_plaza_sw', kind: 'fizz_cooler', gx: 7, gz: 14, y: 0.08 },
-  { id: 'paris_keg_plaza_se', kind: 'fizz_cooler', gx: 15, gz: 14, y: 0.08 },
+  // 8 Champagne & Crepe Kegs (fizz_cooler) on terraces, Place Montmartre pockets, and outer boulevards
+  { id: 'paris_keg_terrace_w', kind: 'fizz_cooler', gx: 10, gz: 18, y: 2.8 },
+  { id: 'paris_keg_terrace_e', kind: 'fizz_cooler', gx: 25, gz: 18, y: 2.8 },
+  { id: 'paris_keg_plaza_nw', kind: 'fizz_cooler', gx: 14, gz: 13, y: 0.08 },
+  { id: 'paris_keg_plaza_ne', kind: 'fizz_cooler', gx: 21, gz: 13, y: 0.08 },
+  { id: 'paris_keg_plaza_sw', kind: 'fizz_cooler', gx: 14, gz: 22, y: 0.08 },
+  { id: 'paris_keg_plaza_se', kind: 'fizz_cooler', gx: 21, gz: 22, y: 0.08 },
+  { id: 'paris_keg_blvd_w', kind: 'fizz_cooler', gx: 2, gz: 14, y: 0.0 },
+  { id: 'paris_keg_blvd_e', kind: 'fizz_cooler', gx: 33, gz: 21, y: 0.0 },
 ];
 
 export const PARIS_MAP_BLUEPRINT: WorldGridBlueprint = {
@@ -109,7 +124,7 @@ export const PARIS_MAP_BLUEPRINT: WorldGridBlueprint = {
   atmosphere: {
     skyColor: 0xe89b72,
     fogColor: 0xd99e82,
-    fogDensity: 0.0055,
+    fogDensity: 0.0042,
     sunColor: 0xffd89b,
     sunIntensity: 1.9,
     hemiSky: 0xffd2a6,
@@ -117,14 +132,14 @@ export const PARIS_MAP_BLUEPRINT: WorldGridBlueprint = {
   },
   landmark: {
     name: 'Eiffel Tower & Champ-de-Mars',
-    position: { x: 0, y: 0, z: -72 },
-    flyInStart: { x: 22, y: 18, z: 34 },
-    flyInLookAt: { x: 0, y: 14, z: -64 },
+    position: { x: 0, y: 0, z: -96 },
+    flyInStart: { x: 34, y: 24, z: 54 },
+    flyInLookAt: { x: 0, y: 16, z: -96 },
   },
   templateMetrics: {
-    innerCoverRadius: 14.4,
-    outerCircuitRadius: 34.2,
-    jumpableChannelWidth: 3.6,
+    innerCoverRadius: 24.0,
+    outerCircuitRadius: 52.0,
+    jumpableChannelWidth: 4.0,
   },
 };
 
@@ -291,74 +306,74 @@ function buildChampDeMarsParkBase(): THREE.Group {
   const foliageMat = new THREE.MeshLambertMaterial({ color: 0x36643a });
   const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
 
-  // Grounded Champ-de-Mars esplanade terrace stretching from North arena edge to behind Eiffel Tower
-  const parkBase = new THREE.Mesh(new THREE.BoxGeometry(108, 1.4, 62), stoneCurbMat);
-  parkBase.position.set(0, -0.75, -72);
+  // Grounded Champ-de-Mars esplanade terrace stretching from North arena edge (-72m) behind Eiffel Tower (-96m)
+  const parkBase = new THREE.Mesh(new THREE.BoxGeometry(148, 1.4, 62), stoneCurbMat);
+  parkBase.position.set(0, -0.75, -103);
   park.add(parkBase);
 
   // Two symmetric emerald lawn parterres flanking the central gravel promenade
-  const lawnGeo = new THREE.BoxGeometry(36, 0.16, 48);
+  const lawnGeo = new THREE.BoxGeometry(44, 0.16, 48);
   for (const sx of [-1, 1]) {
     const lawn = new THREE.Mesh(lawnGeo, lawnMat);
-    lawn.position.set(sx * 28, 0.04, -71);
+    lawn.position.set(sx * 36, 0.04, -99);
     park.add(lawn);
 
     // Trimmed boxwood perimeter hedges framing each parterre
-    const hedgeFront = new THREE.Mesh(new THREE.BoxGeometry(35, 1.1, 1.5), hedgeMat);
-    hedgeFront.position.set(sx * 28, 0.55, -48);
+    const hedgeFront = new THREE.Mesh(new THREE.BoxGeometry(43, 1.1, 1.5), hedgeMat);
+    hedgeFront.position.set(sx * 36, 0.55, -76);
     const hedgeSide = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 46), hedgeTrimMat);
-    hedgeSide.position.set(sx * 11.2, 0.55, -71);
-    const hedgeBack = new THREE.Mesh(new THREE.BoxGeometry(35, 1.1, 1.5), hedgeMat);
-    hedgeBack.position.set(sx * 28, 0.55, -94);
+    hedgeSide.position.set(sx * 14.5, 0.55, -99);
+    const hedgeBack = new THREE.Mesh(new THREE.BoxGeometry(43, 1.1, 1.5), hedgeMat);
+    hedgeBack.position.set(sx * 36, 0.55, -122);
     park.add(hedgeFront, hedgeSide, hedgeBack);
   }
 
   // Central gravel promenade leading straight under the Eiffel Tower arches
-  const promenade = new THREE.Mesh(new THREE.BoxGeometry(20, 0.12, 58), gravelMat);
-  promenade.position.set(0, 0.02, -70);
+  const promenade = new THREE.Mesh(new THREE.BoxGeometry(26, 0.12, 58), gravelMat);
+  promenade.position.set(0, 0.02, -99);
   park.add(promenade);
 
   // Low clipped parterre hedges directly around the 4 stone Eiffel Tower pedestals
-  const towerBed = new THREE.Mesh(new THREE.BoxGeometry(23, 0.45, 23), hedgeMat);
-  towerBed.position.set(0, 0.22, -72);
+  const towerBed = new THREE.Mesh(new THREE.BoxGeometry(28, 0.45, 28), hedgeMat);
+  towerBed.position.set(0, 0.22, -96);
   park.add(towerBed);
 
   // Chestnut avenue trees & park lanterns flanking the Champ-de-Mars promenade
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.38, 2.8, 7);
-  const canopyGeo = new THREE.SphereGeometry(1.85, 8, 7);
+  const trunkGeo = new THREE.CylinderGeometry(0.32, 0.44, 3.1, 7);
+  const canopyGeo = new THREE.SphereGeometry(2.15, 8, 7);
   const bollardGeo = new THREE.CylinderGeometry(0.16, 0.22, 1.4, 7);
-  const orbGeo = new THREE.SphereGeometry(0.24, 7, 6);
+  const orbGeo = new THREE.SphereGeometry(0.26, 7, 6);
 
-  for (const zPos of [-49, -56, -63, -81, -88]) {
+  for (const zPos of [-77, -84, -91, -108, -116]) {
     for (const sx of [-1, 1]) {
-      const tx = sx * 13.5;
+      const tx = sx * 17.0;
       const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-      trunk.position.set(tx, 1.4, zPos);
+      trunk.position.set(tx, 1.55, zPos);
       const canopy = new THREE.Mesh(canopyGeo, foliageMat);
       canopy.scale.set(1.0, 1.15, 1.0);
-      canopy.position.set(tx, 3.6, zPos);
+      canopy.position.set(tx, 4.0, zPos);
       park.add(trunk, canopy);
 
       const post = new THREE.Mesh(bollardGeo, ironGreenMat);
-      post.position.set(sx * 9.6, 0.7, zPos);
+      post.position.set(sx * 12.2, 0.7, zPos);
       const orb = new THREE.Mesh(orbGeo, lampGlowMat);
-      orb.position.set(sx * 9.6, 1.55, zPos);
+      orb.position.set(sx * 12.2, 1.58, zPos);
       park.add(post, orb);
     }
   }
 
-  // Ornate wrought-iron Champ-de-Mars park gate fence along the North arena edge (z = -42.4)
-  const gatePlinth = new THREE.Mesh(new THREE.BoxGeometry(26, 0.55, 0.7), stoneCurbMat);
-  gatePlinth.position.set(0, 0.27, -42.3);
+  // Ornate wrought-iron Champ-de-Mars park gate fence along the North arena edge (z = -72.4)
+  const gatePlinth = new THREE.Mesh(new THREE.BoxGeometry(46, 0.55, 0.7), stoneCurbMat);
+  gatePlinth.position.set(0, 0.27, -72.4);
   park.add(gatePlinth);
   const barGeo = new THREE.BoxGeometry(0.1, 1.35, 0.1);
-  for (let gx = -12; gx <= 12; gx += 1.5) {
+  for (let gx = -22; gx <= 22; gx += 1.6) {
     const bar = new THREE.Mesh(barGeo, ironGreenMat);
-    bar.position.set(gx, 1.1, -42.3);
+    bar.position.set(gx, 1.1, -72.4);
     park.add(bar);
   }
-  const topRail = new THREE.Mesh(new THREE.BoxGeometry(26, 0.12, 0.16), ironGreenMat);
-  topRail.position.set(0, 1.78, -42.3);
+  const topRail = new THREE.Mesh(new THREE.BoxGeometry(46, 0.12, 0.16), ironGreenMat);
+  topRail.position.set(0, 1.78, -72.4);
   park.add(topRail);
 
   return park;
@@ -395,10 +410,10 @@ function buildParisianStreetlamp(
 
 /**
  * Builds the iconic Parisian skyline & street-level landmark group:
- * - Champ-de-Mars park & hedge base grounding the Eiffel Tower at (0, 0, -72)
+ * - Champ-de-Mars park & hedge base grounding the Eiffel Tower at (0, 0, -96)
  * - Towering Eiffel Tower lattice silhouette with warm Parisian deck & leg lights
  * - Haussmann mansard rooftop silhouette framing N/E/W/S horizons + Sacre-Coeur basilica
- * - Classic dark-green Morris/Wallace-style Parisian streetlamps & bistro awning trim
+ * - Classic dark-green Parisian streetlamps & bistro awning trim along the North Eiffel gate
  *
  * All meshes have raycast disabled so they act as pure atmospheric/architectural framing.
  */
@@ -409,11 +424,13 @@ export function createParisLandmarkGroup(): THREE.Group {
   // 1. Champ-de-Mars Park & Hedge Base + Towering Illuminated Eiffel Tower
   root.add(buildChampDeMarsParkBase());
   const eiffel = buildEiffelTower();
-  eiffel.position.set(0, 0, -72);
+  eiffel.scale.setScalar(1.24);
+  eiffel.position.set(0, 0, -96);
   root.add(eiffel);
 
   // 2. Haussmann Mansard Rooftops Skyline Ring + Warm Lit Parisian Windows + Sacre-Coeur Dome
-  const distantLimestoneMat = new THREE.MeshLambertMaterial({ color: 0xd1bfa7 });
+  const distantLimestoneMat = new THREE.MeshLambertMaterial({ color: 0xddd1bd });
+  const distantSandMat = new THREE.MeshLambertMaterial({ color: 0xcfbb9f });
   const distantMansardMat = new THREE.MeshLambertMaterial({ color: 0x3b4754 });
   const warmWinMat = new THREE.MeshBasicMaterial({ color: 0xffdf9a });
   const chimneyMat = new THREE.MeshLambertMaterial({ color: 0x9b6b53 });
@@ -424,50 +441,53 @@ export function createParisLandmarkGroup(): THREE.Group {
   });
 
   const skylineBlocks: ReadonlyArray<{ x: number; z: number; w: number; h: number; d: number }> = [
-    // Flanking the Champ-de-Mars park (clear of the central Eiffel axis)
-    { x: -46, z: -64, w: 18, h: 14, d: 14 },
-    { x: -28, z: -66, w: 14, h: 12.5, d: 12 },
-    { x: 28, z: -66, w: 14, h: 13, d: 12 },
-    { x: 46, z: -64, w: 18, h: 14.5, d: 14 },
-    // West & East Haussmann boulevard blocks
-    { x: -60, z: -34, w: 14, h: 13, d: 22 },
-    { x: -60, z: -6, w: 14, h: 14, d: 24 },
-    { x: -60, z: 24, w: 14, h: 12.5, d: 22 },
-    { x: 60, z: -34, w: 14, h: 13.5, d: 22 },
-    { x: 60, z: -6, w: 14, h: 14.5, d: 24 },
-    { x: 60, z: 24, w: 14, h: 12.5, d: 22 },
-    // South Montmartre skyline blocks
-    { x: -34, z: 60, w: 22, h: 13.5, d: 14 },
-    { x: 0, z: 62, w: 26, h: 15, d: 14 },
-    { x: 34, z: 60, w: 22, h: 13.5, d: 14 },
+    // Flanking the Champ-de-Mars park outside the 72m northern perimeter
+    { x: -72, z: -90, w: 22, h: 15.5, d: 18 },
+    { x: -46, z: -94, w: 20, h: 14.0, d: 16 },
+    { x: 46, z: -94, w: 20, h: 14.5, d: 16 },
+    { x: 72, z: -90, w: 22, h: 16.0, d: 18 },
+    // West & East Haussmann boulevard blocks outside +-72m perimeter
+    { x: -92, z: -52, w: 18, h: 14.5, d: 28 },
+    { x: -92, z: -18, w: 18, h: 15.5, d: 30 },
+    { x: -92, z: 18, w: 18, h: 14.0, d: 28 },
+    { x: -92, z: 52, w: 18, h: 15.0, d: 26 },
+    { x: 92, z: -52, w: 18, h: 15.0, d: 28 },
+    { x: 92, z: -18, w: 18, h: 16.0, d: 30 },
+    { x: 92, z: 18, w: 18, h: 14.0, d: 28 },
+    { x: 92, z: 52, w: 18, h: 15.0, d: 26 },
+    // South Montmartre skyline blocks outside +72m perimeter
+    { x: -52, z: 90, w: 30, h: 15.0, d: 18 },
+    { x: 0, z: 92, w: 36, h: 16.5, d: 18 },
+    { x: 52, z: 90, w: 30, h: 15.0, d: 18 },
   ];
 
-  for (const blk of skylineBlocks) {
+  for (let i = 0; i < skylineBlocks.length; i++) {
+    const blk = skylineBlocks[i];
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(blk.w, blk.h, blk.d),
-      distantLimestoneMat
+      i % 2 === 0 ? distantLimestoneMat : distantSandMat
     );
     body.position.set(blk.x, blk.h * 0.5 - 0.5, blk.z);
 
     // Tapered-look two-tier zinc mansard roof + terracotta chimney pots
     const roofLower = new THREE.Mesh(
-      new THREE.BoxGeometry(blk.w + 0.5, 1.8, blk.d + 0.5),
+      new THREE.BoxGeometry(blk.w + 0.5, 2.0, blk.d + 0.5),
       distantMansardMat
     );
-    roofLower.position.set(blk.x, blk.h + 0.4, blk.z);
+    roofLower.position.set(blk.x, blk.h + 0.5, blk.z);
 
     const roofUpper = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.max(4, blk.w - 1.6), 1.4, Math.max(4, blk.d - 1.6)),
+      new THREE.BoxGeometry(Math.max(4, blk.w - 1.8), 1.5, Math.max(4, blk.d - 1.8)),
       distantMansardMat
     );
-    roofUpper.position.set(blk.x, blk.h + 1.9, blk.z);
+    roofUpper.position.set(blk.x, blk.h + 2.1, blk.z);
 
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.6, 1.1), chimneyMat);
-    chimney.position.set(blk.x + blk.w * 0.25, blk.h + 2.9, blk.z);
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.8, 1.2), chimneyMat);
+    chimney.position.set(blk.x + blk.w * 0.25, blk.h + 3.2, blk.z);
 
     // Warm lit Parisian upper window band
     const winBand = new THREE.Mesh(
-      new THREE.BoxGeometry(blk.w * 0.72, 0.75, blk.d * 0.72),
+      new THREE.BoxGeometry(blk.w * 0.72, 0.85, blk.d * 0.72),
       warmWinMat
     );
     winBand.position.set(blk.x, blk.h * 0.72, blk.z);
@@ -478,7 +498,8 @@ export function createParisLandmarkGroup(): THREE.Group {
   // Sacre-Coeur White-Domed Basilica Silhouette on the distant NE Montmartre hill
   const basilica = new THREE.Group();
   basilica.name = 'paris_sacre_coeur_silhouette';
-  basilica.position.set(58, 3.0, -56);
+  basilica.position.set(84, 3.5, -86);
+  basilica.scale.setScalar(1.25);
   const basilicaBase = new THREE.Mesh(new THREE.BoxGeometry(13, 8, 9), sacreCoeurMat);
   basilicaBase.position.y = 4.0;
   const mainDome = new THREE.Mesh(new THREE.SphereGeometry(3.5, 10, 8), sacreCoeurMat);
@@ -493,7 +514,7 @@ export function createParisLandmarkGroup(): THREE.Group {
   basilica.add(basilicaBase, mainDome, sideDomeL, sideDomeR);
   root.add(basilica);
 
-  // 3. Classic Dark-Green Morris / Wallace-Style Parisian Streetlamps along Boulevard & Vista
+  // 3. Classic Dark-Green Parisian Streetlamps framing the North Eiffel Gate & outer boulevard corners
   const ironGreenMat = new THREE.MeshLambertMaterial({ color: 0x1b4332 });
   const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
   const postGeo = new THREE.CylinderGeometry(0.08, 0.11, 3.3, 8);
@@ -503,16 +524,17 @@ export function createParisLandmarkGroup(): THREE.Group {
   const capGeo = new THREE.ConeGeometry(0.26, 0.28, 6);
 
   const lampPositions: ReadonlyArray<[number, number]> = [
-    // Flanking the North Eiffel-view Boulevard gate
-    [gridToWorldX(7.5), gridToWorldZ(0.45)],
-    [gridToWorldX(14.5), gridToWorldZ(0.45)],
-    // Outer Boulevard corners & cardinal walkways
-    [gridToWorldX(3.5), gridToWorldZ(3.5)],
-    [gridToWorldX(18.5), gridToWorldZ(3.5)],
-    [gridToWorldX(3.5), gridToWorldZ(18.5)],
-    [gridToWorldX(18.5), gridToWorldZ(18.5)],
-    [gridToWorldX(7.5), gridToWorldZ(21.4)],
-    [gridToWorldX(14.5), gridToWorldZ(21.4)],
+    // Flanking the 48m North Eiffel-view Boulevard gate
+    [gridToWorldX(11.6), gridToWorldZ(0.45)],
+    [gridToWorldX(23.4), gridToWorldZ(0.45)],
+    // Outer Boulevard corners
+    [gridToWorldX(1.6), gridToWorldZ(1.6)],
+    [gridToWorldX(33.4), gridToWorldZ(1.6)],
+    [gridToWorldX(1.6), gridToWorldZ(33.4)],
+    [gridToWorldX(33.4), gridToWorldZ(33.4)],
+    // South Boulevard promenades
+    [gridToWorldX(12.0), gridToWorldZ(34.3)],
+    [gridToWorldX(23.0), gridToWorldZ(34.3)],
   ];
 
   for (const [lx, lz] of lampPositions) {
@@ -531,14 +553,14 @@ export function createParisLandmarkGroup(): THREE.Group {
     );
   }
 
-  // 4. Parisian Bistro Crimson & Gold Valance Trim Banners framing the North Eiffel Gate
+  // 4. Parisian Bistro Crimson & Gold Valance Trim Banners framing the North Eiffel Gate & South Boulevard
   const bistroCrimsonMat = new THREE.MeshLambertMaterial({ color: 0x8f1d2c });
   const bistroGoldMat = new THREE.MeshLambertMaterial({ color: 0xe6b84c });
   const bannerPositions: ReadonlyArray<{ x: number; z: number; rotY: number }> = [
-    { x: gridToWorldX(7), z: gridToWorldZ(0.55), rotY: 0 },
-    { x: gridToWorldX(15), z: gridToWorldZ(0.55), rotY: 0 },
-    { x: gridToWorldX(7), z: gridToWorldZ(21.45), rotY: Math.PI },
-    { x: gridToWorldX(15), z: gridToWorldZ(21.45), rotY: Math.PI },
+    { x: gridToWorldX(10.5), z: gridToWorldZ(0.55), rotY: 0 },
+    { x: gridToWorldX(24.5), z: gridToWorldZ(0.55), rotY: 0 },
+    { x: gridToWorldX(10.5), z: gridToWorldZ(34.45), rotY: Math.PI },
+    { x: gridToWorldX(24.5), z: gridToWorldZ(34.45), rotY: Math.PI },
   ];
   const valanceGeo = new THREE.BoxGeometry(3.2, 0.45, 0.36);
   const goldTrimGeo = new THREE.BoxGeometry(3.24, 0.08, 0.38);

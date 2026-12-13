@@ -249,15 +249,15 @@ export class Renderer {
         bottomPanel: 0x38324a,
       },
       newyork: {
-        zenith: 0x161b3d,
-        horizon: 0xd96b7c,
-        nadir: 0x181c2e,
-        sunColor: 0xffb37a,
-        sunIntensity: 3.4,
-        sunPos: [-24, 18, -22],
-        sidePanelA: 0xff6b8b, // Electric neon-rose billboard bounce
-        sidePanelB: 0x38bdf8, // Cyan-indigo twilight bounce
-        bottomPanel: 0x261f38, // Distant Midtown street-canyon amber bounce
+        zenith: 0x94a3b8,
+        horizon: 0xf1f5f9,
+        nadir: 0x262b33,
+        sunColor: 0xffffff,
+        sunIntensity: 3.8,
+        sunPos: [-24, 28, -18],
+        sidePanelA: 0xe2e8f0, // Luminous pale misty silver bounce
+        sidePanelB: 0xcbd5e1, // Cool alabaster mist bounce
+        bottomPanel: 0x262b33, // Deep obsidian-charcoal street canyon bounce
       },
     };
 
@@ -415,8 +415,10 @@ export class Renderer {
         glowRadius: number;
         sunCore: string;
         sunGlow: readonly [string, string, string];
+        sunGlowFade?: string;
         cloudRgb: string;
         cloudUndersideRgb?: string;
+        cloudHighlightRgb?: string;
         cloudAlphas: readonly [number, number, number, number];
         sunbeams: boolean;
         painterlyCumulus: boolean;
@@ -474,28 +476,31 @@ export class Renderer {
       },
       newyork: {
         stops: [
-          [0.0, '#0f1636'],
-          [0.22, '#242959'],
-          [0.38, '#5b396c'],
-          [0.49, '#c85a76'],
-          [0.57, '#f59e56'],
-          [0.74, '#362b4d'],
-          [1.0, '#121526'],
+          [0.0, '#94a3b8'],
+          [0.24, '#b0becf'],
+          [0.39, '#cbd5e1'],
+          [0.5, '#f1f5f9'],
+          [0.58, '#dbe3ec'],
+          [0.76, '#64748b'],
+          [1.0, '#262b33'],
         ],
         sunX: 345 * sx,
-        sunY: 118 * sy,
-        sunRadius: 13 * sx,
-        glowRadius: 108 * sx,
-        sunCore: '#ffd9a8',
+        sunY: 112 * sy,
+        sunRadius: 15 * sx,
+        glowRadius: 125 * sx,
+        sunCore: '#ffffff',
         sunGlow: [
-          'rgba(255, 206, 152, 0.96)',
-          'rgba(244, 114, 148, 0.72)',
-          'rgba(94, 163, 232, 0.28)',
+          'rgba(255, 255, 255, 0.98)',
+          'rgba(241, 245, 249, 0.72)',
+          'rgba(203, 213, 225, 0.28)',
         ],
-        cloudRgb: '245, 162, 168',
-        cloudAlphas: [0.32, 0.26, 0.3, 0.22],
+        sunGlowFade: 'rgba(241, 245, 249, 0)',
+        cloudRgb: '248, 250, 252',
+        cloudUndersideRgb: '148, 163, 184',
+        cloudHighlightRgb: '255, 255, 255',
+        cloudAlphas: [0.42, 0.36, 0.4, 0.32],
         sunbeams: false,
-        painterlyCumulus: false,
+        painterlyCumulus: true,
       },
     };
 
@@ -535,7 +540,7 @@ export class Renderer {
       sunGlow.addColorStop(0.0, p.sunGlow[0]);
       sunGlow.addColorStop(0.18, p.sunGlow[1]);
       sunGlow.addColorStop(0.48, p.sunGlow[2]);
-      sunGlow.addColorStop(1.0, 'rgba(255, 200, 120, 0)');
+      sunGlow.addColorStop(1.0, p.sunGlowFade ?? 'rgba(255, 200, 120, 0)');
       ctx.fillStyle = sunGlow;
       ctx.fillRect(0, 0, w, h);
 
@@ -623,7 +628,7 @@ export class Renderer {
           [0.46, -0.04, 0.44, 0.4, 0.48],
         ];
         for (const [ox, oy, srX, srY, mult] of highlightLobes) {
-          drawSoftPuff(cx + rx * ox, cy + ry * oy, rx * srX, ry * srY, '255, 253, 244', alpha * mult);
+          drawSoftPuff(cx + rx * ox, cy + ry * oy, rx * srX, ry * srY, p.cloudHighlightRgb ?? '255, 253, 244', alpha * mult);
         }
       };
 
@@ -698,7 +703,7 @@ export class Renderer {
     const fillColors: Record<WorldId, number> = {
       venice: 0x7fd8d2,
       paris: 0xa88cb8,
-      newyork: 0x5ea3e8,
+      newyork: 0xe2e8f0,
     };
     const resolvedFillColor = fillColors[resolvedWorldId];
     this.fillLight.color.setHex(resolvedFillColor);

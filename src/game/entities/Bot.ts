@@ -504,9 +504,17 @@ export class Bot {
   private walkPhase: number = Math.random() * Math.PI * 2;
   private stabTimer: number = 0;
   private flinchTimer: number = 0;
+  private blinkTimer: number = 1.4 + Math.random() * 2.4;
+  private blinkDuration: number = 0;
+  private spotReactTimer: number = 0;
+  private wasInSight: boolean = false;
+  private outOfSightTimer: number = 10;
+  private readonly voicePitch: number = 0.82 + Math.random() * 0.36;
 
   // Mesh hierarchy & per-instance telegraph material
   private visualRoot!: THREE.Group;
+  private eyeMeshes: THREE.Mesh[] = [];
+  private browMeshes: THREE.Mesh[] = [];
   private wingLeftPivot!: THREE.Group;
   private wingRightPivot!: THREE.Group;
   private popgunGroup!: THREE.Group;
@@ -734,10 +742,20 @@ export class Bot {
     const leftEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
     leftEye.position.set(-0.125, 0.98, 0.36);
     this.visualRoot.add(leftEye);
+    this.eyeMeshes.push(leftEye);
 
     const leftPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
     leftPupil.position.set(-0.135, 0.98, 0.398);
     this.visualRoot.add(leftPupil);
+    this.eyeMeshes.push(leftPupil);
+
+    // Chunky angry street-pigeon brow ridge (gritty boomer-shooter glare)
+    const browGeo = new THREE.BoxGeometry(0.09, 0.024, 0.038);
+    const leftBrow = new THREE.Mesh(browGeo, assets.pupilMat);
+    leftBrow.position.set(-0.125, 1.035, 0.395);
+    leftBrow.rotation.z = -0.28;
+    this.visualRoot.add(leftBrow);
+    this.browMeshes.push(leftBrow);
 
     const beak = new THREE.Mesh(assets.beakGeo, plumage.beak);
     beak.position.set(0, 0.91, 0.47);
@@ -787,10 +805,18 @@ export class Bot {
       const rightEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
       rightEye.position.set(0.125, 0.98, 0.36);
       this.visualRoot.add(rightEye);
+      this.eyeMeshes.push(rightEye);
 
       const rightPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
       rightPupil.position.set(0.135, 0.98, 0.398);
       this.visualRoot.add(rightPupil);
+      this.eyeMeshes.push(rightPupil);
+
+      const rightBrow = new THREE.Mesh(browGeo, assets.pupilMat);
+      rightBrow.position.set(0.125, 1.035, 0.395);
+      rightBrow.rotation.z = 0.28;
+      this.visualRoot.add(rightBrow);
+      this.browMeshes.push(rightBrow);
     }
 
     // 4. Flappable wings with twin wing-bars + plaza white wing smears + tail
@@ -1401,7 +1427,22 @@ export class Bot {
     this.losCheckTimer -= safeDt;
     if (this.losCheckTimer <= 0) {
       this.losCheckTimer = 0.075;
+      const prevLos = this.hasLineOfSight;
       this.hasLineOfSight = this.checkLineOfSight(playerPos, aimY, colliderSet);
+      if (this.hasLineOfSight && !prevLos && this.outOfSightTimer >= 4.0) {
+        this.spotReactTimer = 0.22;
+        const dist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
+        const vol = audioSynth.computeDistanceVolume(dist, 28) * 0.55;
+        if (vol > 0.04) {
+          audioSynth.playPigeonCoo(this.voicePitch, vol);
+        }
+      }
+      this.wasInSight = this.hasLineOfSight;
+    }
+    if (this.wasInSight) {
+      this.outOfSightTimer = 0;
+    } else {
+      this.outOfSightTimer += safeDt;
     }
 
     const dx = playerPos.x - this.position.x;
@@ -1829,6 +1870,56 @@ export class Bot {
       flinchPitch = -Math.sin(t * Math.PI) * 0.22;
     }
 
+    // Startled spot-hop reaction + periodic blinking & intense brow glare
+    let spotHop = 0;
+    let spotStretchY = 1.0;
+    let spotSquashXZ = 1.0;
+    if (this.spotReactTimer > 0) {
+      this.spotReactTimer = Math.max(0, this.spotReactTimer - dt);
+      const st = this.spotReactTimer / 0.22;
+      const arc = Math.sin(st * Math.PI);
+      spotHop = arc * 0.24;
+      spotStretchY = 1.0 + arc * 0.18;
+      spotSquashXZ = 1.0 - arc * 0.1;
+    }
+
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0) {
+      this.blinkDuration = 0.11;
+      this.blinkTimer = 1.6 + Math.random() * 2.6;
+    }
+    if (this.blinkDuration > 0) {
+      this.blinkDuration = Math.max(0, this.blinkDuration - dt);
+    }
+
+    const isAggressiveWindup =
+      this.isWindingUp ||
+      this.isMeleeWindingUp ||
+      this.isPouncingWindup ||
+      this.isSlamWindingUp;
+    const eyeScaleY =
+      this.blinkDuration > 0
+        ? 0.12
+        : this.flinchTimer > 0 || this.spotReactTimer > 0
+          ? 1.32
+          : isAggressiveWindup
+            ? 0.62
+            : 1.0;
+    const eyeScaleXZ =
+      this.flinchTimer > 0 || this.spotReactTimer > 0 ? 1.2 : 1.0;
+    for (let i = 0; i < this.eyeMeshes.length; i++) {
+      this.eyeMeshes[i].scale.set(eyeScaleXZ, eyeScaleY, eyeScaleXZ);
+    }
+    const browY =
+      this.flinchTimer > 0 || this.spotReactTimer > 0
+        ? 1.06
+        : isAggressiveWindup
+          ? 1.015
+          : 1.035;
+    for (let i = 0; i < this.browMeshes.length; i++) {
+      this.browMeshes[i].position.y = browY;
+    }
+
     const fizzSwell = this._isCarbonated
       ? 1.06 + Math.sin(performance.now() * 0.016) * 0.035
       : 1.0;
@@ -1856,22 +1947,27 @@ export class Bot {
         const stretchY = 1.0 - waddleBounce * 0.065;
         const squashXZ = 1.0 + waddleBounce * 0.055;
         this.visualRoot.scale.set(
-          fizzSwell * squashXZ,
-          fizzSwell * stretchY,
-          fizzSwell * squashXZ
+          fizzSwell * squashXZ * spotSquashXZ,
+          fizzSwell * stretchY * spotStretchY,
+          fizzSwell * squashXZ * spotSquashXZ
         );
       } else {
-        this.visualRoot.scale.set(fizzSwell, fizzSwell, fizzSwell);
+        this.visualRoot.scale.set(
+          fizzSwell * spotSquashXZ,
+          fizzSwell * spotStretchY,
+          fizzSwell * spotSquashXZ
+        );
       }
       const sprintLean =
         isRunner ? 0.26 : this.isMeleeWindingUp ? -0.18 : 0;
 
-      this.visualRoot.position.y = hop + flinchOffset;
+      this.visualRoot.position.y = hop + flinchOffset + spotHop;
       const rollAmp = isEnforcer ? 0.19 : 0.085;
       this.visualRoot.rotation.z = stride * rollAmp * Math.min(1, speedRatio);
       this.visualRoot.rotation.x = sprintLean + flinchPitch;
 
-      const wingBase = this.isMeleeWindingUp ? 0.72 : isRunner ? 0.36 : 0.08;
+      const spotWingFlare = this.spotReactTimer > 0 ? 0.65 : 0;
+      const wingBase = (this.isMeleeWindingUp ? 0.72 : isRunner ? 0.36 : 0.08) + spotWingFlare;
       const wingFlap = this.isPouncingAirborne
         ? Math.sin(performance.now() * 0.032) * 0.55
         : isRunner

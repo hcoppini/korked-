@@ -36,6 +36,10 @@ export interface AlleyTextureSet {
   canalEmeraldWater: THREE.Texture | THREE.CanvasTexture | null;
   muranoGlass: THREE.Texture | THREE.CanvasTexture | null;
   haussmannLimestone: THREE.Texture | THREE.CanvasTexture | null;
+  haussmannRoseSand: THREE.Texture | THREE.CanvasTexture | null;
+  haussmannArcade: THREE.Texture | THREE.CanvasTexture | null;
+  parisLimestoneTrim: THREE.Texture | THREE.CanvasTexture | null;
+  parisPlazaLimestone: THREE.Texture | THREE.CanvasTexture | null;
   zincMansard: THREE.Texture | THREE.CanvasTexture | null;
   parisBistroAwningRed: THREE.Texture | THREE.CanvasTexture | null;
   parisBistroAwningGreen: THREE.Texture | THREE.CanvasTexture | null;
@@ -47,6 +51,12 @@ export interface AlleyTextureSet {
   venetianOchre: THREE.Texture | THREE.CanvasTexture | null;
   piazzaInlay: THREE.Texture | THREE.CanvasTexture | null;
   canalBed: THREE.Texture | THREE.CanvasTexture | null;
+  nyRooftopBasalt: THREE.Texture | THREE.CanvasTexture | null;
+  nyDecoParapet: THREE.Texture | THREE.CanvasTexture | null;
+  nyDecoFacade: THREE.Texture | THREE.CanvasTexture | null;
+  nySteamGrate: THREE.Texture | THREE.CanvasTexture | null;
+  nySkybridgeDeck: THREE.Texture | THREE.CanvasTexture | null;
+  nyDecoAwning: THREE.CanvasTexture | null;
   stuccoBump: THREE.Texture | THREE.CanvasTexture | null;
   stoneBump: THREE.Texture | THREE.CanvasTexture | null;
   roofBump: THREE.Texture | THREE.CanvasTexture | null;
@@ -1569,39 +1579,347 @@ function buildSmoothRampStepCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+function buildHaussmannRoseSandCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(62483);
+
+  ctx.fillStyle = '#dec9b4';
+  ctx.fillRect(0, 0, size, size);
+
+  // Warm Parisian sand / rose-beige ashlar courses
+  const courses = 8;
+  const courseH = size / courses;
+  const tones = ['#e4d2bf', '#d9c3ad', '#e9d9c8', '#d2bba4'];
+
+  for (let r = 0; r < courses; r++) {
+    const y = r * courseH;
+    const cols = 4;
+    const colW = size / cols;
+    const offset = r % 2 === 1 ? colW * 0.5 : 0;
+
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset;
+      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#e4d2bf';
+      ctx.fillRect(x + 2, y + 3, colW - 4, courseH - 6);
+
+      ctx.fillStyle = 'rgba(255, 248, 240, 0.30)';
+      ctx.fillRect(x + 2, y + 3, colW - 4, 3);
+      ctx.fillStyle = 'rgba(116, 94, 78, 0.24)';
+      ctx.fillRect(x, y + courseH - 3, colW, 3);
+      ctx.fillRect(x, y, 2, courseH);
+    }
+  }
+
+  // Carved stone cornice band & dentils
+  ctx.fillStyle = '#cdb8a2';
+  ctx.fillRect(0, 0, size, 18);
+  ctx.fillStyle = '#af9882';
+  ctx.fillRect(0, 18, size, 4);
+
+  // Tall Parisian arched-transom French windows with dark sage/slate shutters
+  const winW = 90;
+  const winH = 204;
+  const winY = 74;
+  const shutterW = 28;
+  const bayCenters = [size * 0.27, size * 0.73];
+
+  for (const cx of bayCenters) {
+    const wx = Math.round(cx - winW * 0.5);
+
+    // Dressed stone frame & arched lintel
+    ctx.fillStyle = '#cbb6a0';
+    ctx.fillRect(wx - 10, winY - 12, winW + 20, winH + 20);
+    ctx.fillStyle = '#ede0d2';
+    ctx.fillRect(wx - 14, winY - 22, winW + 28, 12);
+
+    // Slate-blue twilight window glass with warm interior glint
+    const glassGrad = ctx.createLinearGradient(wx, winY, wx, winY + winH);
+    glassGrad.addColorStop(0, '#222d3b');
+    glassGrad.addColorStop(0.55, '#314054');
+    glassGrad.addColorStop(1, '#1e2733');
+    ctx.fillStyle = glassGrad;
+    ctx.fillRect(wx, winY, winW, winH);
+
+    ctx.fillStyle = 'rgba(255, 210, 145, 0.16)';
+    ctx.fillRect(wx + 6, winY + winH * 0.45, winW - 12, winH * 0.48);
+
+    // Crisp off-white French mullions
+    ctx.fillStyle = '#efe7dc';
+    ctx.fillRect(wx, winY, winW, 5);
+    ctx.fillRect(wx, winY + winH - 5, winW, 5);
+    ctx.fillRect(wx, winY, 5, winH);
+    ctx.fillRect(wx + winW - 5, winY, 5, winH);
+    ctx.fillRect(Math.round(cx - 2.5), winY, 5, winH);
+    ctx.fillRect(wx, winY + Math.round(winH * 0.32), winW, 4);
+    ctx.fillRect(wx, winY + Math.round(winH * 0.66), winW, 4);
+
+    // Dark sage/slate louvered shutters
+    for (const sx of [wx - shutterW - 4, wx + winW + 4]) {
+      ctx.fillStyle = '#334442';
+      ctx.fillRect(sx, winY, shutterW, winH);
+      ctx.fillStyle = '#24312f';
+      for (let ly = winY + 8; ly < winY + winH - 8; ly += 10) {
+        ctx.fillRect(sx + 4, ly, shutterW - 8, 4);
+      }
+      ctx.strokeStyle = '#1c2625';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sx + 1, winY + 1, shutterW - 2, winH - 2);
+    }
+
+    // Individual wrought-iron Juliet balcony per window bay
+    const balTop = winY + winH - 58;
+    const balBot = winY + winH + 4;
+    ctx.fillStyle = '#1b2127';
+    ctx.fillRect(wx - 12, balTop, winW + 24, 5);
+    ctx.fillRect(wx - 12, balBot - 4, winW + 24, 5);
+    for (let bx = wx - 8; bx <= wx + winW + 8; bx += 12) {
+      ctx.fillRect(bx, balTop + 4, 3, balBot - balTop - 6);
+    }
+  }
+
+  // Stone belt molding & plinth
+  ctx.fillStyle = '#cbb69e';
+  ctx.fillRect(0, 316, size, 12);
+  ctx.fillStyle = '#a8927c';
+  ctx.fillRect(0, 328, size, 4);
+  ctx.fillStyle = '#c4af98';
+  ctx.fillRect(0, size - 20, size, 20);
+
+  return canvas;
+}
+
+function buildHaussmannArcadeCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(73109);
+
+  // Grand limestone arcade masonry base
+  ctx.fillStyle = '#e5dccb';
+  ctx.fillRect(0, 0, size, size);
+
+  const courses = 8;
+  const courseH = size / courses;
+  const tones = ['#eae2d2', '#dfd5c2', '#efe8da', '#d7ccb8'];
+  for (let r = 0; r < courses; r++) {
+    const y = r * courseH;
+    const cols = 4;
+    const colW = size / cols;
+    const offset = r % 2 === 1 ? colW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset;
+      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#eae2d2';
+      ctx.fillRect(x + 2, y + 3, colW - 4, courseH - 6);
+      ctx.fillStyle = 'rgba(128, 114, 92, 0.24)';
+      ctx.fillRect(x, y + courseH - 3, colW, 3);
+      ctx.fillRect(x, y, 2, courseH);
+    }
+  }
+
+  // Classical entablature & mezzanine transom windows (upper 36%)
+  ctx.fillStyle = '#d0c3ab';
+  ctx.fillRect(0, 0, size, 16);
+  ctx.fillStyle = '#d3c6ae';
+  ctx.fillRect(0, 178, size, 16);
+  ctx.fillStyle = '#a89a80';
+  ctx.fillRect(0, 194, size, 4);
+
+  const upperCenters = [size * 0.25, size * 0.75];
+  for (const cx of upperCenters) {
+    const ux = Math.round(cx - 56);
+    const uy = 48;
+    const uw = 112;
+    const uh = 96;
+    ctx.fillStyle = '#c8baa0';
+    ctx.fillRect(ux - 8, uy - 8, uw + 16, uh + 16);
+    ctx.fillStyle = '#293545';
+    ctx.fillRect(ux, uy, uw, uh);
+    ctx.fillStyle = 'rgba(255, 224, 168, 0.18)';
+    ctx.fillRect(ux + 6, uy + 10, uw - 12, uh - 16);
+    ctx.fillStyle = '#efe8da';
+    ctx.fillRect(ux, uy, uw, 4);
+    ctx.fillRect(ux, uy + uh - 4, uw, 4);
+    ctx.fillRect(Math.round(cx - 2), uy, 4, uh);
+    ctx.fillRect(ux, uy + Math.round(uh * 0.48), uw, 4);
+  }
+
+  // Grand arched ground-floor storefront bays (lower 58%)
+  for (const cx of upperCenters) {
+    const bayW = 166;
+    const bayX = Math.round(cx - bayW * 0.5);
+    const springY = 294;
+    const archR = bayW * 0.5;
+    const baseBottom = size - 16;
+
+    // Carved limestone arch voussoir ring
+    ctx.fillStyle = '#cfc2aa';
+    ctx.beginPath();
+    ctx.arc(cx, springY, archR + 12, Math.PI, 0);
+    ctx.lineTo(bayX + bayW + 12, baseBottom);
+    ctx.lineTo(bayX - 12, baseBottom);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dark forest-green Parisian storefront wood & wrought-iron paneling
+    ctx.fillStyle = '#1b362b';
+    ctx.beginPath();
+    ctx.arc(cx, springY, archR, Math.PI, 0);
+    ctx.lineTo(bayX + bayW, baseBottom);
+    ctx.lineTo(bayX, baseBottom);
+    ctx.closePath();
+    ctx.fill();
+
+    // Warm glowing Parisian cafe/boutique storefront glass
+    const winPad = 14;
+    const gX = bayX + winPad;
+    const gW = bayW - winPad * 2;
+    const gR = archR - winPad;
+    const shopGrad = ctx.createLinearGradient(gX, springY - gR, gX, baseBottom - 26);
+    shopGrad.addColorStop(0, '#364656');
+    shopGrad.addColorStop(0.42, '#b98548');
+    shopGrad.addColorStop(1, '#e0ac63');
+    ctx.fillStyle = shopGrad;
+    ctx.beginPath();
+    ctx.arc(cx, springY, gR, Math.PI, 0);
+    ctx.lineTo(gX + gW, baseBottom - 26);
+    ctx.lineTo(gX, baseBottom - 26);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gold bistro transom crossbar & brass door mullions
+    ctx.fillStyle = '#d4af5a';
+    ctx.fillRect(gX, springY - 2, gW, 5);
+    ctx.fillStyle = '#1b362b';
+    ctx.fillRect(Math.round(cx - 4), springY, 8, baseBottom - 26 - springY);
+    ctx.fillRect(gX, baseBottom - 30, gW, 6);
+  }
+
+  // Ground stone plinth
+  ctx.fillStyle = '#bfb198';
+  ctx.fillRect(0, size - 16, size, 16);
+
+  return canvas;
+}
+
+function buildParisLimestoneTrimCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(82147);
+
+  // Clean carved cream Lutetian limestone mortar (ZERO windows — for cover blocks, terraces & columns)
+  ctx.fillStyle = '#ccc1ad';
+  ctx.fillRect(0, 0, size, size);
+
+  const rows = 6;
+  const cols = 3;
+  const rowH = size / rows;
+  const colW = size / cols;
+  const gap = 4;
+  const stones = ['#ece4d5', '#e4dac8', '#f1eadc', '#ded3bf'];
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? colW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset + gap * 0.5;
+      const y = r * rowH + gap * 0.5;
+      const w = colW - gap;
+      const h = rowH - gap;
+
+      ctx.fillStyle = stones[Math.floor(rand() * stones.length)] ?? '#ece4d5';
+      ctx.fillRect(x, y, w, h);
+
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.42)';
+      ctx.fillRect(x + 2, y + 2, w - 4, 3);
+      ctx.fillStyle = 'rgba(118, 106, 88, 0.20)';
+      ctx.fillRect(x + 2, y + h - 3, w - 4, 2);
+
+      for (let s = 0; s < 10; s++) {
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 250, 242, 0.22)' : 'rgba(136, 122, 102, 0.10)';
+        ctx.fillRect(x + 6 + rand() * (w - 14), y + 6 + rand() * (h - 14), 4 + rand() * 6, 2);
+      }
+    }
+  }
+
+  return canvas;
+}
+
+function buildParisPlazaLimestoneCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(66419);
+
+  // Clean cream Lutetian limestone plaza & terrace paving mortar
+  ctx.fillStyle = '#c4b8a2';
+  ctx.fillRect(0, 0, size, size);
+
+  const tiles = 4;
+  const tileSize = size / tiles;
+  const gap = 4;
+  const slabs = ['#ece4d3', '#e5dcc9', '#f1eadc', '#dfd5c0'];
+
+  for (let r = 0; r < tiles; r++) {
+    for (let c = 0; c < tiles; c++) {
+      const x = c * tileSize + gap * 0.5;
+      const y = r * tileSize + gap * 0.5;
+      const w = tileSize - gap;
+      const h = tileSize - gap;
+
+      ctx.fillStyle = slabs[(r * 3 + c * 5 + Math.floor(rand() * 2)) % slabs.length] ?? '#ece4d3';
+      ctx.fillRect(x, y, w, h);
+
+      // Subtle inner dressed limestone border band
+      ctx.strokeStyle = 'rgba(176, 164, 142, 0.26)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 8, y + 8, w - 16, h - 16);
+
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.36)';
+      ctx.fillRect(x + 2, y + 2, w - 4, 3);
+      ctx.fillStyle = 'rgba(110, 98, 82, 0.16)';
+      ctx.fillRect(x + 2, y + h - 3, w - 4, 2);
+
+      for (let s = 0; s < 14; s++) {
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 252, 244, 0.18)' : 'rgba(130, 118, 98, 0.09)';
+        ctx.fillRect(x + 8 + rand() * (w - 18), y + 8 + rand() * (h - 18), 3 + rand() * 6, 2);
+      }
+    }
+  }
+
+  return canvas;
+}
+
 function buildParisCobblestoneCanvas(): HTMLCanvasElement {
   const size = 512;
   const [canvas, ctx] = makeCanvas(size, size);
   const rand = createRng(51903);
 
-  // Warm Parisian gray-taupe mortar base
-  ctx.fillStyle = '#58534e';
+  // Cool Parisian slate-grey granite mortar base (no monotone orange/taupe!)
+  ctx.fillStyle = '#3f444c';
   ctx.fillRect(0, 0, size, size);
 
-  // Parisian paves arranged in gentle fan-arc / staggered stone courses
+  // Parisian granite paves arranged in gentle fan-arc / staggered stone courses
   const rows = 12;
   const cols = 8;
   const rowH = size / rows;
   const colW = size / cols;
   const gap = 3;
-  const tones = ['#7d766e', '#867f77', '#736d66', '#8d867d', '#79736b', '#837c73'];
+  const tones = ['#6d737d', '#787e89', '#626872', '#828894', '#686e78', '#727984'];
 
   for (let r = 0; r < rows; r++) {
     const stagger = (r % 2) * (colW * 0.5);
     for (let c = -1; c <= cols; c++) {
-      const waveY = Math.sin(((c * colW + stagger) / size) * Math.PI * 2) * 5;
+      const waveY = Math.sin(((c * colW + stagger) / size) * Math.PI * 2) * 4;
       const x = c * colW + stagger + gap * 0.5;
       const y = r * rowH + waveY + gap * 0.5;
       const w = colW - gap;
       const h = rowH - gap;
 
-      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#7d766e';
+      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#6d737d';
       ctx.fillRect(x, y, w, h);
 
-      // Soft warm crown highlight & mortar edge shadow
-      ctx.fillStyle = 'rgba(248, 240, 228, 0.10)';
+      // Cool mineral crown highlight & crisp slate mortar shadow
+      ctx.fillStyle = 'rgba(225, 232, 242, 0.13)';
       ctx.fillRect(x + 2, y + 2, w - 4, 3);
-      ctx.fillStyle = 'rgba(32, 28, 26, 0.16)';
+      ctx.fillStyle = 'rgba(22, 26, 32, 0.22)';
       ctx.fillRect(x + 2, y + h - 3, w - 4, 3);
     }
   }
@@ -1991,6 +2309,286 @@ function buildWoodBumpCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+function buildNyRooftopBasaltCanvas(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(91309);
+
+  // Deep obsidian-slate tar & basalt mortar base
+  ctx.fillStyle = '#0f1218';
+  ctx.fillRect(0, 0, size, size);
+
+  const cells = 4;
+  const cellSize = size / cells;
+  const tones = ['#1a1f28', '#1e242e', '#171b23', '#202631', '#151921'];
+
+  for (let r = 0; r < cells; r++) {
+    for (let c = 0; c < cells; c++) {
+      const x = c * cellSize + 3;
+      const y = r * cellSize + 3;
+      const s = cellSize - 6;
+
+      ctx.fillStyle = tones[Math.floor(rand() * tones.length)] ?? '#1a1f28';
+      ctx.fillRect(x, y, s, s);
+
+      // Subtle tar-slate mineral fleck (low-contrast so gameplay silhouettes stay crisp)
+      for (let i = 0; i < 24; i++) {
+        const sx = x + 4 + rand() * (s - 10);
+        const sy = y + 4 + rand() * (s - 10);
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(203, 213, 225, 0.04)' : 'rgba(6, 8, 12, 0.16)';
+        ctx.fillRect(sx, sy, 4 + rand() * 8, 3 + rand() * 6);
+      }
+
+      // Crisp pale-silver highlight bevel on top/left slab edges & dark shadow on bottom/right
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.08)';
+      ctx.fillRect(x, y, s, 2);
+      ctx.fillRect(x, y, 2, s);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fillRect(x, y + s - 2, s, 2);
+      ctx.fillRect(x + s - 2, y, 2, s);
+
+      // Subtle Art Deco inner border seam
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 12, y + 12, s - 24, s - 24);
+    }
+  }
+
+  return canvas;
+}
+
+function buildNyDecoParapetCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+
+  // Pale alabaster white-marble base
+  ctx.fillStyle = '#e8edf3';
+  ctx.fillRect(0, 0, size, size);
+
+  // Brushed silver upper & lower bands
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, size, 32);
+  ctx.fillRect(0, size - 32, size, 32);
+
+  // Crisp obsidian-black Art Deco horizontal pinstripes
+  ctx.fillStyle = '#141820';
+  ctx.fillRect(0, 32, size, 6);
+  ctx.fillRect(0, size - 38, size, 6);
+
+  // Geometric Art Deco chevron frieze along center band
+  const step = 32;
+  ctx.strokeStyle = '#1a1f29';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'square';
+  for (let x = -step; x <= size + step; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, size * 0.5 + 22);
+    ctx.lineTo(x + step * 0.5, size * 0.5 - 22);
+    ctx.lineTo(x + step, size * 0.5 + 22);
+    ctx.stroke();
+  }
+
+  // Fine white-marble specular highlight along chevron ridge
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  for (let x = -step; x <= size + step; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, size * 0.5 + 14);
+    ctx.lineTo(x + step * 0.5, size * 0.5 - 30);
+    ctx.lineTo(x + step, size * 0.5 + 14);
+    ctx.stroke();
+  }
+
+  return canvas;
+}
+
+function buildNyDecoFacadeCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+
+  // Deep obsidian-charcoal Art Deco architectural panel
+  ctx.fillStyle = '#181c24';
+  ctx.fillRect(0, 0, size, size);
+
+  // Brushed-chrome top stepped parapet crown & chevron frieze
+  ctx.fillStyle = '#dce3ec';
+  ctx.fillRect(0, 0, size, 24);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(0, 24, size, 8);
+
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 4;
+  for (let x = 0; x < size; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 58);
+    ctx.lineTo(x + 16, 40);
+    ctx.lineTo(x + 32, 58);
+    ctx.stroke();
+  }
+
+  // Vertical Art Deco fluted chrome ribs & riveted charcoal bays
+  const cols = 4;
+  const colW = size / cols;
+  for (let c = 0; c < cols; c++) {
+    const x = c * colW;
+    const ribGrad = ctx.createLinearGradient(x, 0, x + 12, 0);
+    ribGrad.addColorStop(0, '#475569');
+    ribGrad.addColorStop(0.5, '#e2e8f0');
+    ribGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = ribGrad;
+    ctx.fillRect(x, 66, 12, size - 96);
+
+    // Recessed charcoal panel with subtle silver pinstripe
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 18, 76, colW - 24, size - 114);
+  }
+
+  // Pale alabaster marble base plinth
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, size - 26, size, 26);
+  ctx.fillStyle = '#0f1218';
+  ctx.fillRect(0, size - 30, size, 4);
+
+  return canvas;
+}
+
+function buildNySteamGrateCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+
+  // Deep gunmetal pit background
+  ctx.fillStyle = '#0c0f14';
+  ctx.fillRect(0, 0, size, size);
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // Radial steampunk turbine fan blades
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    const bladeGrad = ctx.createLinearGradient(0, -14, 0, 14);
+    bladeGrad.addColorStop(0, '#e2e8f0');
+    bladeGrad.addColorStop(0.5, '#64748b');
+    bladeGrad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = bladeGrad;
+    ctx.fillRect(22, -10, 86, 18);
+    ctx.restore();
+  }
+
+  // Concentric brushed-chrome turbine rings
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 106, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 72, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Center riveted chrome turbine hub
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Outer gunmetal plate border with chrome corner rivets
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, size - 14, size - 14);
+  ctx.fillStyle = '#f1f5f9';
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(ang) * 106, cy + Math.sin(ang) * 106, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return canvas;
+}
+
+function buildNySkybridgeDeckCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+
+  // Riveted black-iron steel catwalk deck
+  ctx.fillStyle = '#141820';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle steel diamond-plate cross-ribs
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.14)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < size; y += 32) {
+    for (let x = 0; x < size; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x + 8, y + 16);
+      ctx.lineTo(x + 16, y + 8);
+      ctx.lineTo(x + 24, y + 16);
+      ctx.lineTo(x + 16, y + 24);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  // Brushed silver Art Deco border rails & rivets
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 0, size, 14);
+  ctx.fillRect(0, size - 14, size, 14);
+  ctx.fillStyle = '#ffffff';
+  for (let x = 16; x < size; x += 32) {
+    ctx.fillRect(x - 2, 5, 4, 4);
+    ctx.fillRect(x - 2, size - 9, 4, 4);
+  }
+
+  return canvas;
+}
+
+function buildNyDecoAwningCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+
+  const stripes = 6;
+  const stripeW = size / stripes;
+  for (let i = 0; i < stripes; i++) {
+    const x = i * stripeW;
+    ctx.fillStyle = i % 2 === 0 ? '#11151d' : '#f1f5f9';
+    ctx.fillRect(x, 0, stripeW, size);
+
+    const ribGrad = ctx.createLinearGradient(x, 0, x + stripeW, 0);
+    ribGrad.addColorStop(0, 'rgba(0, 0, 0, 0.18)');
+    ribGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)');
+    ribGrad.addColorStop(1, 'rgba(0, 0, 0, 0.18)');
+    ctx.fillStyle = ribGrad;
+    ctx.fillRect(x, 0, stripeW, size);
+  }
+
+  // Silver Art Deco chevron valance trim
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, size - 32, size, 8);
+  ctx.fillStyle = '#11151d';
+  ctx.fillRect(0, size - 24, size, 24);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 3;
+  for (let x = 0; x < size; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, size - 6);
+    ctx.lineTo(x + 16, size - 20);
+    ctx.lineTo(x + 32, size - 6);
+    ctx.stroke();
+  }
+
+  return canvas;
+}
+
 export function createAlleyTextures(
   maxAnisotropy = 4,
   lowPower = false
@@ -2032,6 +2630,10 @@ export function createAlleyTextures(
       canalEmeraldWater: null,
       muranoGlass: null,
       haussmannLimestone: null,
+      haussmannRoseSand: null,
+      haussmannArcade: null,
+      parisLimestoneTrim: null,
+      parisPlazaLimestone: null,
       zincMansard: null,
       parisBistroAwningRed: null,
       parisBistroAwningGreen: null,
@@ -2043,6 +2645,12 @@ export function createAlleyTextures(
       venetianOchre: null,
       piazzaInlay: null,
       canalBed: null,
+      nyRooftopBasalt: null,
+      nyDecoParapet: null,
+      nyDecoFacade: null,
+      nySteamGrate: null,
+      nySkybridgeDeck: null,
+      nyDecoAwning: null,
       stuccoBump: null,
       stoneBump: null,
       roofBump: null,
@@ -2142,11 +2750,15 @@ export function createAlleyTextures(
   const canalEmeraldWater = makeWebP(buildCanalEmeraldWaterCanvas(), 3, 18);
   const muranoGlass = makeWebP(buildMuranoGlassCanvas(), 1, 1);
   const haussmannLimestone = makeWebP(buildHaussmannLimestoneCanvas(), 2, 1.4);
+  const haussmannRoseSand = makeWebP(buildHaussmannRoseSandCanvas(), 2, 1.4);
+  const haussmannArcade = makeWebP(buildHaussmannArcadeCanvas(), 2, 1.4);
+  const parisLimestoneTrim = makeWebP(buildParisLimestoneTrimCanvas(), 2, 2);
+  const parisPlazaLimestone = makeWebP(buildParisPlazaLimestoneCanvas(), 14, 14);
   const zincMansard = makeWebP(buildZincMansardCanvas(), 3, 2);
   const parisBistroAwningRed = make(buildParisBistroAwningCanvas('#8f1d2c', 'CAFÉ • BISTRO'), 2, 1);
   const parisBistroAwningGreen = make(buildParisBistroAwningCanvas('#1c4a35', 'BRASSERIE'), 2, 1);
   const smoothRampStep = make(buildSmoothRampStepCanvas(), 1, 2);
-  const parisCobblestone = makeWebP(buildParisCobblestoneCanvas(), 18, 18);
+  const parisCobblestone = makeWebP(buildParisCobblestoneCanvas(), 28, 28);
   const marbleCheckerboard = makeWebP(buildMarbleCheckerboardCanvas(), 14, 14);
 
   // 3A Venice Map Redesign diffuse + linear bump maps
@@ -2177,6 +2789,12 @@ export function createAlleyTextures(
   );
   const piazzaInlay = makeWebP(buildPiazzaInlayCanvas(), 16, 16);
   const canalBed = makeWebP(buildCanalBedCanvas(), 4, 18);
+  const nyRooftopBasalt = makeWebP(buildNyRooftopBasaltCanvas(), 14, 14);
+  const nyDecoParapet = makeWebP(buildNyDecoParapetCanvas(), 6, 1);
+  const nyDecoFacade = makeWebP(buildNyDecoFacadeCanvas(), 2, 1.4);
+  const nySteamGrate = makeWebP(buildNySteamGrateCanvas(), 1, 1);
+  const nySkybridgeDeck = makeWebP(buildNySkybridgeDeckCanvas(), 3, 2);
+  const nyDecoAwning = make(buildNyDecoAwningCanvas(), 2, 1);
 
   const stuccoBump = lowPower ? null : makeBump(buildStuccoBumpCanvas(), 2, 1.2);
   const stoneBump = lowPower ? null : makeBump(buildStoneBumpCanvas(), 24, 24);
@@ -2219,6 +2837,10 @@ export function createAlleyTextures(
     canalEmeraldWater,
     muranoGlass,
     haussmannLimestone,
+    haussmannRoseSand,
+    haussmannArcade,
+    parisLimestoneTrim,
+    parisPlazaLimestone,
     zincMansard,
     parisBistroAwningRed,
     parisBistroAwningGreen,
@@ -2230,6 +2852,12 @@ export function createAlleyTextures(
     venetianOchre,
     piazzaInlay,
     canalBed,
+    nyRooftopBasalt,
+    nyDecoParapet,
+    nyDecoFacade,
+    nySteamGrate,
+    nySkybridgeDeck,
+    nyDecoAwning,
     stuccoBump,
     stoneBump,
     roofBump,

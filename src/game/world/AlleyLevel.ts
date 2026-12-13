@@ -326,6 +326,10 @@ type SurfaceMat = THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE
 
 interface WorldMaterials {
   campoFloor: SurfaceMat;
+  parisFloor: SurfaceMat;
+  parisPlazaFloor: SurfaceMat;
+  parisLimestoneTrim: SurfaceMat;
+  parisStep: SurfaceMat;
   piazzaInlay: SurfaceMat;
   canalBed: SurfaceMat;
   canalEmbankment: SurfaceMat;
@@ -341,6 +345,8 @@ interface WorldMaterials {
   plasterCream: SurfaceMat;
   plasterRose: SurfaceMat;
   haussmann: SurfaceMat;
+  haussmannSand: SurfaceMat;
+  haussmannArcade: SurfaceMat;
   zincMansard: SurfaceMat;
   roofTile: SurfaceMat;
   woodCrate: SurfaceMat;
@@ -349,6 +355,10 @@ interface WorldMaterials {
   awningRed: SurfaceMat;
   awningTeal: SurfaceMat;
   awningOlive: SurfaceMat;
+  parisAwningRed: SurfaceMat;
+  parisAwningGreen: SurfaceMat;
+  parisIronGreen: SurfaceMat;
+  parisLampGlow: THREE.MeshBasicMaterial;
   copperMirror: SurfaceMat;
   copperTrim: SurfaceMat;
   brass: SurfaceMat;
@@ -373,6 +383,13 @@ interface WorldMaterials {
   steelGirder: SurfaceMat;
   hvacSteel: SurfaceMat;
   safetyYellow: SurfaceMat;
+  nyChrome: SurfaceMat;
+  nyDecoParapet: SurfaceMat;
+  nyDecoFacade: SurfaceMat;
+  nySteamGrate: SurfaceMat;
+  nySkybridgeDeck: SurfaceMat;
+  nyDecoAwning: SurfaceMat;
+  nyWhiteLight: THREE.MeshBasicMaterial;
   steamPlume: THREE.MeshBasicMaterial;
   chandelierGlow: THREE.MeshBasicMaterial;
   chandelierHalo: THREE.MeshBasicMaterial;
@@ -466,13 +483,6 @@ export class AlleyLevel {
   private fountainJets: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
   private updraftRibbons: Array<{ mesh: THREE.Mesh; baseX: number; baseY: number; baseZ: number }> = [];
   private bottleClusters: THREE.Group[] = [];
-
-  private dioramaPigeonGroup: THREE.Group | null = null;
-  private dioramaPlinthGroup: THREE.Group | null = null;
-  private dioramaShoeMat: THREE.MeshStandardMaterial | null = null;
-  private dioramaScarfMat: THREE.MeshStandardMaterial | null = null;
-  private dioramaBaseY: number = 6.78;
-  private dioramaBaseYaw: number = 0;
 
   private animClock: number = 0;
   private disposed = false;
@@ -623,26 +633,11 @@ export class AlleyLevel {
   }
 
   public setDioramaVisible(visible: boolean): void {
-    if (this.dioramaPigeonGroup) {
-      this.dioramaPigeonGroup.visible = visible;
-    }
-    if (this.dioramaPlinthGroup) {
-      this.dioramaPlinthGroup.visible = visible;
-    }
+    void visible;
   }
 
   public setDioramaFinish(finish: WardrobeFinish): void {
-    if (!this.dioramaShoeMat || !this.dioramaScarfMat) return;
-    if (finish === 'oro') {
-      this.dioramaShoeMat.color.setHex(0xfbbf24);
-      this.dioramaScarfMat.color.setHex(0xd97706);
-    } else if (finish === 'verde') {
-      this.dioramaShoeMat.color.setHex(0x10b981);
-      this.dioramaScarfMat.color.setHex(0x0f766e);
-    } else {
-      this.dioramaShoeMat.color.setHex(0xe74c3c);
-      this.dioramaScarfMat.color.setHex(0xd95d39);
-    }
+    void finish;
   }
 
   public triggerAwningBounce(padId: string): void {
@@ -803,13 +798,6 @@ export class AlleyLevel {
         }
       }
     }
-
-    if (this.dioramaPigeonGroup && this.dioramaPigeonGroup.visible) {
-      this.dioramaPigeonGroup.position.y =
-        this.dioramaBaseY + Math.abs(Math.sin(this.animClock * 2.4)) * 0.03;
-      this.dioramaPigeonGroup.rotation.y =
-        this.dioramaBaseYaw + Math.sin(this.animClock * 0.7) * 0.18;
-    }
   }
 
   public dispose(): void {
@@ -857,11 +845,6 @@ export class AlleyLevel {
     this.fizzCoolers.length = 0;
     this.targetProps.length = 0;
     this.spawnPoints.length = 0;
-    this.dioramaPigeonGroup = null;
-    this.dioramaPlinthGroup = null;
-    this.dioramaShoeMat = null;
-    this.dioramaScarfMat = null;
-    this.dioramaBaseYaw = 0;
     this.debugOverlayGroup = null;
 
     this.colliderSet.bankWalls.length = 0;
@@ -1242,6 +1225,31 @@ export class AlleyLevel {
         bumpMap: stoneBump,
         bumpScale: 0.05,
       }),
+      parisFloor: std(0x6e747e, this.textures.parisCobblestone, {
+        tintColor: 0xe8edf4,
+        roughness: 0.78,
+        metalness: 0.04,
+        bumpMap: stoneBump,
+        bumpScale: 0.05,
+      }),
+      parisPlazaFloor: std(0xece4d3, this.textures.parisPlazaLimestone, {
+        roughness: 0.68,
+        metalness: 0.04,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
+      parisLimestoneTrim: std(0xece4d5, this.textures.parisLimestoneTrim, {
+        roughness: 0.64,
+        metalness: 0.04,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
+      parisStep: std(0xded2bc, this.textures.smoothRampStep, {
+        roughness: 0.68,
+        metalness: 0.04,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
       piazzaInlay: std(0xe6dcc8, this.textures.piazzaInlay, {
         roughness: 0.72,
         metalness: 0.05,
@@ -1352,6 +1360,18 @@ export class AlleyLevel {
         bumpMap: stoneBump,
         bumpScale: 0.04,
       }),
+      haussmannSand: std(0xdec9b4, this.textures.haussmannRoseSand, {
+        roughness: 0.78,
+        metalness: 0.03,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
+      haussmannArcade: std(0xe5dccb, this.textures.haussmannArcade, {
+        roughness: 0.74,
+        metalness: 0.04,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
       zincMansard: std(0x4b5661, this.textures.zincMansard, {
         roughness: 0.48,
         metalness: 0.52,
@@ -1394,6 +1414,19 @@ export class AlleyLevel {
         roughness: 0.84,
         metalness: 0.02,
       }),
+      parisAwningRed: std(0xffffff, this.textures.parisBistroAwningRed, {
+        roughness: 0.82,
+        metalness: 0.02,
+      }),
+      parisAwningGreen: std(0xffffff, this.textures.parisBistroAwningGreen, {
+        roughness: 0.82,
+        metalness: 0.02,
+      }),
+      parisIronGreen: std(0x1b4332, null, {
+        roughness: 0.42,
+        metalness: 0.62,
+      }),
+      parisLampGlow: this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffe49e })),
       copperMirror: std(GameConfig.colors.copperMirror, this.textures.copperMirror, {
         roughness: 0.1,
         metalness: 0.92,
@@ -1480,31 +1513,62 @@ export class AlleyLevel {
         emissive: 0x10b981,
         emissiveIntensity: 0.35,
       }),
-      rooftopDeck: std(0x282d38, null, {
-        roughness: 0.88,
-        metalness: 0.06,
+      rooftopDeck: std(0xffffff, this.textures.nyRooftopBasalt, {
+        roughness: 0.82,
+        metalness: 0.08,
+        bumpMap: stoneBump,
+        bumpScale: 0.045,
+      }),
+      steelGirder: std(0x1b2029, null, {
+        roughness: 0.34,
+        metalness: 0.82,
+      }),
+      hvacSteel: std(0xcbd5e1, null, {
+        roughness: 0.24,
+        metalness: 0.86,
+      }),
+      safetyYellow: std(0xf8fafc, null, {
+        roughness: 0.18,
+        metalness: 0.15,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.85,
+      }),
+      nyChrome: std(0xe2e8f0, null, {
+        roughness: 0.16,
+        metalness: 0.9,
+        emissive: 0x1e293b,
+        emissiveIntensity: 0.12,
+      }),
+      nyDecoParapet: std(0xffffff, this.textures.nyDecoParapet, {
+        roughness: 0.44,
+        metalness: 0.24,
+        bumpMap: stoneBump,
+        bumpScale: 0.03,
+      }),
+      nyDecoFacade: std(0xffffff, this.textures.nyDecoFacade, {
+        roughness: 0.42,
+        metalness: 0.56,
         bumpMap: stoneBump,
         bumpScale: 0.04,
       }),
-      steelGirder: std(0x374151, null, {
-        roughness: 0.38,
-        metalness: 0.72,
+      nySteamGrate: std(0xffffff, this.textures.nySteamGrate, {
+        roughness: 0.32,
+        metalness: 0.78,
       }),
-      hvacSteel: std(0x8894a4, null, {
-        roughness: 0.44,
-        metalness: 0.56,
+      nySkybridgeDeck: std(0xffffff, this.textures.nySkybridgeDeck, {
+        roughness: 0.34,
+        metalness: 0.78,
       }),
-      safetyYellow: std(0xf59e0b, null, {
-        roughness: 0.46,
-        metalness: 0.18,
-        emissive: 0x92400e,
-        emissiveIntensity: 0.22,
+      nyDecoAwning: std(0xffffff, this.textures.nyDecoAwning, {
+        roughness: 0.72,
+        metalness: 0.08,
       }),
+      nyWhiteLight: this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff })),
       steamPlume: this.trackMat(
         new THREE.MeshBasicMaterial({
-          color: 0xf1f5f9,
+          color: 0xffffff,
           transparent: true,
-          opacity: 0.38,
+          opacity: 0.58,
           side: THREE.DoubleSide,
           depthWrite: false,
         })
@@ -1791,9 +1855,11 @@ export class AlleyLevel {
     this.buildWallsAndElevated(bp, mat);
     this.buildBridgesAndPads(bp, mat);
     this.buildProps(bp, mat);
+    if (bp.id === 'paris') {
+      this.buildParisStreetDetails(bp, mat);
+    }
     this.buildPerimeterAndBackdrop(bp, mat);
     this.buildDistrictsAndSpawns(bp);
-    this.buildDioramaHeroPigeon(bp, mat);
     this.buildDebugOverlay(bp);
   }
 
@@ -2066,10 +2132,7 @@ export class AlleyLevel {
     // 5. Districts, unobstructed walkable spawns, and 20 outer perimeter gates
     this.buildDistrictsAndSpawns(bp);
 
-    // 6. Diorama Hero Pigeon on Ponte di Rialto open East crest
-    this.buildDioramaHeroPigeon(bp, mat);
-
-    // 7. Batch static visual meshes (and proxy-swap static collider visuals) to <240 draw calls
+    // 6. Batch static visual meshes (and proxy-swap static collider visuals) to <240 draw calls
     this.batchStaticVisualMeshes(mat.proxy);
 
     // 8. Wireframe debug overlay for all arenaBoxes & hazardZones (toggled via F9 / F2)
@@ -2214,10 +2277,6 @@ export class AlleyLevel {
       }
     };
 
-    protectAncestors(this.dioramaPigeonGroup);
-    protectSubtree(this.dioramaPigeonGroup);
-    protectAncestors(this.dioramaPlinthGroup);
-    protectSubtree(this.dioramaPlinthGroup);
     protectAncestors(this.debugOverlayGroup);
     protectSubtree(this.debugOverlayGroup);
 
@@ -2535,7 +2594,9 @@ export class AlleyLevel {
       const floorMat =
         bp.id === 'newyork'
           ? mat.rooftopDeck
-          : mat.campoFloor;
+          : bp.id === 'paris'
+            ? mat.parisFloor
+            : mat.campoFloor;
 
       this.addBoxCollider(`land_slab_${i}`, cx, -slabDepth, cz, w, slabDepth, d, floorMat, {
         isBankWall: true,
@@ -2548,39 +2609,60 @@ export class AlleyLevel {
         castShadow: false,
       });
 
-      // In New York, extrude skyscraper shaft walls downward under each rooftop cluster
+      // In New York, extrude Art Deco skyscraper shaft walls downward & add stepped marble-chrome parapets
       if (bp.id === 'newyork') {
         const shaftH = 24.0;
         const shaftBody = new THREE.Mesh(
           this.getBoxGeo(Math.max(1, w - 0.12), shaftH, Math.max(1, d - 0.12)),
-          mat.steelGirder
+          mat.nyDecoFacade
         );
         shaftBody.position.set(cx, -slabDepth - shaftH * 0.5, cz);
         this.rootGroup.add(shaftBody);
 
-        // Concrete rooftop parapet coping trim along open abyss edges (flush 0.16m curb, zero snag)
-        const curbMat = mat.hvacSteel;
-        const curbN = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.24), curbMat);
-        curbN.position.set(cx, 0.08, cz - d * 0.5 + 0.12);
-        const curbS = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.24), curbMat);
-        curbS.position.set(cx, 0.08, cz + d * 0.5 - 0.12);
-        const curbW = new THREE.Mesh(this.getBoxGeo(0.24, 0.16, d), curbMat);
-        curbW.position.set(cx - w * 0.5 + 0.12, 0.08, cz);
-        const curbE = new THREE.Mesh(this.getBoxGeo(0.24, 0.16, d), curbMat);
-        curbE.position.set(cx + w * 0.5 - 0.12, 0.08, cz);
-        this.rootGroup.add(curbN, curbS, curbW, curbE);
+        // Pale white-marble & brushed-silver Art Deco stepped parapet coping with chevron trim (flush, zero snag)
+        const parapetMat = mat.nyDecoParapet;
+        const chromeCapMat = mat.nyChrome;
+        const curbN = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.32), parapetMat);
+        curbN.position.set(cx, 0.08, cz - d * 0.5 + 0.16);
+        const curbS = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.32), parapetMat);
+        curbS.position.set(cx, 0.08, cz + d * 0.5 - 0.16);
+        const curbW = new THREE.Mesh(this.getBoxGeo(0.32, 0.16, d), parapetMat);
+        curbW.position.set(cx - w * 0.5 + 0.16, 0.08, cz);
+        const curbE = new THREE.Mesh(this.getBoxGeo(0.32, 0.16, d), parapetMat);
+        curbE.position.set(cx + w * 0.5 - 0.16, 0.08, cz);
+
+        const capN = new THREE.Mesh(this.getBoxGeo(w + 0.1, 0.06, 0.18), chromeCapMat);
+        capN.position.set(cx, 0.18, cz - d * 0.5 + 0.09);
+        const capS = new THREE.Mesh(this.getBoxGeo(w + 0.1, 0.06, 0.18), chromeCapMat);
+        capS.position.set(cx, 0.18, cz + d * 0.5 - 0.09);
+        const capW = new THREE.Mesh(this.getBoxGeo(0.18, 0.06, d + 0.1), chromeCapMat);
+        capW.position.set(cx - w * 0.5 + 0.09, 0.18, cz);
+        const capE = new THREE.Mesh(this.getBoxGeo(0.18, 0.06, d + 0.1), chromeCapMat);
+        capE.position.set(cx + w * 0.5 - 0.09, 0.18, cz);
+        this.rootGroup.add(curbN, curbS, curbW, curbE, capN, capS, capW, capE);
+
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const cornerStone = new THREE.Mesh(this.getBoxGeo(0.56, 0.24, 0.56), parapetMat);
+            cornerStone.position.set(cx + sx * (w * 0.5 - 0.28), 0.12, cz + sz * (d * 0.5 - 0.28));
+            const cornerLight = new THREE.Mesh(this.getBoxGeo(0.22, 0.08, 0.22), mat.nyWhiteLight);
+            cornerLight.position.set(cx + sx * (w * 0.5 - 0.28), 0.26, cz + sz * (d * 0.5 - 0.28));
+            this.rootGroup.add(cornerStone, cornerLight);
+          }
+        }
       }
     }
 
     // Visual overlays for special floor types (BISTRO_TERRACE, MARBLE_PLAZA, ALTAR_DAIS)
     const bistroRects = this.mergeRects(bp, (c) => c === 'BISTRO_TERRACE');
+    const bistroMat = bp.id === 'paris' ? mat.parisPlazaFloor : mat.bistroFloor;
     for (let i = 0; i < bistroRects.length; i++) {
       const r = bistroRects[i];
       const w = r.gw * ts;
       const d = r.gd * ts;
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
-      this.addBoxCollider(`bistro_terrace_${i}`, cx, 0, cz, w, 0.08, d, mat.bistroFloor, {
+      this.addBoxCollider(`bistro_terrace_${i}`, cx, 0, cz, w, 0.08, d, bistroMat, {
         isBankWall: false,
         isLowProp: true,
         isWalkable: true,
@@ -2604,19 +2686,26 @@ export class AlleyLevel {
     }
 
     const daisRects = this.mergeRects(bp, (c) => c === 'ALTAR_DAIS');
+    const daisBaseMat =
+      bp.id === 'newyork'
+        ? mat.nyDecoParapet
+        : bp.id === 'paris'
+          ? mat.parisLimestoneTrim
+          : mat.istrian;
+    const daisTopMat = bp.id === 'newyork' ? mat.rooftopDeck : mat.marbleFloor;
     for (let i = 0; i < daisRects.length; i++) {
       const r = daisRects[i];
       const w = r.gw * ts;
       const d = r.gd * ts;
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
-      this.addBoxCollider(`altar_dais_low_${i}`, cx, 0, cz, w, 0.18, d, mat.istrian, {
+      this.addBoxCollider(`altar_dais_low_${i}`, cx, 0, cz, w, 0.18, d, daisBaseMat, {
         isBankWall: false,
         isLowProp: true,
         isWalkable: true,
         district: 'plaza',
       });
-      this.addBoxCollider(`altar_dais_top_${i}`, cx, 0.18, cz, Math.max(1, w - 0.8), 0.18, Math.max(1, d - 0.8), mat.marbleFloor, {
+      this.addBoxCollider(`altar_dais_top_${i}`, cx, 0.18, cz, Math.max(1, w - 0.8), 0.18, Math.max(1, d - 0.8), daisTopMat, {
         isBankWall: false,
         isLowProp: true,
         isWalkable: true,
@@ -2816,7 +2905,7 @@ export class AlleyLevel {
       const d = r.gd * ts;
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
-      this.addBoxCollider(`metro_pit_floor_${i}`, cx, -1.2, cz, w, 0.3, d, mat.zincMansard, {
+      this.addBoxCollider(`metro_pit_floor_${i}`, cx, -1.2, cz, w, 0.3, d, mat.iron, {
         isBankWall: false,
         isLowProp: false,
         isWalkable: true,
@@ -2841,29 +2930,58 @@ export class AlleyLevel {
       }
     }
 
-    // 3b. New York STEAM_VENT pads (visible steel vent stack + rising white steam plumes)
+    // 3b. New York STEAM_VENT pads (riveted gunmetal-and-chrome steampunk turbine vents + pressure gauges + dense white steam plumes)
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         if (this.getTile(bp, gx, gz) !== 'STEAM_VENT') continue;
         const cx = this.tileCenterX(bp, gx);
         const cz = this.tileCenterZ(bp, gz);
 
-        // Flush steel louver vent plate (zero toe-snag) + twin side exhaust stacks
-        const plate = new THREE.Mesh(this.getBoxGeo(ts * 0.72, 0.08, ts * 0.72), mat.steelGirder);
+        // Flush riveted gunmetal-and-chrome turbine grate (zero toe-snag) + stepped chrome collar
+        const plate = new THREE.Mesh(this.getBoxGeo(ts * 0.72, 0.08, ts * 0.72), mat.nySteamGrate);
         plate.position.set(cx, 0.04, cz);
-        const rim = new THREE.Mesh(this.getBoxGeo(ts * 0.78, 0.06, ts * 0.78), mat.safetyYellow);
-        rim.position.set(cx, 0.02, cz);
-        const stackA = new THREE.Mesh(
-          this.trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 0.95, 8)),
-          mat.hvacSteel
+        const rim = new THREE.Mesh(this.getBoxGeo(ts * 0.8, 0.05, ts * 0.8), mat.nyChrome);
+        rim.position.set(cx, 0.025, cz);
+        const glowRing = new THREE.Mesh(
+          this.trackGeo(new THREE.RingGeometry(ts * 0.25, ts * 0.29, 20)),
+          mat.nyWhiteLight
         );
-        stackA.position.set(cx - ts * 0.34, 0.47, cz - ts * 0.34);
-        const stackB = new THREE.Mesh(
-          this.trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 0.95, 8)),
-          mat.hvacSteel
-        );
-        stackB.position.set(cx + ts * 0.34, 0.47, cz + ts * 0.34);
-        this.rootGroup.add(rim, plate, stackA, stackB);
+        glowRing.rotation.x = -Math.PI / 2;
+        glowRing.position.set(cx, 0.085, cz);
+
+        // Twin riveted steampunk exhaust pipes + chrome pressure gauges at opposite corners
+        const pipeGeo = this.trackGeo(new THREE.CylinderGeometry(0.16, 0.2, 0.92, 10));
+        const collarGeo = this.trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 10));
+        const gaugeCaseGeo = this.trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 12));
+        const gaugeFaceGeo = this.trackGeo(new THREE.CircleGeometry(0.14, 12));
+
+        for (const [ox, oz] of [
+          [-ts * 0.36, -ts * 0.36],
+          [ts * 0.36, ts * 0.36],
+        ] as const) {
+          const px = cx + ox;
+          const pz = cz + oz;
+          const stack = new THREE.Mesh(pipeGeo, mat.steelGirder);
+          stack.position.set(px, 0.46, pz);
+          const collarLow = new THREE.Mesh(collarGeo, mat.nyChrome);
+          collarLow.position.set(px, 0.18, pz);
+          const collarHigh = new THREE.Mesh(collarGeo, mat.nyChrome);
+          collarHigh.position.set(px, 0.76, pz);
+          const cap = new THREE.Mesh(collarGeo, mat.nyChrome);
+          cap.position.set(px, 0.94, pz);
+
+          // Side-mounted steampunk pressure gauge facing inward
+          const gaugeCase = new THREE.Mesh(gaugeCaseGeo, mat.nyChrome);
+          gaugeCase.rotation.x = Math.PI / 2;
+          gaugeCase.position.set(px, 0.62, pz + (oz < 0 ? 0.2 : -0.2));
+          const gaugeFace = new THREE.Mesh(gaugeFaceGeo, mat.nyWhiteLight);
+          gaugeFace.position.set(px, 0.62, pz + (oz < 0 ? 0.245 : -0.245));
+          if (oz > 0) {
+            gaugeFace.rotation.y = Math.PI;
+          }
+          this.rootGroup.add(stack, collarLow, collarHigh, cap, gaugeCase, gaugeFace);
+        }
+        this.rootGroup.add(rim, plate, glowRing);
 
         this.colliderSet.hazardZones?.push({
           id: `hazard_steam_${gx}_${gz}`,
@@ -2875,21 +2993,32 @@ export class AlleyLevel {
           updraftVelY: 17.5,
         });
 
-        for (let k = 0; k < 5; k++) {
+        // Dense, luminous pure-white steam plumes + vertical steam ribbons
+        for (let k = 0; k < 8; k++) {
           const puff = new THREE.Mesh(
-            this.trackGeo(new THREE.SphereGeometry(0.32 + (k % 2) * 0.14, 7, 6)),
+            this.trackGeo(new THREE.SphereGeometry(0.32 + (k % 3) * 0.14, 8, 6)),
             mat.steamPlume
           );
-          const rx = cx + ((k % 3) - 1) * 0.42;
-          const rz = cz + (Math.floor(k / 3) - 0.5) * 0.45;
-          puff.position.set(rx, 0.3 + k * 0.65, rz);
+          const ang = (k / 8) * Math.PI * 2;
+          const rad = 0.25 + (k % 2) * 0.28;
+          const rx = cx + Math.cos(ang) * rad;
+          const rz = cz + Math.sin(ang) * rad;
+          puff.position.set(rx, 0.25 + k * 0.44, rz);
           this.rootGroup.add(puff);
-          this.updraftRibbons.push({ mesh: puff, baseX: rx, baseY: 0.25, baseZ: rz });
+          this.updraftRibbons.push({ mesh: puff, baseX: rx, baseY: 0.22, baseZ: rz });
+        }
+        for (let s = 0; s < 3; s++) {
+          const jet = new THREE.Mesh(this.getBoxGeo(0.1, 0.95, 0.1), mat.nyWhiteLight);
+          const rx = cx + (s - 1) * 0.42;
+          const rz = cz + (s === 1 ? 0.35 : -0.3);
+          jet.position.set(rx, 0.4, rz);
+          this.rootGroup.add(jet);
+          this.updraftRibbons.push({ mesh: jet, baseX: rx, baseY: 0.18, baseZ: rz });
         }
       }
     }
 
-    // 3c. New York HELIPAD glowing H landing deck overlay
+    // 3c. New York HELIPAD monochrome Art Deco landing deck overlay
     const helipadRects = this.mergeRects(bp, (c) => c === 'HELIPAD');
     for (let i = 0; i < helipadRects.length; i++) {
       const r = helipadRects[i];
@@ -2897,23 +3026,42 @@ export class AlleyLevel {
       const d = r.gd * ts;
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
-      const pad = new THREE.Mesh(this.getBoxGeo(w - 0.4, 0.04, d - 0.4), mat.steelGirder);
+      const pad = new THREE.Mesh(this.getBoxGeo(w - 0.4, 0.04, d - 0.4), mat.rooftopDeck);
       pad.position.set(cx, 0.02, cz);
       pad.receiveShadow = true;
       const ringRadius = Math.min(w, d) * 0.38;
+      const chromeOuter = new THREE.Mesh(
+        this.trackGeo(new THREE.RingGeometry(ringRadius, ringRadius + 0.22, 28)),
+        mat.nyChrome
+      );
+      chromeOuter.rotation.x = -Math.PI / 2;
+      chromeOuter.position.set(cx, 0.044, cz);
       const ring = new THREE.Mesh(
-        this.trackGeo(new THREE.RingGeometry(ringRadius - 0.35, ringRadius, 28)),
-        mat.safetyYellow
+        this.trackGeo(new THREE.RingGeometry(ringRadius - 0.32, ringRadius, 28)),
+        mat.nyWhiteLight
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(cx, 0.045, cz);
-      const hBarL = new THREE.Mesh(this.getBoxGeo(0.55, 0.03, ringRadius * 1.15), mat.safetyYellow);
-      hBarL.position.set(cx - ringRadius * 0.34, 0.045, cz);
-      const hBarR = new THREE.Mesh(this.getBoxGeo(0.55, 0.03, ringRadius * 1.15), mat.safetyYellow);
-      hBarR.position.set(cx + ringRadius * 0.34, 0.045, cz);
-      const hCross = new THREE.Mesh(this.getBoxGeo(ringRadius * 0.68, 0.03, 0.55), mat.safetyYellow);
-      hCross.position.set(cx, 0.045, cz);
-      this.rootGroup.add(pad, ring, hBarL, hBarR, hCross);
+      ring.position.set(cx, 0.046, cz);
+      const hBarL = new THREE.Mesh(this.getBoxGeo(0.55, 0.03, ringRadius * 1.15), mat.nyWhiteLight);
+      hBarL.position.set(cx - ringRadius * 0.34, 0.046, cz);
+      const hBarR = new THREE.Mesh(this.getBoxGeo(0.55, 0.03, ringRadius * 1.15), mat.nyWhiteLight);
+      hBarR.position.set(cx + ringRadius * 0.34, 0.046, cz);
+      const hCross = new THREE.Mesh(this.getBoxGeo(ringRadius * 0.68, 0.03, 0.55), mat.nyWhiteLight);
+      hCross.position.set(cx, 0.046, cz);
+      this.rootGroup.add(pad, chromeOuter, ring, hBarL, hBarR, hCross);
+
+      const cornerOffX = (w - 0.8) * 0.5;
+      const cornerOffZ = (d - 0.8) * 0.5;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const strobe = new THREE.Mesh(
+            this.trackGeo(new THREE.SphereGeometry(0.13, 8, 6)),
+            mat.nyWhiteLight
+          );
+          strobe.position.set(cx + sx * cornerOffX, 0.09, cz + sz * cornerOffZ);
+          this.rootGroup.add(strobe);
+        }
+      }
     }
 
     // 4. Rooftop abyss drops (New York street canyons)
@@ -2968,6 +3116,7 @@ export class AlleyLevel {
 
     // Visual palazzi / mansard facades per wall tile (all trims strictly at y >= 2.6m!)
     const wallPalettes = [mat.plasterGold, mat.plasterTerracotta, mat.plasterOchre, mat.plasterCream];
+    const parisPalettes = [mat.haussmann, mat.haussmannSand, mat.haussmannArcade];
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         const code = this.getTile(bp, gx, gz);
@@ -2980,10 +3129,11 @@ export class AlleyLevel {
           ? 4.8 + (Math.abs(hash) % 2) * 1.2
           : 7.4 + (Math.abs(hash) % 3) * 0.9;
         const isMansard = code === 'MANSARD_WALL';
+        const parisIdx = Math.abs(Math.floor(gx / 2) * 7 + Math.floor(gz / 2) * 11) % parisPalettes.length;
         const facadeMat = isNewYork
-          ? mat.steelGirder
+          ? mat.nyDecoFacade
           : isMansard
-            ? mat.haussmann
+            ? parisPalettes[parisIdx]
             : wallPalettes[Math.abs(hash) % wallPalettes.length];
 
         const body = new THREE.Mesh(this.getBoxGeo(ts, height, ts), facadeMat);
@@ -2992,7 +3142,7 @@ export class AlleyLevel {
         body.receiveShadow = true;
         this.rootGroup.add(body);
 
-        const roofMat = isNewYork ? mat.hvacSteel : isMansard ? mat.zincMansard : mat.roofTile;
+        const roofMat = isNewYork ? mat.nyDecoParapet : isMansard ? mat.zincMansard : mat.roofTile;
         const roofH = isNewYork ? 0.45 : isMansard ? 1.4 : 0.45;
         const roof = new THREE.Mesh(this.getBoxGeo(ts + 0.22, roofH, ts + 0.22), roofMat);
         roof.position.set(cx, height + roofH * 0.5, cz);
@@ -3001,16 +3151,28 @@ export class AlleyLevel {
         this.rootGroup.add(roof);
 
         if (isNewYork) {
-          // Industrial rooftop bulkhead louver vents & safety beacon
-          const louver = new THREE.Mesh(this.getBoxGeo(ts * 0.65, 0.9, ts + 0.14), mat.hvacSteel);
-          louver.position.set(cx, height * 0.65, cz);
-          const beacon = new THREE.Mesh(this.getBoxGeo(0.32, 0.32, 0.32), mat.safetyYellow);
-          beacon.position.set(cx, height + roofH + 0.16, cz);
-          this.rootGroup.add(louver, beacon);
+          // Art Deco brushed-chrome penthouse bulkhead ribs, stepped crown & pure-white spire beacon
+          for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+              const rib = new THREE.Mesh(this.getBoxGeo(0.2, height, 0.2), mat.nyChrome);
+              rib.position.set(cx + sx * (ts * 0.5 - 0.04), height * 0.5, cz + sz * (ts * 0.5 - 0.04));
+              this.rootGroup.add(rib);
+            }
+          }
+          const louver = new THREE.Mesh(this.getBoxGeo(ts * 0.65, 0.9, ts + 0.14), mat.nyChrome);
+          louver.position.set(cx, height * 0.68, cz);
+          const cap = new THREE.Mesh(this.getBoxGeo(ts * 0.56, 0.42, ts * 0.56), mat.steelGirder);
+          cap.position.set(cx, height + roofH + 0.21, cz);
+          const beacon = new THREE.Mesh(
+            this.trackGeo(new THREE.SphereGeometry(0.24, 10, 8)),
+            mat.nyWhiteLight
+          );
+          beacon.position.set(cx, height + roofH + 0.58, cz);
+          this.rootGroup.add(louver, cap, beacon);
           continue;
         }
 
-        // Upper-floor shutters & flower boxes ONLY on open faces, strictly y >= 2.6m
+        // Upper-floor shutters & flower boxes (Venice) or wrought-iron balcony rails (Paris), strictly y >= 2.55m
         const faces: Array<[number, number, number, number, number]> = [
           [0, -1, cx, cz - ts * 0.5 - 0.06, 0],
           [0, 1, cx, cz + ts * 0.5 + 0.06, Math.PI],
@@ -3026,6 +3188,17 @@ export class AlleyLevel {
 
           const cornice = new THREE.Mesh(this.getBoxGeo(ts, 0.14, 0.14), mat.istrian);
           cornice.position.set(0, 2.55, 0);
+          if (isMansard) {
+            const topCornice = new THREE.Mesh(this.getBoxGeo(ts + 0.08, 0.18, 0.18), mat.istrian);
+            topCornice.position.set(0, height - 0.1, 0);
+            const railTop = new THREE.Mesh(this.getBoxGeo(ts * 0.88, 0.06, 0.12), mat.iron);
+            railTop.position.set(0, 3.12, 0.06);
+            const railBot = new THREE.Mesh(this.getBoxGeo(ts * 0.88, 0.05, 0.12), mat.iron);
+            railBot.position.set(0, 2.66, 0.06);
+            decorGroup.add(cornice, topCornice, railTop, railBot);
+            this.rootGroup.add(decorGroup);
+            continue;
+          }
           const winGlass = new THREE.Mesh(this.getBoxGeo(0.95, 1.05, 0.06), mat.windowGlass);
           winGlass.position.set(0, 3.35, 0);
           const shutterL = new THREE.Mesh(this.getBoxGeo(0.38, 1.05, 0.08), mat.shutter);
@@ -3044,21 +3217,42 @@ export class AlleyLevel {
       }
     }
 
-    // 1b. Solid Istrian stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets
+    // 1b. Solid stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets
+    const isParisWorld = bp.id === 'paris';
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         if (this.getTile(bp, gx, gz) !== 'CORNER_PILLAR') continue;
         const cx = this.tileCenterX(bp, gx);
         const cz = this.tileCenterZ(bp, gz);
-        this.addBoxCollider(`corner_pillar_${gx}_${gz}`, cx, 0, cz, 1.5, wallColHeight, 1.5, mat.istrian, {
-          isBankWall: true,
-          isLowProp: false,
-          isWalkable: false,
-          district: this.inferDistrict(bp, gx, gz, 'CORNER_PILLAR'),
-        });
-        const cap = new THREE.Mesh(this.getBoxGeo(1.82, 0.28, 1.82), mat.plasterCream);
+        this.addBoxCollider(
+          `corner_pillar_${gx}_${gz}`,
+          cx,
+          0,
+          cz,
+          1.5,
+          wallColHeight,
+          1.5,
+          isParisWorld ? mat.parisLimestoneTrim : mat.istrian,
+          {
+            isBankWall: true,
+            isLowProp: false,
+            isWalkable: false,
+            district: this.inferDistrict(bp, gx, gz, 'CORNER_PILLAR'),
+          }
+        );
+        const cap = new THREE.Mesh(
+          this.getBoxGeo(1.82, 0.28, 1.82),
+          isParisWorld ? mat.iron : mat.plasterCream
+        );
         cap.position.set(cx, wallColHeight + 0.14, cz);
         this.rootGroup.add(cap);
+        if (isParisWorld) {
+          const plinth = new THREE.Mesh(this.getBoxGeo(1.76, 0.42, 1.76), mat.istrian);
+          plinth.position.set(cx, 0.21, cz);
+          const collar = new THREE.Mesh(this.getBoxGeo(1.66, 0.16, 1.66), mat.iron);
+          collar.position.set(cx, 3.1, cz);
+          this.rootGroup.add(plinth, collar);
+        }
       }
     }
 
@@ -3123,7 +3317,16 @@ export class AlleyLevel {
         const rd = alongZ ? ts : ts - 0.16;
         const wedgeGeo = this.createRampWedgeGeo(rw, targetH, rd, axis, climbDir);
 
-        this.addBoxCollider(`stair_ramp_${gx}_${gz}`, cx, 0, cz, rw, targetH, rd, mat.istrian, {
+        this.addBoxCollider(
+          `stair_ramp_${gx}_${gz}`,
+          cx,
+          0,
+          cz,
+          rw,
+          targetH,
+          rd,
+          isParisWorld ? mat.parisStep : mat.istrian,
+          {
           isBankWall: true,
           isLowProp: false,
           isWalkable: true,
@@ -3141,7 +3344,7 @@ export class AlleyLevel {
       }
     }
 
-    // 2c. Grounded Montmartre Stone Terraces (Paris) - solid masonry blocks, ZERO floating slabs
+    // 2c. Grounded Montmartre Stone Terraces (Paris) - clean carved Lutetian limestone, ZERO window textures
     const montmartreRects = this.mergeRects(bp, (c) => c === 'MONTMARTRE_TERRACE');
     for (let i = 0; i < montmartreRects.length; i++) {
       const r = montmartreRects[i];
@@ -3151,7 +3354,7 @@ export class AlleyLevel {
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
       const deckH = 2.8;
 
-      this.addBoxCollider(`montmartre_terrace_${i}`, cx, 0, cz, w, deckH, d, mat.haussmann, {
+      this.addBoxCollider(`montmartre_terrace_${i}`, cx, 0, cz, w, deckH, d, mat.parisLimestoneTrim, {
         isBankWall: true,
         isLowProp: false,
         isWalkable: true,
@@ -3159,15 +3362,18 @@ export class AlleyLevel {
         geoOverride: this.createScaledBoxGeo(w, deckH, d, 28),
       });
 
-      const topInlay = new THREE.Mesh(this.getBoxGeo(w - 0.16, 0.06, d - 0.16), mat.bistroFloor);
+      const topInlay = new THREE.Mesh(
+        this.createScaledBoxGeo(w - 0.16, 0.06, d - 0.16, 32),
+        mat.parisPlazaFloor
+      );
       topInlay.position.set(cx, deckH + 0.01, cz);
       topInlay.receiveShadow = true;
-      const cornice = new THREE.Mesh(this.getBoxGeo(w + 0.14, 0.16, d + 0.14), mat.istrian);
-      cornice.position.set(cx, deckH - 0.12, cz);
+      const cornice = new THREE.Mesh(this.getBoxGeo(w + 0.16, 0.18, d + 0.16), mat.istrian);
+      cornice.position.set(cx, deckH - 0.11, cz);
       this.rootGroup.add(topInlay, cornice);
     }
 
-    // 2d. Angled Haussmann Arcade Walls (Paris) & Angled Rooftop Billboard Baffles (New York)
+    // 2d. Angled Carved Limestone Arcade Walls (Paris) & Angled Rooftop Billboard Baffles (New York)
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         if (this.getTile(bp, gx, gz) !== 'ARCADE_WALL') continue;
@@ -3181,7 +3387,7 @@ export class AlleyLevel {
 
         const wallMesh = new THREE.Mesh(
           this.getBoxGeo(wallW, wallH, wallD),
-          bp.id === 'newyork' ? mat.steelGirder : mat.haussmann
+          bp.id === 'newyork' ? mat.nyDecoFacade : isParisWorld ? mat.parisLimestoneTrim : mat.istrian
         );
         wallMesh.position.set(cx, wallH * 0.5, cz);
         wallMesh.rotation.y = yaw;
@@ -3208,14 +3414,34 @@ export class AlleyLevel {
           receiveShadow: false,
         });
 
-        // Architectural trim: zinc mansard cap in Paris, glowing cyan/yellow neon stripe in New York
+        // Architectural trim: dark wrought-iron coping cap in Paris, marble-chrome Art Deco crown + white light bar in New York
         const crown = new THREE.Mesh(
-          this.getBoxGeo(wallW + 0.16, 0.32, wallD + 0.18),
-          bp.id === 'newyork' ? mat.safetyYellow : mat.zincMansard
+          this.getBoxGeo(wallW + 0.16, 0.26, wallD + 0.18),
+          bp.id === 'newyork' ? mat.nyDecoParapet : mat.iron
         );
-        crown.position.set(cx, wallH + 0.16, cz);
+        crown.position.set(cx, wallH + 0.13, cz);
         crown.rotation.y = yaw;
         this.rootGroup.add(crown);
+
+        if (bp.id === 'newyork') {
+          const lightBar = new THREE.Mesh(
+            this.getBoxGeo(wallW - 0.1, 0.08, wallD + 0.24),
+            mat.nyWhiteLight
+          );
+          lightBar.position.set(cx, wallH + 0.28, cz);
+          lightBar.rotation.y = yaw;
+          this.rootGroup.add(lightBar);
+        }
+
+        if (isParisWorld) {
+          const plinth = new THREE.Mesh(
+            this.getBoxGeo(wallW + 0.16, 0.34, wallD + 0.18),
+            mat.istrian
+          );
+          plinth.position.set(cx, 0.17, cz);
+          plinth.rotation.y = yaw;
+          this.rootGroup.add(plinth);
+        }
       }
     }
 
@@ -3226,22 +3452,28 @@ export class AlleyLevel {
         const cx = this.tileCenterX(bp, gx);
         const cz = this.tileCenterZ(bp, gz);
         if (code === 'HVAC_UNIT') {
-          this.addBoxCollider(`hvac_unit_${gx}_${gz}`, cx, 0, cz, 2.35, 1.32, 2.35, mat.hvacSteel, {
+          this.addBoxCollider(`hvac_unit_${gx}_${gz}`, cx, 0, cz, 2.35, 1.32, 2.35, mat.steelGirder, {
             isBankWall: true,
             isLowProp: true,
             isWalkable: true,
             district: 'market',
           });
           const fanGrille = new THREE.Mesh(
-            this.trackGeo(new THREE.CylinderGeometry(0.76, 0.76, 0.1, 12)),
-            mat.iron
+            this.trackGeo(new THREE.CylinderGeometry(0.76, 0.76, 0.1, 14)),
+            mat.nyChrome
           );
           fanGrille.position.set(cx, 1.36, cz);
-          const duct = new THREE.Mesh(this.getBoxGeo(0.55, 0.55, 2.65), mat.steelGirder);
+          const duct = new THREE.Mesh(this.getBoxGeo(0.55, 0.55, 2.65), mat.nyChrome);
           duct.position.set(cx, 0.35, cz);
-          this.rootGroup.add(fanGrille, duct);
+          const gauge = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 10)),
+            mat.nyWhiteLight
+          );
+          gauge.rotation.x = Math.PI / 2;
+          gauge.position.set(cx, 0.92, cz + 1.2);
+          this.rootGroup.add(fanGrille, duct, gauge);
         } else if (code === 'WATER_TOWER') {
-          // Central steel riser core for clean movement & bank shots + tall cedar barrel water tower above
+          // Central steel riser core for clean movement & bank shots + riveted black-iron & chrome steampunk tank above
           this.addBoxCollider(`water_tower_core_${gx}_${gz}`, cx, 0, cz, 1.6, 5.8, 1.6, mat.steelGirder, {
             isBankWall: true,
             isLowProp: false,
@@ -3255,20 +3487,35 @@ export class AlleyLevel {
               this.rootGroup.add(leg);
             }
           }
-          const platform = new THREE.Mesh(this.getBoxGeo(3.0, 0.24, 3.0), mat.steelGirder);
+          const platform = new THREE.Mesh(this.getBoxGeo(3.0, 0.24, 3.0), mat.nyChrome);
           platform.position.set(cx, 2.85, cz);
           const barrel = new THREE.Mesh(
-            this.trackGeo(new THREE.CylinderGeometry(1.38, 1.38, 2.85, 12)),
-            mat.woodCrate
+            this.trackGeo(new THREE.CylinderGeometry(1.38, 1.38, 2.85, 14)),
+            mat.steelGirder
           );
           barrel.position.set(cx, 4.4, cz);
           barrel.castShadow = true;
-          const roof = new THREE.Mesh(
-            this.trackGeo(new THREE.ConeGeometry(1.58, 1.15, 12)),
-            mat.zincMansard
+          const bandLow = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(1.43, 1.43, 0.18, 14)),
+            mat.nyChrome
           );
-          roof.position.set(cx, 6.4, cz);
-          this.rootGroup.add(platform, barrel, roof);
+          bandLow.position.set(cx, 3.55, cz);
+          const bandHigh = new THREE.Mesh(
+            this.trackGeo(new THREE.CylinderGeometry(1.43, 1.43, 0.18, 14)),
+            mat.nyChrome
+          );
+          bandHigh.position.set(cx, 5.25, cz);
+          const roof = new THREE.Mesh(
+            this.trackGeo(new THREE.ConeGeometry(1.58, 1.3, 14)),
+            mat.nyChrome
+          );
+          roof.position.set(cx, 6.48, cz);
+          const finial = new THREE.Mesh(
+            this.trackGeo(new THREE.SphereGeometry(0.18, 8, 6)),
+            mat.nyWhiteLight
+          );
+          finial.position.set(cx, 7.22, cz);
+          this.rootGroup.add(platform, barrel, bandLow, bandHigh, roof, finial);
         }
       }
     }
@@ -3533,7 +3780,7 @@ export class AlleyLevel {
       this.rootGroup.add(trimN, trimS);
     }
 
-    // 2b. SKYBRIDGE: Wide New York steel skybridges & billboard catwalks spanning street canyons
+    // 2b. SKYBRIDGE: Riveted black-iron Art Deco truss bridges lined with pure white glowing tube/orb lights
     const skybridgeRects = this.mergeRects(bp, (c) => c === 'SKYBRIDGE');
     for (let i = 0; i < skybridgeRects.length; i++) {
       const r = skybridgeRects[i];
@@ -3543,7 +3790,7 @@ export class AlleyLevel {
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
       const alongX = r.gw >= r.gd;
 
-      this.addBoxCollider(`skybridge_deck_${i}`, cx, -0.4, cz, w, 0.4, d, mat.steelGirder, {
+      this.addBoxCollider(`skybridge_deck_${i}`, cx, -0.4, cz, w, 0.4, d, mat.nySkybridgeDeck, {
         isBankWall: true,
         isLowProp: false,
         isWalkable: true,
@@ -3554,20 +3801,53 @@ export class AlleyLevel {
         geoOverride: this.createScaledBoxGeo(w, 0.4, d, 24),
       });
 
-      // Subtle low steel girder edge rails along canyon sides (zero movement/jump snag)
-      const railW = alongX ? w : 0.22;
-      const railD = alongX ? 0.22 : d;
+      // Low riveted black-iron edge rails + pure white Art Deco glowing tube & orb lights (zero snag)
+      const railW = alongX ? w : 0.2;
+      const railD = alongX ? 0.2 : d;
       const railOff = (alongX ? d : w) * 0.5 - 0.14;
-      const railA = new THREE.Mesh(this.getBoxGeo(railW, 0.34, railD), mat.safetyYellow);
-      railA.position.set(alongX ? cx : cx - railOff, 0.17, alongX ? cz - railOff : cz);
-      const railB = new THREE.Mesh(this.getBoxGeo(railW, 0.34, railD), mat.safetyYellow);
-      railB.position.set(alongX ? cx : cx + railOff, 0.17, alongX ? cz + railOff : cz);
+      const railA = new THREE.Mesh(this.getBoxGeo(railW, 0.24, railD), mat.iron);
+      railA.position.set(alongX ? cx : cx - railOff, 0.12, alongX ? cz - railOff : cz);
+      const railB = new THREE.Mesh(this.getBoxGeo(railW, 0.24, railD), mat.iron);
+      railB.position.set(alongX ? cx : cx + railOff, 0.12, alongX ? cz + railOff : cz);
+
+      // Continuous pure-white Art Deco tube light strip along top of each railing
+      const tubeW = alongX ? Math.max(0.5, w - 0.3) : 0.08;
+      const tubeD = alongX ? 0.08 : Math.max(0.5, d - 0.3);
+      const tubeA = new THREE.Mesh(this.getBoxGeo(tubeW, 0.07, tubeD), mat.nyWhiteLight);
+      tubeA.position.set(alongX ? cx : cx - railOff, 0.26, alongX ? cz - railOff : cz);
+      const tubeB = new THREE.Mesh(this.getBoxGeo(tubeW, 0.07, tubeD), mat.nyWhiteLight);
+      tubeB.position.set(alongX ? cx : cx + railOff, 0.26, alongX ? cz + railOff : cz);
+
       const underTruss = new THREE.Mesh(
-        this.getBoxGeo(Math.max(1, w - 0.4), 0.55, Math.max(1, d - 0.4)),
+        this.getBoxGeo(Math.max(1, w - 0.4), 0.58, Math.max(1, d - 0.4)),
         mat.iron
       );
       underTruss.position.set(cx, -0.68, cz);
-      this.rootGroup.add(railA, railB, underTruss);
+      const chromeRib = new THREE.Mesh(
+        this.getBoxGeo(alongX ? w - 0.2 : 0.16, 0.16, alongX ? 0.16 : d - 0.2),
+        mat.nyChrome
+      );
+      chromeRib.position.set(cx, -0.96, cz);
+      this.rootGroup.add(railA, railB, tubeA, tubeB, underTruss, chromeRib);
+
+      // Brushed-chrome stanchion posts topped with pure white glowing Art Deco orb lamps
+      const span = alongX ? w : d;
+      const postCount = 3;
+      const postGeo = this.getBoxGeo(0.18, 0.44, 0.18);
+      const orbGeo = this.trackGeo(new THREE.SphereGeometry(0.13, 10, 8));
+      for (let pIdx = 0; pIdx < postCount; pIdx++) {
+        const t = pIdx / (postCount - 1) - 0.5;
+        const alongCoord = t * (span - 0.8);
+        for (const side of [-1, 1]) {
+          const px = alongX ? cx + alongCoord : cx + side * railOff;
+          const pz = alongX ? cz + side * railOff : cz + alongCoord;
+          const post = new THREE.Mesh(postGeo, mat.nyChrome);
+          post.position.set(px, 0.22, pz);
+          const orb = new THREE.Mesh(orbGeo, mat.nyWhiteLight);
+          orb.position.set(px, 0.52, pz);
+          this.rootGroup.add(post, orb);
+        }
+      }
     }
 
     // 3. Per-tile GONDOLA_PAD, MARKET_AWNING, CREPE_CART
@@ -3581,12 +3861,20 @@ export class AlleyLevel {
           this.buildGondolaPad(`gondola_${gx}_${gz}`, cx, cz, (gx + gz) * 0.8, mat);
         } else if (code === 'MARKET_AWNING' || code === 'CREPE_CART') {
           const isCrepe = code === 'CREPE_CART';
-          const awningMat = isCrepe
-            ? mat.awningTeal
-            : (gx + gz) % 2 === 0
-              ? mat.awningRed
-              : mat.awningOlive;
-          this.buildMarketAwning(`awning_${gx}_${gz}`, cx, cz, awningMat, mat, isCrepe);
+          const isParis = bp.id === 'paris';
+          const isNewYork = bp.id === 'newyork';
+          const awningMat = isNewYork
+            ? mat.nyDecoAwning
+            : isParis
+              ? (gx + gz) % 2 === 0
+                ? mat.parisAwningRed
+                : mat.parisAwningGreen
+              : isCrepe
+                ? mat.awningTeal
+                : (gx + gz) % 2 === 0
+                  ? mat.awningRed
+                  : mat.awningOlive;
+          this.buildMarketAwning(`awning_${gx}_${gz}`, cx, cz, awningMat, mat, isCrepe, isParis, isNewYork);
         }
       }
     }
@@ -3634,10 +3922,21 @@ export class AlleyLevel {
     cz: number,
     awningMat: THREE.Material,
     mat: WorldMaterials,
-    isCrepe: boolean
+    isCrepe: boolean,
+    isParis: boolean,
+    isNewYork = false
   ): void {
-    // Open-frame Venetian market stall: low walkable counter + slender posts + bouncy striped canopy
-    this.addBoxCollider(`${id}_counter`, cx, 0, cz, 1.85, 0.88, 2.1, isCrepe ? mat.haussmann : mat.woodCrate, {
+    // Open-frame market/cafe stall: clean low walkable counter + slender posts + bouncy striped canopy
+    const counterMat = isNewYork
+      ? mat.steelGirder
+      : isParis
+        ? mat.parisLimestoneTrim
+        : isCrepe
+          ? mat.istrian
+          : mat.woodCrate;
+    const postMat = isNewYork ? mat.nyChrome : isParis ? mat.iron : mat.woodCrate;
+    const rimMat = isNewYork ? mat.nyChrome : isParis ? mat.iron : mat.brass;
+    this.addBoxCollider(`${id}_counter`, cx, 0, cz, 1.85, 0.88, 2.1, counterMat, {
       isBankWall: false,
       isLowProp: true,
       isWalkable: true,
@@ -3651,7 +3950,7 @@ export class AlleyLevel {
       [1.75, 1.75],
     ];
     for (const [px, pz] of postOffsets) {
-      const post = new THREE.Mesh(this.getBoxGeo(0.14, 2.35, 0.14), mat.woodCrate);
+      const post = new THREE.Mesh(this.getBoxGeo(0.14, 2.35, 0.14), postMat);
       post.position.set(cx + px, 1.175, cz + pz);
       post.castShadow = true;
       this.rootGroup.add(post);
@@ -3663,9 +3962,17 @@ export class AlleyLevel {
     canopy.position.set(0, 0.12, 0);
     canopy.castShadow = true;
     canopy.receiveShadow = true;
-    const brassRim = new THREE.Mesh(this.getBoxGeo(3.98, 0.08, 3.98), mat.brass);
+    const brassRim = new THREE.Mesh(this.getBoxGeo(3.98, 0.08, 3.98), rimMat);
     brassRim.position.set(0, 0.04, 0);
     visual.add(canopy, brassRim);
+    if (isNewYork) {
+      const orbGeo = this.trackGeo(new THREE.SphereGeometry(0.11, 8, 6));
+      for (const [ox, oz] of postOffsets) {
+        const orb = new THREE.Mesh(orbGeo, mat.nyWhiteLight);
+        orb.position.set(ox, 0.28, oz);
+        visual.add(orb);
+      }
+    }
     this.rootGroup.add(visual);
 
     this.awningAnims.set(id, { id, visualGroup: visual, baseY: 2.35, bounceAnim: 0 });
@@ -3694,7 +4001,7 @@ export class AlleyLevel {
       } else if (p.kind === 'guild_sign') {
         this.addGuildSign(p, wx, wz, district, mat, bp);
       } else if (p.kind === 'bronze_bell') {
-        this.addBronzeBell(p, wx, wz, district, mat);
+        this.addBronzeBell(p, wx, wz, district, mat, bp);
       } else if (p.kind === 'fizz_cooler') {
         this.addFizzCooler(p.id, wx, p.y, wz, mat);
       }
@@ -3897,70 +4204,141 @@ export class AlleyLevel {
     const ts = bp?.tileSize ?? 4;
 
     if (bp?.id === 'newyork') {
-      const neonHex = p.neonColor ?? 0x22d3ee;
-      const neonColorCss = `#${neonHex.toString(16).padStart(6, '0')}`;
-      const label = p.label ?? 'NYC';
+      const label = p.label ?? 'METROPOLIS';
 
-      let neonTex: THREE.CanvasTexture | null = null;
+      let mirrorTex: THREE.CanvasTexture | null = null;
       if (typeof document !== 'undefined') {
         const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 160;
+        canvas.width = 512;
+        canvas.height = 320;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.fillStyle = '#0d1326';
-          ctx.fillRect(0, 0, 256, 160);
-          ctx.strokeStyle = neonColorCss;
+          // Deep obsidian polished mirror-glass backdrop
+          const grad = ctx.createLinearGradient(0, 0, 512, 320);
+          grad.addColorStop(0, '#07090e');
+          grad.addColorStop(0.45, '#171c26');
+          grad.addColorStop(0.55, '#0c1018');
+          grad.addColorStop(1, '#080a0f');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 512, 320);
+
+          // Crisp angled mirror-glass specular reflection streaks
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.beginPath();
+          ctx.moveTo(42, 320);
+          ctx.lineTo(132, 320);
+          ctx.lineTo(440, 0);
+          ctx.lineTo(350, 0);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.08)';
+          ctx.beginPath();
+          ctx.moveTo(166, 320);
+          ctx.lineTo(198, 320);
+          ctx.lineTo(506, 0);
+          ctx.lineTo(474, 0);
+          ctx.closePath();
+          ctx.fill();
+
+          // Subtle Art Deco sunburst rays behind center emblem
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+          ctx.lineWidth = 2;
+          for (let r = 0; r < 12; r++) {
+            const ang = (r / 12) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(256, 160);
+            ctx.lineTo(256 + Math.cos(ang) * 180, 160 + Math.sin(ang) * 120);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // Pure white & brushed chrome double Art Deco marquee border
+          ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 10;
-          ctx.strokeRect(8, 8, 240, 144);
-          ctx.font = 'bold 34px sans-serif';
+          ctx.strokeRect(12, 12, 488, 296);
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(26, 26, 460, 268);
+
+          // Stepped Art Deco corner brackets
+          ctx.fillStyle = '#ffffff';
+          for (const [cx, cy, sx, sy] of [
+            [18, 18, 1, 1],
+            [494, 18, -1, 1],
+            [18, 302, 1, -1],
+            [494, 302, -1, -1],
+          ] as const) {
+            ctx.fillRect(cx, cy, sx * 34, sy * 8);
+            ctx.fillRect(cx, cy, sx * 8, sy * 34);
+          }
+
+          // Pure luminous white Art Deco marquee typography
+          ctx.font = label.length > 10 ? 'bold 42px "Georgia", serif' : 'bold 52px "Georgia", serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.shadowColor = neonColorCss;
-          ctx.shadowBlur = 16;
+          ctx.shadowColor = '#ffffff';
+          ctx.shadowBlur = 22;
           ctx.fillStyle = '#ffffff';
-          ctx.fillText(label, 128, 82);
-          neonTex = this.trackTex(new THREE.CanvasTexture(canvas));
-          neonTex.colorSpace = THREE.SRGBColorSpace;
+          ctx.fillText(label, 256, 154);
+
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(136, 206, 240, 3);
+          ctx.font = 'bold 16px "Georgia", serif';
+          ctx.fillText('METROPOLIS // 1939', 256, 232);
+
+          mirrorTex = this.trackTex(new THREE.CanvasTexture(canvas));
+          mirrorTex.colorSpace = THREE.SRGBColorSpace;
         }
       }
 
-      const neonBorderMat = this.trackMat(
-        new THREE.MeshBasicMaterial({ color: neonHex })
-      );
-      const neonFaceMat = this.trackMat(
-        neonTex
+      const whiteRimMat = mat.nyWhiteLight;
+      const mirrorFaceMat = this.trackMat(
+        mirrorTex
           ? new THREE.MeshStandardMaterial({
               color: 0xffffff,
-              map: neonTex,
-              emissive: neonHex,
-              emissiveMap: neonTex,
-              emissiveIntensity: 0.75,
-              roughness: 0.12,
-              metalness: 0.82,
+              map: mirrorTex,
+              emissive: 0xffffff,
+              emissiveMap: mirrorTex,
+              emissiveIntensity: 0.85,
+              roughness: 0.08,
+              metalness: 0.92,
             })
           : new THREE.MeshStandardMaterial({
-              color: 0x0f172a,
-              emissive: neonHex,
+              color: 0x0b0e14,
+              emissive: 0xffffff,
               emissiveIntensity: 0.5,
-              roughness: 0.12,
-              metalness: 0.85,
+              roughness: 0.08,
+              metalness: 0.92,
             })
       );
 
-      // Grounded steel rooftop gantry stand + hanging neon billboard mirror
+      // Grounded black-iron & brushed-chrome Art Deco gantry stand + stepped crown pediment
       const stand = new THREE.Group();
       stand.position.set(wx, 0, wz);
       stand.rotation.y = yaw;
-      for (const sx of [-1.05, 1.05]) {
-        const post = new THREE.Mesh(this.getBoxGeo(0.14, centerY + 0.9, 0.14), mat.steelGirder);
-        post.position.set(sx, (centerY + 0.9) * 0.5, 0);
+      for (const sx of [-1.1, 1.1]) {
+        const plinth = new THREE.Mesh(this.getBoxGeo(0.28, 0.24, 0.28), mat.nyChrome);
+        plinth.position.set(sx, 0.12, 0);
+        const post = new THREE.Mesh(this.getBoxGeo(0.14, centerY + 0.96, 0.14), mat.steelGirder);
+        post.position.set(sx, (centerY + 0.96) * 0.5, 0);
         post.castShadow = true;
-        stand.add(post);
+        const capOrb = new THREE.Mesh(
+          this.trackGeo(new THREE.SphereGeometry(0.11, 8, 6)),
+          whiteRimMat
+        );
+        capOrb.position.set(sx, centerY + 1.04, 0);
+        stand.add(plinth, post, capOrb);
       }
-      const crossTop = new THREE.Mesh(this.getBoxGeo(2.34, 0.14, 0.16), mat.steelGirder);
-      crossTop.position.set(0, centerY + 0.84, 0);
-      stand.add(crossTop);
+      const crossTop = new THREE.Mesh(this.getBoxGeo(2.46, 0.14, 0.18), mat.nyChrome);
+      crossTop.position.set(0, centerY + 0.86, 0);
+      const decoCrest = new THREE.Mesh(this.getBoxGeo(0.84, 0.22, 0.16), mat.nyChrome);
+      decoCrest.position.set(0, centerY + 1.04, 0);
+      const decoFinial = new THREE.Mesh(this.getBoxGeo(0.32, 0.18, 0.14), whiteRimMat);
+      decoFinial.position.set(0, centerY + 1.22, 0);
+      stand.add(crossTop, decoCrest, decoFinial);
       this.rootGroup.add(stand);
 
       const anchor = new THREE.Group();
@@ -3968,19 +4346,35 @@ export class AlleyLevel {
       anchor.rotation.y = yaw;
 
       const pivot = new THREE.Group();
-      const frame = new THREE.Mesh(this.getBoxGeo(2.26, 1.38, 0.14), mat.iron);
+      const frame = new THREE.Mesh(this.getBoxGeo(2.3, 1.42, 0.14), mat.iron);
       frame.position.set(0, -0.72, 0);
-      const neonTop = new THREE.Mesh(this.getBoxGeo(2.32, 0.09, 0.2), neonBorderMat);
-      neonTop.position.set(0, -0.05, 0);
-      const neonBot = new THREE.Mesh(this.getBoxGeo(2.32, 0.09, 0.2), neonBorderMat);
-      neonBot.position.set(0, -1.39, 0);
-      const neonL = new THREE.Mesh(this.getBoxGeo(0.09, 1.42, 0.2), neonBorderMat);
-      neonL.position.set(-1.12, -0.72, 0);
-      const neonR = new THREE.Mesh(this.getBoxGeo(0.09, 1.42, 0.2), neonBorderMat);
-      neonR.position.set(1.12, -0.72, 0);
-      const face = new THREE.Mesh(this.getBoxGeo(2.04, 1.18, 0.17), neonFaceMat);
+      const chromeTrim = new THREE.Mesh(this.getBoxGeo(2.38, 1.5, 0.08), mat.nyChrome);
+      chromeTrim.position.set(0, -0.72, 0);
+      const lightTop = new THREE.Mesh(this.getBoxGeo(2.34, 0.07, 0.21), whiteRimMat);
+      lightTop.position.set(0, -0.04, 0);
+      const lightBot = new THREE.Mesh(this.getBoxGeo(2.34, 0.07, 0.21), whiteRimMat);
+      lightBot.position.set(0, -1.4, 0);
+      const lightL = new THREE.Mesh(this.getBoxGeo(0.07, 1.44, 0.21), whiteRimMat);
+      lightL.position.set(-1.14, -0.72, 0);
+      const lightR = new THREE.Mesh(this.getBoxGeo(0.07, 1.44, 0.21), whiteRimMat);
+      lightR.position.set(1.14, -0.72, 0);
+      const face = new THREE.Mesh(this.getBoxGeo(2.08, 1.22, 0.18), mirrorFaceMat);
       face.position.set(0, -0.72, 0);
-      pivot.add(frame, neonTop, neonBot, neonL, neonR, face);
+      pivot.add(chromeTrim, frame, lightTop, lightBot, lightL, lightR, face);
+
+      // Pure white glowing Art Deco marquee bulb orbs along top & bottom bezel
+      const bulbGeo = this.trackGeo(new THREE.SphereGeometry(0.048, 8, 6));
+      for (let b = -2; b <= 2; b++) {
+        const bx = b * 0.44;
+        for (const by of [-0.04, -1.4]) {
+          for (const bz of [-0.11, 0.11]) {
+            const bulb = new THREE.Mesh(bulbGeo, whiteRimMat);
+            bulb.position.set(bx, by, bz);
+            pivot.add(bulb);
+          }
+        }
+      }
+
       anchor.add(pivot);
       this.rootGroup.add(anchor);
 
@@ -4189,36 +4583,41 @@ export class AlleyLevel {
     wx: number,
     wz: number,
     district: DistrictId,
-    mat: WorldMaterials
+    mat: WorldMaterials,
+    bp?: WorldGridBlueprint
   ): void {
+    const isNewYork = bp?.id === 'newyork';
+    const frameTimberMat = isNewYork ? mat.steelGirder : mat.woodDark;
+    const bellMat = isNewYork ? mat.nyChrome : mat.bellPatina;
+    const clapperMat = isNewYork ? mat.nyWhiteLight : mat.gold;
     const bellBaseY = p.y > 2.5 ? p.y - 1.8 : 0;
     const bellY = Math.max(1.55, p.y);
     const frameTopY = bellY + 0.95;
     const frameH = Math.max(2.2, frameTopY - bellBaseY);
 
-    // Sturdy iron & dark-oak belfry frame grounded cleanly to bellBaseY
+    // Sturdy iron & dark-oak (or brushed-iron in NY) belfry frame grounded cleanly to bellBaseY
     const gallows = new THREE.Group();
     gallows.position.set(wx, bellBaseY, wz);
     for (const sx of [-1, 1]) {
       const px = sx * 0.78;
-      const sillFoot = new THREE.Mesh(this.getBoxGeo(0.22, 0.16, 0.96), mat.woodDark);
+      const sillFoot = new THREE.Mesh(this.getBoxGeo(0.22, 0.16, 0.96), frameTimberMat);
       sillFoot.position.set(px, 0.08, 0);
-      const ironBase = new THREE.Mesh(this.getBoxGeo(0.26, 0.06, 1.0), mat.iron);
+      const ironBase = new THREE.Mesh(this.getBoxGeo(0.26, 0.06, 1.0), isNewYork ? mat.nyChrome : mat.iron);
       ironBase.position.set(px, 0.03, 0);
-      const post = new THREE.Mesh(this.getBoxGeo(0.14, frameH, 0.14), mat.woodDark);
+      const post = new THREE.Mesh(this.getBoxGeo(0.14, frameH, 0.14), frameTimberMat);
       post.position.set(px, frameH * 0.5, 0);
       post.castShadow = true;
-      const brace = new THREE.Mesh(this.getBoxGeo(0.1, 0.54, 0.1), mat.woodDark);
+      const brace = new THREE.Mesh(this.getBoxGeo(0.1, 0.54, 0.1), frameTimberMat);
       brace.position.set(sx * 0.56, frameH - 0.32, 0);
       brace.rotation.z = sx * 0.72;
-      const bracket = new THREE.Mesh(this.getBoxGeo(0.18, 0.16, 0.18), mat.iron);
+      const bracket = new THREE.Mesh(this.getBoxGeo(0.18, 0.16, 0.18), isNewYork ? mat.nyChrome : mat.iron);
       bracket.position.set(px, frameH - 0.08, 0);
       gallows.add(sillFoot, ironBase, post, brace, bracket);
     }
-    const crossBeam = new THREE.Mesh(this.getBoxGeo(1.82, 0.16, 0.22), mat.woodDark);
+    const crossBeam = new THREE.Mesh(this.getBoxGeo(1.82, 0.16, 0.22), frameTimberMat);
     crossBeam.position.set(0, frameH, 0);
     crossBeam.castShadow = true;
-    const ironCap = new THREE.Mesh(this.getBoxGeo(1.86, 0.06, 0.24), mat.iron);
+    const ironCap = new THREE.Mesh(this.getBoxGeo(1.86, 0.06, 0.24), isNewYork ? mat.nyChrome : mat.iron);
     ironCap.position.set(0, frameH + 0.09, 0);
     gallows.add(crossBeam, ironCap);
     this.rootGroup.add(gallows);
@@ -4226,8 +4625,8 @@ export class AlleyLevel {
     const pivot = new THREE.Group();
     pivot.position.set(wx, frameTopY - 0.1, wz);
 
-    // Carved dark-oak headstock yoke + forged iron straps
-    const yoke = new THREE.Mesh(this.getBoxGeo(0.72, 0.18, 0.2), mat.woodDark);
+    // Carved dark-oak (or brushed-iron in NY) headstock yoke + forged iron straps
+    const yoke = new THREE.Mesh(this.getBoxGeo(0.72, 0.18, 0.2), frameTimberMat);
     yoke.position.set(0, -0.08, 0);
     const strapL = new THREE.Mesh(this.getBoxGeo(0.06, 0.22, 0.23), mat.iron);
     strapL.position.set(-0.22, -0.08, 0);
@@ -4250,7 +4649,7 @@ export class AlleyLevel {
     ];
     const bellBody = new THREE.Mesh(
       this.trackGeo(new THREE.LatheGeometry(bellPts, 20)),
-      mat.bellPatina
+      bellMat
     );
     bellBody.position.set(0, -0.1, 0);
     bellBody.castShadow = true;
@@ -4261,7 +4660,7 @@ export class AlleyLevel {
       mat.iron
     );
     clapperRod.position.set(0, -0.52, 0);
-    const clapper = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.11, 10, 8)), mat.gold);
+    const clapper = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.11, 10, 8)), clapperMat);
     clapper.position.set(0, -0.9, 0);
     pivot.add(yoke, strapL, strapR, bellBody, clapperRod, clapper);
     this.rootGroup.add(pivot);
@@ -4510,11 +4909,11 @@ export class AlleyLevel {
     }
 
     if (bp.id === 'paris') {
-      // Parisian ground apron (no Venice lagoon water & no orange box in front of Eiffel Tower)
-      const apronSpan = Math.max(260, half * 3.8);
+      // Parisian granite cobblestone ground apron (no Venice lagoon water & no orange box in front of Eiffel Tower)
+      const apronSpan = Math.max(320, half * 4.4);
       const apronGeo = this.trackGeo(new THREE.PlaneGeometry(apronSpan, apronSpan));
       apronGeo.rotateX(-Math.PI / 2);
-      const apron = new THREE.Mesh(apronGeo, mat.campoFloor);
+      const apron = new THREE.Mesh(apronGeo, mat.parisFloor);
       apron.position.set(0, -1.25, 0);
       this.rootGroup.add(apron);
       return;
@@ -4824,120 +5223,140 @@ export class AlleyLevel {
     this.colliderSet.perimeterGates = gates.slice(0, 20);
   }
 
-  private buildDioramaHeroPigeon(bp: WorldGridBlueprint, mat: WorldMaterials): void {
-    const hero = new THREE.Group();
-    hero.name = 'diorama_hero_pigeon';
-    if (bp.id === 'venice') {
-      this.dioramaBaseY = 6.78;
-      this.dioramaBaseYaw = Math.PI * 0.5;
-      hero.position.set(5.2, this.dioramaBaseY, -2.0);
-      hero.rotation.y = this.dioramaBaseYaw;
-    } else {
-      this.dioramaBaseY = 4.72;
-      this.dioramaBaseYaw = 0;
-    this.debugOverlayGroup = null;
-      hero.position.set(0, this.dioramaBaseY, -4.2);
+  private buildParisStreetDetails(bp: WorldGridBlueprint, mat: WorldMaterials): void {
+    const ts = bp.tileSize;
+
+    // 1. Striped facade-mounted Parisian cafe overhang awnings along Haussmann pavilions & perimeter storefronts
+    const cafeCanopyGeo = this.getBoxGeo(3.6, 0.12, 1.45);
+    const cafeArmGeo = this.getBoxGeo(0.08, 0.08, 1.35);
+    const awningPlacements: ReadonlyArray<{ gx: number; gz: number; dirX: number; dirZ: number; red: boolean }> = [
+      // East faces of West Haussmann boutique pavilions (facing flank alley / Place Montmartre)
+      { gx: 5, gz: 12, dirX: 1, dirZ: 0, red: true },
+      { gx: 5, gz: 13, dirX: 1, dirZ: 0, red: false },
+      { gx: 5, gz: 22, dirX: 1, dirZ: 0, red: false },
+      { gx: 5, gz: 23, dirX: 1, dirZ: 0, red: true },
+      // West faces of East Haussmann boutique pavilions
+      { gx: 30, gz: 12, dirX: -1, dirZ: 0, red: false },
+      { gx: 30, gz: 13, dirX: -1, dirZ: 0, red: true },
+      { gx: 30, gz: 22, dirX: -1, dirZ: 0, red: true },
+      { gx: 30, gz: 23, dirX: -1, dirZ: 0, red: false },
+      // Perimeter boulevard cafe storefronts
+      { gx: 4, gz: 0, dirX: 0, dirZ: 1, red: true },
+      { gx: 6, gz: 0, dirX: 0, dirZ: 1, red: false },
+      { gx: 29, gz: 0, dirX: 0, dirZ: 1, red: false },
+      { gx: 31, gz: 0, dirX: 0, dirZ: 1, red: true },
+      { gx: 4, gz: 35, dirX: 0, dirZ: -1, red: false },
+      { gx: 6, gz: 35, dirX: 0, dirZ: -1, red: true },
+      { gx: 17, gz: 35, dirX: 0, dirZ: -1, red: true },
+      { gx: 18, gz: 35, dirX: 0, dirZ: -1, red: false },
+      { gx: 29, gz: 35, dirX: 0, dirZ: -1, red: true },
+      { gx: 31, gz: 35, dirX: 0, dirZ: -1, red: false },
+    ];
+
+    for (const a of awningPlacements) {
+      const wx = this.tileCenterX(bp, a.gx) + a.dirX * (ts * 0.5 + 0.68);
+      const wz = this.tileCenterZ(bp, a.gz) + a.dirZ * (ts * 0.5 + 0.68);
+      const rotY = Math.atan2(a.dirX, a.dirZ);
+
+      const canopyGroup = new THREE.Group();
+      canopyGroup.position.set(wx, 2.98, wz);
+      canopyGroup.rotation.y = rotY;
+
+      const cloth = new THREE.Mesh(cafeCanopyGeo, a.red ? mat.parisAwningRed : mat.parisAwningGreen);
+      cloth.rotation.x = 0.24;
+      cloth.castShadow = true;
+      cloth.receiveShadow = true;
+
+      const armL = new THREE.Mesh(cafeArmGeo, mat.iron);
+      armL.position.set(-1.65, -0.18, -0.05);
+      const armR = new THREE.Mesh(cafeArmGeo, mat.iron);
+      armR.position.set(1.65, -0.18, -0.05);
+      canopyGroup.add(cloth, armL, armR);
+      this.rootGroup.add(canopyGroup);
     }
 
-    const bodyMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72 }));
-    const breastMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 }));
-    const headMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.68 }));
-    const beakMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 }));
-    const bottleMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x1e5631, roughness: 0.22, metalness: 0.15 })
-    );
-    this.dioramaShoeMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xe74c3c, roughness: 0.48, metalness: 0.08 })
-    );
-    this.dioramaScarfMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xd95d39, roughness: 0.78, metalness: 0.04 })
-    );
+    // 2. Classic Dark-Green Parisian Morris Columns at Place Montmartre corners
+    const morrisSpots: ReadonlyArray<[number, number]> = [
+      [11, 9],
+      [24, 9],
+      [11, 26],
+      [24, 26],
+    ];
+    const morrisBaseGeo = this.trackGeo(new THREE.CylinderGeometry(0.56, 0.64, 0.55, 12));
+    const morrisDrumGeo = this.trackGeo(new THREE.CylinderGeometry(0.50, 0.50, 2.25, 12));
+    const morrisPosterGeo = this.trackGeo(new THREE.CylinderGeometry(0.515, 0.515, 1.55, 12));
+    const morrisEaveGeo = this.trackGeo(new THREE.CylinderGeometry(0.72, 0.58, 0.22, 12));
+    const morrisDomeGeo = this.trackGeo(new THREE.ConeGeometry(0.66, 0.72, 12));
+    const morrisFinialGeo = this.trackGeo(new THREE.SphereGeometry(0.11, 8, 6));
 
-    const bodyGeo = this.trackGeo(new THREE.SphereGeometry(0.4, 10, 8));
-    bodyGeo.scale(1, 1.2, 1.35);
-    const body = new THREE.Mesh(bodyGeo, bodyMat);
-    body.position.set(0, 0.55, 0);
-    hero.add(body);
+    for (let i = 0; i < morrisSpots.length; i++) {
+      const [gx, gz] = morrisSpots[i];
+      const mx = this.tileCenterX(bp, gx);
+      const mz = this.tileCenterZ(bp, gz);
 
-    const breast = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.28, 8, 8)), breastMat);
-    breast.position.set(0, 0.56, 0.25);
-    hero.add(breast);
+      this.addBoxCollider(`paris_morris_${i}`, mx, 0, mz, 1.15, 3.6, 1.15, mat.proxy, {
+        isBankWall: false,
+        isLowProp: false,
+        isWalkable: false,
+        district: 'plaza',
+        castShadow: false,
+        receiveShadow: false,
+      });
 
-    const scarf = new THREE.Mesh(
-      this.trackGeo(new THREE.TorusGeometry(0.24, 0.06, 6, 12)),
-      this.dioramaScarfMat
-    );
-    scarf.rotation.x = Math.PI / 2;
-    scarf.position.set(0, 0.84, 0.22);
-    hero.add(scarf);
-
-    const head = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.23, 8, 8)), headMat);
-    head.position.set(0, 1.02, 0.26);
-    hero.add(head);
-
-    const beak = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.075, 0.22, 6)), beakMat);
-    beak.rotation.x = Math.PI / 2;
-    beak.position.set(0, 0.99, 0.5);
-    hero.add(beak);
-
-    const shoeGeo = this.getBoxGeo(0.18, 0.16, 0.34);
-    const shoeL = new THREE.Mesh(shoeGeo, this.dioramaShoeMat);
-    shoeL.position.set(-0.18, 0.08, 0.06);
-    const shoeR = new THREE.Mesh(shoeGeo, this.dioramaShoeMat);
-    shoeR.position.set(0.18, 0.08, 0.06);
-    hero.add(shoeL, shoeR);
-
-    const bottle = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(0.07, 0.09, 0.42, 8)),
-      bottleMat
-    );
-    bottle.rotation.x = Math.PI / 3;
-    bottle.position.set(0.32, 0.68, 0.28);
-    hero.add(bottle);
-
-    if (bp.id === 'venice') {
-      // Sculpted Istrian marble overlook plinth at (5.2, 6.08, -2.0) with 2-step 0.7m stone base (top y=6.78)
-      const plinth = new THREE.Group();
-      plinth.name = 'diorama_rialto_plinth';
-      plinth.position.set(5.2, 6.08, -2.0);
-
-      // Lower stone pier anchoring cleanly down to the Rialto ramp deck (~y=4.60)
-      const supportPier = new THREE.Mesh(this.getBoxGeo(0.96, 1.48, 0.96), mat.istrian);
-      supportPier.position.set(0, -0.74, 0);
-      supportPier.castShadow = true;
-      supportPier.receiveShadow = true;
-
-      // 2-step classical stone base (0.7m total: 0.24m lower step + 0.36m upper pedestal + 0.10m marble cap)
-      const stepLower = new THREE.Mesh(this.getBoxGeo(1.42, 0.24, 1.42), mat.istrian);
-      stepLower.position.set(0, 0.12, 0);
-      stepLower.castShadow = true;
-      stepLower.receiveShadow = true;
-
-      const stepUpper = new THREE.Mesh(this.getBoxGeo(1.1, 0.36, 1.1), mat.istrian);
-      stepUpper.position.set(0, 0.42, 0);
-      stepUpper.castShadow = true;
-      stepUpper.receiveShadow = true;
-
-      const marbleCap = new THREE.Mesh(this.getBoxGeo(1.22, 0.1, 1.22), mat.piazzaInlay);
-      marbleCap.position.set(0, 0.65, 0);
-      marbleCap.castShadow = true;
-      marbleCap.receiveShadow = true;
-
-      plinth.add(supportPier, stepLower, stepUpper, marbleCap);
-      this.dioramaPlinthGroup = plinth;
-      this.rootGroup.add(plinth);
-    } else {
-      const colHeight = bp.id === 'newyork' ? 28.0 : 4.72;
-      const plinthMat = bp.id === 'newyork' ? mat.steelGirder : mat.haussmann;
-      const capMat = bp.id === 'newyork' ? mat.hvacSteel : mat.istrian;
-      const cap = new THREE.Mesh(this.getBoxGeo(1.25, 0.14, 1.25), capMat);
-      cap.position.set(0, -0.07, 0);
-      const column = new THREE.Mesh(this.getBoxGeo(0.92, colHeight, 0.92), plinthMat);
-      column.position.set(0, -0.14 - colHeight * 0.5, 0);
-      hero.add(cap, column);
+      const col = new THREE.Group();
+      col.position.set(mx, 0, mz);
+      const base = new THREE.Mesh(morrisBaseGeo, mat.parisIronGreen);
+      base.position.y = 0.275;
+      base.castShadow = true;
+      const drum = new THREE.Mesh(morrisDrumGeo, mat.parisIronGreen);
+      drum.position.y = 1.65;
+      drum.castShadow = true;
+      const poster = new THREE.Mesh(morrisPosterGeo, i % 2 === 0 ? mat.istrian : mat.plasterOchre);
+      poster.position.y = 1.65;
+      const eave = new THREE.Mesh(morrisEaveGeo, mat.parisIronGreen);
+      eave.position.y = 2.86;
+      const dome = new THREE.Mesh(morrisDomeGeo, mat.parisIronGreen);
+      dome.position.y = 3.32;
+      const finial = new THREE.Mesh(morrisFinialGeo, mat.brass);
+      finial.position.y = 3.74;
+      col.add(base, drum, poster, eave, dome, finial);
+      this.rootGroup.add(col);
     }
 
-    this.dioramaPigeonGroup = hero;
-    this.rootGroup.add(hero);
+    // 3. Dark-Green Parisian Streetlamps framing Place Montmartre plaza edges
+    const lampSpots: ReadonlyArray<[number, number]> = [
+      [11.55, 8.45],
+      [23.45, 8.45],
+      [11.55, 14.3],
+      [23.45, 14.3],
+      [11.55, 20.7],
+      [23.45, 20.7],
+      [11.55, 26.55],
+      [23.45, 26.55],
+    ];
+    const lampBaseGeo = this.trackGeo(new THREE.CylinderGeometry(0.16, 0.24, 0.78, 8));
+    const lampPostGeo = this.trackGeo(new THREE.CylinderGeometry(0.07, 0.1, 3.05, 8));
+    const lampCrossGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.08, 0.1));
+    const lampBulbGeo = this.trackGeo(new THREE.CylinderGeometry(0.2, 0.14, 0.52, 6));
+    const lampCapGeo = this.trackGeo(new THREE.ConeGeometry(0.24, 0.24, 6));
+
+    for (const [lxGrid, lzGrid] of lampSpots) {
+      const lx = this.tileCenterX(bp, lxGrid);
+      const lz = this.tileCenterZ(bp, lzGrid);
+      const lamp = new THREE.Group();
+      lamp.position.set(lx, 0, lz);
+      const base = new THREE.Mesh(lampBaseGeo, mat.parisIronGreen);
+      base.position.y = 0.39;
+      const post = new THREE.Mesh(lampPostGeo, mat.parisIronGreen);
+      post.position.y = 1.92;
+      const arm = new THREE.Mesh(lampCrossGeo, mat.parisIronGreen);
+      arm.position.y = 3.35;
+      const bulb = new THREE.Mesh(lampBulbGeo, mat.parisLampGlow);
+      bulb.position.y = 3.68;
+      const cap = new THREE.Mesh(lampCapGeo, mat.parisIronGreen);
+      cap.position.y = 4.04;
+      lamp.add(base, post, arm, bulb, cap);
+      this.rootGroup.add(lamp);
+    }
   }
 }

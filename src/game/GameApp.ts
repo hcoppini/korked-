@@ -1212,11 +1212,11 @@ export class GameApp {
     const inCutscene =
       this.introFlyInActive || this.bossIntroActive || this.worldTransitionActive;
     const showThirdPerson =
-      this.screen === 'title' ||
-      this.screen === 'dead' ||
-      this.introFlyInActive ||
-      this.worldTransitionActive ||
-      isArchangelCutscene;
+      this.screen !== 'title' &&
+      (this.screen === 'dead' ||
+        this.introFlyInActive ||
+        this.worldTransitionActive ||
+        isArchangelCutscene);
 
     this.playerWorldModel.group.visible = showThirdPerson;
     this.renderer.setLocalPlayerThirdPersonVisible(showThirdPerson);
@@ -1228,26 +1228,9 @@ export class GameApp {
   private syncTitleDioramaPigeon(): void {
     const oldHero = this.renderer.scene.getObjectByName('diorama_hero_pigeon');
     if (oldHero) {
-      if (this.currentWorldId === 'venice') {
-        oldHero.visible = false;
-      } else {
-        oldHero.visible = true;
-        for (let i = 0; i < oldHero.children.length; i++) {
-          const child = oldHero.children[i];
-          child.visible = child.position.y < 0;
-        }
-      }
+      oldHero.visible = false;
     }
-
-    if (this.currentWorldId === 'venice') {
-      this.playerWorldModel.group.position.set(5.2, 6.78, -2.0);
-      this.playerWorldModel.group.rotation.set(0, Math.PI * 0.5, 0);
-    } else {
-      this.playerWorldModel.group.position.set(0, 4.72, -4.2);
-      this.playerWorldModel.group.rotation.set(0, 0, 0);
-    }
-    this.playerWorldModel.setAnimeEyes(false);
-    this.playerWorldModel.setPose('idle', this.dioramaAngle);
+    this.playerWorldModel.group.visible = false;
   }
 
   private setScreen(next: GameScreen): void {
@@ -1299,9 +1282,9 @@ export class GameApp {
               new THREE.Vector3(21.9, 0.0, 21.9),
             ]
           : [
-              new THREE.Vector3(-5.0, 0.08, -4.5),
-              new THREE.Vector3(5.2, 0.08, 3.0),
-              new THREE.Vector3(-3.5, 0.08, 5.5),
+              new THREE.Vector3(-16.0, 0.08, -10.0),
+              new THREE.Vector3(16.0, 0.08, 12.0),
+              new THREE.Vector3(-10.0, 0.08, 22.0),
             ];
     const roles: BotRole[] = ['runner', 'lobber', 'runner'];
     for (let i = 0; i < ambientPos.length; i++) {
@@ -1518,7 +1501,7 @@ export class GameApp {
     if (this.currentWorldId === 'newyork') {
       return new THREE.Vector3(21.9, 0.05, 21.9);
     }
-    return new THREE.Vector3(0, 0.08, 7.2);
+    return new THREE.Vector3(0, 0.08, 22.0);
   }
 
   private disposeLandmarkGroup(group: THREE.Group): void {
@@ -5946,37 +5929,31 @@ export class GameApp {
     this.dioramaAngle += dt * 0.22;
     this.level.update(dt);
     this.renderer.updateAtmosphereEffects(dt);
+    this.playerWorldModel.group.visible = false;
 
-    const baseYaw = this.currentWorldId === 'venice' ? Math.PI * 0.5 : 0;
-    const baseY = this.currentWorldId === 'venice' ? 6.78 : 4.72;
-    this.playerWorldModel.group.position.y =
-      baseY + Math.abs(Math.sin(this.dioramaAngle * 2.4)) * 0.02;
-    this.playerWorldModel.group.rotation.y =
-      baseYaw + Math.sin(this.dioramaAngle * 0.7) * 0.18;
-    this.playerWorldModel.setPose('idle', this.dioramaAngle);
-
-    // Gentle camera sweep on the East Piazza / Canal side framing the Hero Pigeon & Rialto crest
+    // Clean, unobstructed architectural sweep of the selected city
     const cam = this.renderer.camera;
     if (this.currentWorldId === 'venice') {
-      const angle = -0.35 + Math.sin(this.dioramaAngle * 0.55) * 0.65;
-      const radius = 12.5;
       cam.position.set(
-        5.2 + Math.cos(angle) * radius,
-        9.4 + Math.sin(this.dioramaAngle * 0.7) * 0.4,
-        -2.0 + Math.sin(angle) * radius
+        18.0 + Math.sin(this.dioramaAngle * 0.45) * 14.0,
+        13.5 + Math.sin(this.dioramaAngle * 0.6) * 1.1,
+        -18.0 + Math.cos(this.dioramaAngle * 0.35) * 14.0
       );
-      cam.lookAt(2.5, 6.8, -2.0);
+      cam.lookAt(0, 4.2, 2.0);
+    } else if (this.currentWorldId === 'paris') {
+      cam.position.set(
+        Math.sin(this.dioramaAngle * 0.4) * 26.0,
+        15.5 + Math.sin(this.dioramaAngle * 0.55) * 1.4,
+        34.0 + Math.cos(this.dioramaAngle * 0.4) * 8.0
+      );
+      cam.lookAt(0, 10.0, -48.0);
     } else {
-      const radius = 9.5;
-      const targetX = 0;
-      const targetY = 5.2;
-      const targetZ = -9.5;
       cam.position.set(
-        targetX + Math.sin(this.dioramaAngle) * radius,
-        targetY + 1.4 + Math.sin(this.dioramaAngle * 0.7) * 0.35,
-        targetZ + Math.cos(this.dioramaAngle) * radius
+        Math.sin(this.dioramaAngle * 0.45) * 24.0,
+        15.0 + Math.sin(this.dioramaAngle * 0.6) * 1.4,
+        24.0 + Math.cos(this.dioramaAngle * 0.45) * 10.0
       );
-      cam.lookAt(0, 3.0, -3.5);
+      cam.lookAt(0, 5.5, -28.0);
     }
 
     _botPositions.length = 0;
@@ -6083,8 +6060,8 @@ export class GameApp {
         this.introFlyInStartPos.set(lm.flyInStart.x, lm.flyInStart.y, lm.flyInStart.z);
         this.introFlyInLookAt.set(lm.flyInLookAt.x, lm.flyInLookAt.y, lm.flyInLookAt.z);
       } else {
-        this.introFlyInStartPos.set(22, 18, 34);
-        this.introFlyInLookAt.set(0, 14, -64);
+        this.introFlyInStartPos.set(34, 24, 54);
+        this.introFlyInLookAt.set(0, 16, -96);
       }
     } else if (this.currentWorldId === 'newyork') {
       const lm = NEW_YORK_MAP_BLUEPRINT.landmark;

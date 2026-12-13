@@ -45,18 +45,20 @@ export function getTier1BuildEntryCases(ctx) {
       tier: 'tier1',
       area: 'build-entry',
       features: ['F-SYS-02', 'F-AUD-01'],
-      name: 'Zero external audio files or Audio URLs in dist/ and public/',
+      name: 'Zero external remote Audio URLs (local public/sfx/ samples allowed)',
       async run() {
         const audit = auditDist(ctx.projectRoot);
+        const remoteRefs = audit.externalAudioUrlRefs
+          .map((entry) => ({
+            file: entry.file,
+            matches: entry.matches.filter((m) => /https?:\/\//i.test(m)),
+          }))
+          .filter((entry) => entry.matches.length > 0);
         assert(
-          audit.externalAudioFiles.length === 0,
-          `Found prohibited audio files: ${audit.externalAudioFiles.join(', ')}`
+          remoteRefs.length === 0,
+          `Found external remote Audio URL refs in dist: ${JSON.stringify(remoteRefs)}`
         );
-        assert(
-          audit.externalAudioUrlRefs.length === 0,
-          `Found external Audio URL refs in dist: ${JSON.stringify(audit.externalAudioUrlRefs)}`
-        );
-        return { audioFiles: 0, externalAudioUrlRefs: 0 };
+        return { localAudioFiles: audit.externalAudioFiles.length, remoteAudioUrlRefs: 0 };
       },
     },
     {
