@@ -467,6 +467,40 @@ export class GameApp {
   private waterFreezeCurrent = 0;
   private waterFreezeTarget = 0;
 
+  // Admin Mode cheat code ("adminhcoppini") — toggles immortality for testing
+  private static readonly ADMIN_CHEAT_CODE = 'adminhcoppini';
+  private adminModeEnabled = false;
+  private adminCodeBuffer = '';
+  private readonly handleAdminCodeKeyDown = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLElement && e.target.isContentEditable)
+    ) {
+      return;
+    }
+    if (typeof e.key !== 'string' || e.key.length !== 1 || !/^[a-zA-Z]$/.test(e.key)) {
+      return;
+    }
+    this.adminCodeBuffer = (this.adminCodeBuffer + e.key.toLowerCase()).slice(
+      -GameApp.ADMIN_CHEAT_CODE.length
+    );
+    if (this.adminCodeBuffer === GameApp.ADMIN_CHEAT_CODE) {
+      this.adminCodeBuffer = '';
+      this.adminModeEnabled = !this.adminModeEnabled;
+      if (this.adminModeEnabled) {
+        this.player.feathers = Math.max(this.player.feathers, GameConfig.player.maxFeathers);
+        this.syncHudFeathers();
+        audioSynth.playGoldUpgradeProc();
+        this.hud.showGoldProcFlash('ADMIN IMMORTAL');
+        this.showStatusBanner('ADMIN MODE: IMMORTALITY ON', 2600);
+      } else {
+        this.showStatusBanner('ADMIN MODE: OFF', 1800);
+      }
+    }
+  };
+
   // Death cam state
   private deathCamElapsed = 0;
   private deathCamYaw = 0;
@@ -878,6 +912,8 @@ export class GameApp {
         e.preventDefault();
       }
     });
+
+    window.addEventListener('keydown', this.handleAdminCodeKeyDown);
 
     const toggleMute = () => {
       const muted = audioSynth.toggleMute();
@@ -4565,6 +4601,7 @@ export class GameApp {
 
   private damagePlayer(damage: number, isRicochet: boolean, isMelee: boolean): DamageResult {
     if (
+      this.adminModeEnabled ||
       this.introFlyInActive ||
       this.worldTransitionActive ||
       this.bossIntroActive
@@ -4594,6 +4631,11 @@ export class GameApp {
   }
 
   private handlePlayerDeath(): void {
+    if (this.adminModeEnabled) {
+      this.player.feathers = Math.max(this.player.feathers, GameConfig.player.maxFeathers);
+      this.syncHudFeathers();
+      return;
+    }
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
@@ -4738,6 +4780,7 @@ export class GameApp {
   }
 
   public dispose(): void {
+    window.removeEventListener('keydown', this.handleAdminCodeKeyDown);
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
