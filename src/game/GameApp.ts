@@ -547,9 +547,10 @@ export class GameApp {
   private waterFreezeCurrent = 0;
   private waterFreezeTarget = 0;
 
-  // Admin Mode cheat code ("adminhcoppini") — toggles immortality for testing
+  // Admin Mode cheat code ("adminhcoppini") — toggles immortality & debug wave/explore controls
   private static readonly ADMIN_CHEAT_CODE = 'adminhcoppini';
   private adminModeEnabled = false;
+  private adminExploreMode = false;
   private adminCodeBuffer = '';
   private readonly handleAdminCodeKeyDown = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -560,6 +561,26 @@ export class GameApp {
     ) {
       return;
     }
+
+    // Admin hotkeys when Admin Mode is active during gameplay
+    if (this.adminModeEnabled && this.screen === 'playing' && !this.isGameOver) {
+      if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        this.adminJumpToWave(Math.max(1, this.wave + 1));
+        return;
+      }
+      if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        this.adminJumpToWave(Math.max(1, this.wave - 1));
+        return;
+      }
+      if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        this.adminClearBirdsForExplore();
+        return;
+      }
+    }
+
     if (typeof e.key !== 'string' || e.key.length !== 1 || !/^[a-zA-Z]$/.test(e.key)) {
       return;
     }
@@ -574,12 +595,63 @@ export class GameApp {
         this.syncHudFeathers();
         audioSynth.playGoldUpgradeProc();
         this.hud.showGoldProcFlash('ADMIN IMMORTAL');
-        this.showStatusBanner('ADMIN MODE: IMMORTALITY ON', 2600);
+        this.showStatusBanner('ADMIN ON • [←/→] WAVE • [↓] EXPLORE', 3200);
       } else {
+        this.adminExploreMode = false;
         this.showStatusBanner('ADMIN MODE: OFF', 1800);
       }
     }
   };
+
+  private adminJumpToWave(targetWave: number): void {
+    const nextWave = Math.max(1, targetWave);
+    this.adminExploreMode = false;
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
+    this.cancelBossIntroCutscene();
+    this.bossRewardActive = false;
+    this.hud.showBossRewardOverlay(false);
+    this.unmountArchangelSkyArena();
+    this.isAwaitingPerkPick = false;
+    this.pendingSwapCard = null;
+    this.hud.hidePerkDraft();
+    this.isIntermission = false;
+    this.waveClearProcessed = false;
+    this.clearArenaEntities();
+
+    const targetBlueprint = this.getWorldBlueprintForWave(nextWave);
+    const switched = this.applyWorldBlueprint(targetBlueprint);
+    if (switched) {
+      const safePos = this.getPlayerSafeSpawnPos();
+      this.player.position.set(safePos.x, safePos.y + GameConfig.player.cameraHeight, safePos.z);
+      this.player.velocity.set(0, 0, 0);
+    }
+
+    this.player.reloadInstant();
+    this.startWave(nextWave, true, 0);
+    audioSynth.playPerkSelect();
+    this.showStatusBanner(`ADMIN: WAVE ${nextWave} (${targetBlueprint.title})`, 1800);
+  }
+
+  private adminClearBirdsForExplore(): void {
+    this.adminExploreMode = true;
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
+    this.cancelBossIntroCutscene();
+    this.bossRewardActive = false;
+    this.hud.showBossRewardOverlay(false);
+    this.unmountArchangelSkyArena();
+    this.isAwaitingPerkPick = false;
+    this.pendingSwapCard = null;
+    this.hud.hidePerkDraft();
+    this.clearArenaEntities();
+    this.waveSpawnedCount = this.waveTotalToSpawn;
+    this.renderer.setEnvironmentFreezeState('normal');
+    this.waterFreezeTarget = 0;
+    this.particles.setSnowIntensity(0);
+    audioSynth.playPerkSelect();
+    this.showStatusBanner('ADMIN: EXPLORE MODE (BIRDS CLEARED • [←/→] WAVES)', 2800);
+  }
 
   // Death cam state
   private deathCamElapsed = 0;
@@ -7380,6 +7452,7 @@ export class GameApp {
     this.updateStragglerLocator(remaining);
 
     if (
+      !this.adminExploreMode &&
       this.waveSpawnedCount >= this.waveTotalToSpawn &&
       this.bots.length === 0 &&
       this.activeBosses.length === 0
