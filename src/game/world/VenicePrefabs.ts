@@ -1042,15 +1042,37 @@ function decoratePalazzoFacade(
     }
   }
 
+  // Quoined Istrian corner pilasters for bold architectural silhouette & corner shadow depth
+  const cornerPilasterW = 0.44;
+  const pilasterStartY = hasGroundPlinth ? baseY + 1.08 : baseY + 3.8;
+  const pilasterH = Math.max(1.2, baseY + height - pilasterStartY);
+  const cornerSigns: Array<[number, number]> = [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ];
+  for (const [sx, sz] of cornerSigns) {
+    addMesh(
+      group,
+      ctx.getBoxGeo(cornerPilasterW, pilasterH, cornerPilasterW),
+      mats.istrian,
+      cx + sx * (w * 0.5 - 0.08),
+      pilasterStartY + pilasterH * 0.5,
+      cz + sz * (d * 0.5 - 0.08),
+      { castShadow: false, receiveShadow: true }
+    );
+  }
+
   // Carved Istrian roof cornice + exposed dark wood eave rafters
-  addMesh(group, ctx.getBoxGeo(w + 0.36, 0.24, d + 0.36), mats.istrian, cx, baseY + height - 0.08, cz);
+  addMesh(group, ctx.getBoxGeo(w + 0.42, 0.28, d + 0.42), mats.istrian, cx, baseY + height - 0.08, cz);
   if (!ctx.isLowPowerGpu) {
-    const rafterY = baseY + height - 0.24;
+    const rafterY = baseY + height - 0.26;
     for (let rx = -w * 0.5 + 1.1; rx <= w * 0.5 - 1.0; rx += 2.8) {
-      addMesh(group, ctx.getBoxGeo(0.12, 0.12, d + 0.52), mats.woodDark, cx + rx, rafterY, cz);
+      addMesh(group, ctx.getBoxGeo(0.12, 0.14, d + 0.56), mats.woodDark, cx + rx, rafterY, cz);
     }
     for (let rz = -d * 0.5 + 1.1; rz <= d * 0.5 - 1.0; rz += 2.8) {
-      addMesh(group, ctx.getBoxGeo(w + 0.52, 0.12, 0.12), mats.woodDark, cx, rafterY, cz + rz);
+      addMesh(group, ctx.getBoxGeo(w + 0.56, 0.14, 0.12), mats.woodDark, cx, rafterY, cz + rz);
     }
   }
 
@@ -1072,12 +1094,30 @@ function decoratePalazzoFacade(
     { side: 'e', span: d, rotY: Math.PI * 0.5, fixedCoord: cx + w * 0.5, isBorderOutside: cx + w * 0.5 >= halfArena - 0.2 },
   ];
 
+  const accentAwningMats = [mats.awningRed, mats.awningTeal, mats.awningOlive];
+  const buildingAwningMat = accentAwningMats[seed % accentAwningMats.length];
+
   for (const f of faces) {
     const spacing = ctx.isLowPowerGpu ? (f.isBorderOutside ? 11.0 : 8.2) : (f.isBorderOutside ? 8.5 : 6.2);
     const bays = Math.max(1, Math.round(f.span / spacing));
     const bayStep = f.span / bays;
 
-    // Ground street doors on non-arcaded street-facing facades
+    // Vertical mid-facade relief pilasters on wide street-facing palazzi to break up flat walls
+    if (!f.isBorderOutside && f.span >= 14.0 && bays >= 2) {
+      for (let b = 1; b < bays; b++) {
+        const divOff = -f.span * 0.5 + b * bayStep;
+        const px = f.side === 'n' || f.side === 's' ? cx + divOff : f.fixedCoord;
+        const pz = f.side === 'n' || f.side === 's' ? f.fixedCoord : cz + divOff;
+        const pw = f.side === 'n' || f.side === 's' ? 0.34 : 0.22;
+        const pd = f.side === 'n' || f.side === 's' ? 0.22 : 0.34;
+        addMesh(group, ctx.getBoxGeo(pw, pilasterH, pd), mats.istrian, px, pilasterStartY + pilasterH * 0.5, pz, {
+          castShadow: false,
+          receiveShadow: true,
+        });
+      }
+    }
+
+    // Ground street doors + warm iron wall-lantern brackets on non-arcaded street-facing facades
     if (!f.isBorderOutside && !arcadeSides?.has(f.side) && hasGroundPlinth) {
       const doorIdx = Math.floor(bays * 0.5);
       const offset = -f.span * 0.5 + (doorIdx + 0.5) * bayStep;
@@ -1086,15 +1126,34 @@ function decoratePalazzoFacade(
       attachGroundDoorway(ctx, group, dx, baseY, dz, f.rotY);
     }
 
-    // Upper-floor Venetian Gothic arched windows with stately spacing
+    // Upper-floor Venetian Gothic arched windows + varied projecting awnings & balconies
     for (let sIdx = 0; sIdx < windowStories.length; sIdx++) {
       const sillY = baseY + windowStories[sIdx];
       for (let b = 0; b < bays; b++) {
         const offset = -f.span * 0.5 + (b + 0.5) * bayStep;
         const wx = f.side === 'n' || f.side === 's' ? cx + offset : f.fixedCoord;
         const wz = f.side === 'n' || f.side === 's' ? f.fixedCoord : cz + offset;
-        const hasBalcony = !f.isBorderOutside && ((b + sIdx + seed) % 3 === 0);
+        const hasBalcony = !f.isBorderOutside && ((b + sIdx + seed) % 2 === 0);
         attachVenetianWindow(ctx, group, wx, sillY, wz, f.rotY, hasBalcony);
+
+        // Varied projecting Venetian striped window sun-canopy on select upper bays
+        if (!f.isBorderOutside && !ctx.isLowPowerGpu && sIdx === 0 && (b + seed) % 3 === 1) {
+          const outSign = f.side === 's' || f.side === 'e' ? 1 : -1;
+          const ax = f.side === 'n' || f.side === 's' ? wx : wx + outSign * 0.42;
+          const az = f.side === 'n' || f.side === 's' ? wz + outSign * 0.42 : wz;
+          const canopy = new THREE.Mesh(
+            ctx.getBoxGeo(f.side === 'n' || f.side === 's' ? 1.85 : 0.85, 0.14, f.side === 'n' || f.side === 's' ? 0.85 : 1.85),
+            buildingAwningMat
+          );
+          canopy.position.set(ax, sillY + 2.05, az);
+          if (f.side === 'n' || f.side === 's') {
+            canopy.rotation.x = outSign * 0.34;
+          } else {
+            canopy.rotation.z = -outSign * 0.34;
+          }
+          canopy.castShadow = true;
+          group.add(canopy);
+        }
       }
     }
   }

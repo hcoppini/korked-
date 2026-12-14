@@ -158,9 +158,9 @@ function getSharedAssets(): SharedBotAssets {
   const neckHighlightGeo = new THREE.TorusGeometry(0.225, 0.028, 6, 12);
   neckHighlightGeo.rotateX(Math.PI / 2);
 
-  const headGeo = new THREE.SphereGeometry(0.21, 7, 7);
-  const eyeGeo = new THREE.SphereGeometry(0.052, 6, 6);
-  const pupilGeo = new THREE.SphereGeometry(0.028, 5, 5);
+  const headGeo = new THREE.SphereGeometry(0.22, 7, 7);
+  const eyeGeo = new THREE.SphereGeometry(0.068, 6, 6);
+  const pupilGeo = new THREE.SphereGeometry(0.035, 5, 5);
 
   const beakGeo = new THREE.ConeGeometry(0.068, 0.20, 5);
   beakGeo.rotateX(Math.PI / 2);
@@ -1210,6 +1210,22 @@ export class Bot {
     this.muzzleRingMat.emissiveIntensity = 0;
     audioSynth.playKillChime(isBankShot);
     this.scene.remove(this.mesh);
+  }
+
+  /** Creates a lightweight tumbling ragdoll clone of the pigeon body for clip-worthy knockback deaths. */
+  public createRagdollClone(): THREE.Group {
+    const ragdoll = new THREE.Group();
+    ragdoll.position.set(this.position.x, this.position.y + 0.48, this.position.z);
+    ragdoll.rotation.y = this.mesh.rotation.y;
+
+    const clone = this.visualRoot.clone(true);
+    clone.position.set(0, -0.45, 0);
+    clone.rotation.set(0, 0, 0);
+    clone.traverse((child) => {
+      child.raycast = NOOP_RAYCAST;
+    });
+    ragdoll.add(clone);
+    return ragdoll;
   }
 
   public dispose(): void {

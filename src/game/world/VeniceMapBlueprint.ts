@@ -571,6 +571,12 @@ export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
     { id: 'stall_piazza_e_s', gx: 31.8, gz: 20.5, y: 0.0, yaw: -Math.PI * 0.5, color: 'red', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
     { id: 'stall_piazza_se', gx: 29.8, gz: 24.2, y: 0.0, yaw: Math.PI, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
     { id: 'stall_piazza_sw', gx: 24.5, gz: 24.2, y: 0.0, yaw: Math.PI, color: 'olive', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+
+    // 4 Mid-Piazza Fruit & Bread Market Stands (break up the open foreground tiles & add Krunker-style jump cover)
+    { id: 'stall_piazza_mid_sw', gx: 23.4, gz: 22.0, y: 0.0, yaw: 0.36, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_mid_s', gx: 28.4, gz: 22.4, y: 0.0, yaw: -0.18, color: 'teal', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_mid_nw', gx: 24.0, gz: 13.8, y: 0.0, yaw: -0.34, color: 'olive', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_mid_ne', gx: 30.2, gz: 13.4, y: 0.0, yaw: 0.42, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
   ],
 
   gondolas: [

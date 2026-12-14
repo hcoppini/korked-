@@ -497,6 +497,18 @@ export class GameApp {
   private fallbackTimerId: number | null = null;
   private wasActive = false;
   private lastFeathersShown = -1;
+  private activeRagdolls: Array<{
+    group: THREE.Group;
+    vx: number;
+    vy: number;
+    vz: number;
+    rx: number;
+    ry: number;
+    rz: number;
+    life: number;
+    bounced: boolean;
+    squash: number;
+  }> = [];
 
   // Boss intro cutscene state machine
   private bossIntroActive = false;
@@ -708,9 +720,14 @@ export class GameApp {
     this.player = new Player(this.renderer.camera, this.renderer.scene, this.input, {
       viewmodel: this.viewmodel,
       callbacks: {
-        onFireCork: (origin, dir, mode) => this.spawnPlayerCork(origin, dir, mode),
-        onToothpickStab: (origin, dir, isWhirlwind) =>
-          this.handleToothpickStab(origin, dir, isWhirlwind),
+        onFireCork: (origin, dir, mode) => {
+          this.hud.pulseCrosshairBloom(mode === 'railgun' ? 12 : 7);
+          this.spawnPlayerCork(origin, dir, mode);
+        },
+        onToothpickStab: (origin, dir, isWhirlwind) => {
+          this.hud.pulseCrosshairBloom(9);
+          this.handleToothpickStab(origin, dir, isWhirlwind);
+        },
         onRushStart: () => audioSynth.playRushStart(),
       },
       events: {
@@ -3442,6 +3459,7 @@ export class GameApp {
     for (let i = this.bots.length - 1; i >= 0; i--) {
       const bot = this.bots[i];
       if (bot.isDead) {
+        this.spawnPigeonRagdoll(bot);
         this.minorAngelBotIds.delete(bot.id);
         this.activeAttackTokens.delete(bot.id);
         this.currentPackBotIds.delete(bot.id);
@@ -3452,6 +3470,90 @@ export class GameApp {
         bot.dispose();
         this.bots.splice(i, 1);
         this.botTargets.splice(i, 1);
+      }
+    }
+  }
+
+  private spawnPigeonRagdoll(bot: Bot): void {
+    if (this.activeRagdolls.length >= 10) {
+      const oldest = this.activeRagdolls.shift();
+      if (oldest) this.renderer.scene.remove(oldest.group);
+    }
+    const group = bot.createRagdollClone();
+    const dx = bot.position.x - this.player.position.x;
+    const dz = bot.position.z - this.player.position.z;
+    const dist = Math.hypot(dx, dz);
+    const dirX = dist > 0.05 ? dx / dist : Math.sin(this.player.yaw);
+    const dirZ = dist > 0.05 ? dz / dist : -Math.cos(this.player.yaw);
+    const kb = this.botKnockbackVels.get(bot.id);
+    const launchSpeed = 11.5 + Math.random() * 5.5;
+    const vx = (kb ? kb.x * 0.65 : 0) + dirX * launchSpeed + (Math.random() - 0.5) * 3.0;
+    const vz = (kb ? kb.z * 0.65 : 0) + dirZ * launchSpeed + (Math.random() - 0.5) * 3.0;
+    const vy = 6.8 + Math.random() * 3.8;
+    const spinSign = Math.random() < 0.5 ? -1 : 1;
+
+    this.renderer.scene.add(group);
+    this.activeRagdolls.push({
+      group,
+      vx,
+      vy,
+      vz,
+      rx: (9 + Math.random() * 8) * spinSign,
+      ry: (8 + Math.random() * 10) * -spinSign,
+      rz: (7 + Math.random() * 8) * spinSign,
+      life: 1.05,
+      bounced: false,
+      squash: 0,
+    });
+  }
+
+  private updateRagdolls(dt: number): void {
+    if (this.activeRagdolls.length === 0) return;
+    for (let i = this.activeRagdolls.length - 1; i >= 0; i--) {
+      const r = this.activeRagdolls[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        this.particles.emitFeatherBurst(r.group.position, 8);
+        this.renderer.scene.remove(r.group);
+        this.activeRagdolls.splice(i, 1);
+        continue;
+      }
+
+      r.vy -= 24.0 * dt;
+      r.group.position.x += r.vx * dt;
+      r.group.position.y += r.vy * dt;
+      r.group.position.z += r.vz * dt;
+      r.group.rotation.x += r.rx * dt;
+      r.group.rotation.y += r.ry * dt;
+      r.group.rotation.z += r.rz * dt;
+
+      if (r.group.position.y < 0.28) {
+        r.group.position.y = 0.28;
+        if (!r.bounced && r.vy < -2.0) {
+          r.bounced = true;
+          r.vy = Math.abs(r.vy) * 0.48;
+          r.vx *= 0.68;
+          r.vz *= 0.68;
+          r.rx *= 0.6;
+          r.rz *= 0.6;
+          r.squash = 1.0;
+        } else {
+          r.vy = 0;
+          r.vx *= Math.max(0, 1 - dt * 5.0);
+          r.vz *= Math.max(0, 1 - dt * 5.0);
+          r.rx *= Math.max(0, 1 - dt * 6.0);
+          r.ry *= Math.max(0, 1 - dt * 6.0);
+          r.rz *= Math.max(0, 1 - dt * 6.0);
+        }
+      }
+
+      if (r.squash > 0) {
+        r.squash = Math.max(0, r.squash - dt * 5.5);
+        const s = r.squash;
+        r.group.scale.set(1 + s * 0.28, 1 - s * 0.34, 1 + s * 0.28);
+      } else if (r.life < 0.18) {
+        const shrink = Math.max(0.05, r.life / 0.18);
+        r.group.scale.setScalar(shrink);
       }
     }
   }
@@ -6989,8 +7091,71 @@ export class GameApp {
         this.bossIntroHeroLookAt.x += deltaX;
         this.bossIntroHeroLookAt.y += deltaY;
         this.bossIntroHeroLookAt.z += deltaZ;
+        this.resolveClearBossCamPos(
+          this.bossIntroHeroLookAt,
+          this.bossIntroHeroCamPos,
+          this.bossIntroHeroCamPos
+        );
       }
     }
+  }
+
+  /**
+   * Raycasts from boss chest to desired cutscene camera position; if a building or arch
+   * blocks the shot, sweeps 8 radial low-angle hero positions and picks the clearest view.
+   */
+  private resolveClearBossCamPos(
+    lookAt: THREE.Vector3,
+    desiredCamPos: THREE.Vector3,
+    out: THREE.Vector3
+  ): THREE.Vector3 {
+    const colliders = this.level.colliderSet.moveColliders;
+    const baseVec = new THREE.Vector3().subVectors(desiredCamPos, lookAt);
+    const desiredDist = Math.max(4.5, Math.min(11.5, baseVec.length()));
+    const baseYaw = Math.atan2(baseVec.x, baseVec.z);
+    const raycaster = new THREE.Raycaster();
+    const candDir = new THREE.Vector3();
+
+    const testDirection = (dir: THREE.Vector3, maxDist: number): number => {
+      raycaster.set(lookAt, dir);
+      raycaster.near = 0.4;
+      raycaster.far = maxDist;
+      const hits = raycaster.intersectObjects(colliders, false);
+      return hits.length > 0 ? hits[0].distance : maxDist;
+    };
+
+    // 1. Check original desired direction first
+    if (desiredDist > 0.1) {
+      candDir.copy(baseVec).normalize();
+      const clearDist = testDirection(candDir, desiredDist);
+      if (clearDist >= desiredDist - 0.35) {
+        return out.copy(desiredCamPos);
+      }
+    }
+
+    // 2. Sweep 8 radial hero low-angle shots around the boss and pick the cleanest unobstructed sightline
+    const angleOffsets = [0, 0.65, -0.65, 1.3, -1.3, 2.0, -2.0, Math.PI];
+    const probeDist = Math.max(6.2, Math.min(8.5, desiredDist));
+    let bestClear = -1;
+    let bestPos = desiredCamPos.clone();
+
+    for (let i = 0; i < angleOffsets.length; i++) {
+      const yaw = baseYaw + angleOffsets[i];
+      const elev = i === 0 ? 1.4 : 1.0 + (i % 2) * 0.9;
+      candDir.set(Math.sin(yaw) * probeDist, elev, Math.cos(yaw) * probeDist).normalize();
+      const hitDist = testDirection(candDir, probeDist);
+      const usable = Math.max(2.4, hitDist - 0.85);
+      if (usable > bestClear) {
+        bestClear = usable;
+        bestPos.copy(lookAt).addScaledVector(candDir, usable);
+        bestPos.y = Math.max(1.25, bestPos.y);
+      }
+      if (hitDist >= probeDist - 0.25) {
+        break;
+      }
+    }
+
+    return out.copy(bestPos);
   }
 
   private triggerBossIntroLanding(): void {
@@ -7046,8 +7211,15 @@ export class GameApp {
     const leadBoss = this.bossIntroBosses[0];
     if (leadBoss) {
       const heroTarget = leadBoss.getBossIntroTarget();
-      this.bossIntroHeroCamPos.copy(heroTarget.cameraPos);
       this.bossIntroHeroLookAt.copy(heroTarget.lookAt);
+      this.resolveClearBossCamPos(
+        this.bossIntroHeroLookAt,
+        heroTarget.cameraPos,
+        this.bossIntroHeroCamPos
+      );
+      this.bossIntroShakeTimer = 0.42;
+      this.spawnVisualRing(leadBoss.position, 14.0, 26.0, 0xf59e0b);
+      this.particles.emitFeatherBurst(leadBoss.position, 22, 0xfbbf24);
       const bossName =
         leadBoss.breed === 'twin_roller' && this.bossIntroBosses.length > 1
           ? 'TWIN ROLLER ELITES'
@@ -7176,9 +7348,17 @@ export class GameApp {
     const leadBoss = this.bossIntroBosses[0];
     if (leadBoss && this.bossIntroLanded) {
       const heroTarget = leadBoss.getBossIntroTarget();
-      this.bossIntroHeroCamPos.copy(heroTarget.cameraPos);
       this.bossIntroHeroLookAt.copy(heroTarget.lookAt);
+      this.resolveClearBossCamPos(
+        this.bossIntroHeroLookAt,
+        heroTarget.cameraPos,
+        this.bossIntroHeroCamPos
+      );
     }
+
+    const cam = this.renderer.camera;
+    const baseFov = this.player.getBaseFov();
+    let targetIntroFov = baseFov;
 
     if (u < 0.35) {
       const p = u / 0.35;
@@ -7193,11 +7373,15 @@ export class GameApp {
         this.bossIntroHeroLookAt,
         ease
       );
+      targetIntroFov = THREE.MathUtils.lerp(baseFov, Math.max(68, baseFov - 15), ease);
     } else if (u < 0.72) {
       const holdP = (u - 0.35) / 0.37;
       this._cutsceneCamPos.copy(this.bossIntroHeroCamPos);
-      this._cutsceneCamPos.y += Math.sin(holdP * Math.PI) * 0.25;
+      // Dramatic slow hero push-in toward the boss during title card hold
+      this._cutsceneCamPos.lerp(this.bossIntroHeroLookAt, holdP * 0.14);
+      this._cutsceneCamPos.y += Math.sin(holdP * Math.PI) * 0.22;
       this._cutsceneLookPos.copy(this.bossIntroHeroLookAt);
+      targetIntroFov = Math.max(66, baseFov - 16 - holdP * 4);
     } else {
       const returnP = (u - 0.72) / 0.28;
       const easeBack = returnP * returnP * (3 - 2 * returnP);
@@ -7211,18 +7395,26 @@ export class GameApp {
         this.bossIntroSavedLookAt,
         easeBack
       );
+      targetIntroFov = THREE.MathUtils.lerp(Math.max(66, baseFov - 18), baseFov, easeBack);
     }
 
-    const cam = this.renderer.camera;
+    if (Math.abs(cam.fov - targetIntroFov) > 0.05) {
+      cam.fov = THREE.MathUtils.lerp(cam.fov, targetIntroFov, Math.min(1, dt * 12));
+      cam.updateProjectionMatrix();
+    }
+
     cam.position.copy(this._cutsceneCamPos);
     if (this.bossIntroShakeTimer > 0) {
       this.bossIntroShakeTimer = Math.max(0, this.bossIntroShakeTimer - dt);
-      const shakeFrac = this.bossIntroShakeTimer / 0.28;
-      const shakeAmp = shakeFrac * 0.16;
-      cam.position.x += Math.sin(this.bossIntroElapsed * 68) * shakeAmp;
-      cam.position.y += Math.cos(this.bossIntroElapsed * 83) * shakeAmp * 0.85;
+      const shakeFrac = this.bossIntroShakeTimer / 0.42;
+      const shakeAmp = shakeFrac * 0.26;
+      cam.position.x += Math.sin(this.bossIntroElapsed * 74) * shakeAmp;
+      cam.position.y += Math.cos(this.bossIntroElapsed * 89) * shakeAmp * 0.9;
     }
     cam.lookAt(this._cutsceneLookPos);
+    if (u >= 0.32 && u < 0.74) {
+      cam.rotation.z += 0.045 * Math.sin(((u - 0.32) / 0.42) * Math.PI);
+    }
 
     if (u >= 1) {
       this.endBossIntroCutscene();
@@ -7267,6 +7459,8 @@ export class GameApp {
     }
 
     this.restorePlayerAmmoAfterBossIntro();
+    this.renderer.camera.fov = this.player.getBaseFov();
+    this.renderer.camera.updateProjectionMatrix();
     this.restoreCameraAndPointerLock(this.bossIntroSavedYaw, this.bossIntroSavedPitch);
     this.syncPlayerModelVisibility();
   }
@@ -7409,6 +7603,16 @@ export class GameApp {
         mpRoom?.state === 'playing' && this.mpController.isLocalPlayerAlive();
       if (canMove) {
         this.player.update(dt, colliders);
+        const mpMoveRatio =
+          Math.hypot(this.player.velocity.x, this.player.velocity.z) /
+          Math.max(1, GameConfig.player.baseSpeed);
+        this.hud.updateCrosshairDynamic(
+          dt,
+          mpMoveRatio,
+          !this.player.isGrounded,
+          this.player.isChargingRailgun,
+          this.player.isSliding
+        );
       } else {
         this.updateMultiplayerSpectatorCamera(dt);
       }
@@ -7446,6 +7650,17 @@ export class GameApp {
       return;
     }
     this.player.update(dt, colliders);
+    const spMoveRatio =
+      Math.hypot(this.player.velocity.x, this.player.velocity.z) /
+      Math.max(1, GameConfig.player.baseSpeed);
+    this.hud.updateCrosshairDynamic(
+      dt,
+      spMoveRatio,
+      !this.player.isGrounded,
+      this.player.isChargingRailgun,
+      this.player.isSliding
+    );
+    this.updateRagdolls(dt);
 
     if (this.canalWadeSplashTimer > 0) {
       this.canalWadeSplashTimer = Math.max(0, this.canalWadeSplashTimer - dt);

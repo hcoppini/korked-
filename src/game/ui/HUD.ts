@@ -187,6 +187,69 @@ const PIGEONS_HUD_STYLE = `
   border-color: #f97316;
 }
 
+/* Dynamic Krunker / ULTRAKILL 4-Tick Outlined Crosshair */
+#crosshair-dot {
+  --xhair-gap: 6px;
+  --xhair-tick-len: 8px;
+  --xhair-color: #fdf6e9;
+  position: relative;
+}
+
+#crosshair-dot.rush-active {
+  --xhair-color: #ffd32a;
+}
+
+#crosshair-dot.gold-locked {
+  --xhair-color: #ffd32a;
+}
+
+#crosshair-dot.in-flight {
+  --xhair-color: #94a3b8;
+}
+
+.xhair-tick {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: var(--xhair-color);
+  box-shadow: 0 0 0 1.5px rgba(10, 9, 8, 0.92);
+  border-radius: 1px;
+  pointer-events: none;
+  transition: transform 0.055s ease-out, background-color 0.08s ease;
+}
+
+.xhair-tick.t-top {
+  width: 2.5px;
+  height: var(--xhair-tick-len);
+  transform: translate(-50%, calc(-100% - var(--xhair-gap)));
+}
+
+.xhair-tick.t-bottom {
+  width: 2.5px;
+  height: var(--xhair-tick-len);
+  transform: translate(-50%, var(--xhair-gap));
+}
+
+.xhair-tick.t-left {
+  width: var(--xhair-tick-len);
+  height: 2.5px;
+  transform: translate(calc(-100% - var(--xhair-gap)), -50%);
+}
+
+.xhair-tick.t-right {
+  width: var(--xhair-tick-len);
+  height: 2.5px;
+  transform: translate(var(--xhair-gap), -50%);
+}
+
+#crosshair-dot.xhair-hit {
+  --xhair-color: #34d399;
+}
+
+#crosshair-dot.xhair-kill {
+  --xhair-color: #ffd32a;
+}
+
 .birds-left-counter {
   display: inline-flex;
   align-items: center;
@@ -874,6 +937,9 @@ export class HUD {
   private quickShivPillEl: HTMLElement | null;
 
   private crosshairDot: HTMLElement;
+  private crosshairBloomPx: number = 0;
+  private crosshairCurrentGap: number = 6;
+  private crosshairFlashTimeoutId: number | null = null;
   private goldLockRing: HTMLElement | null;
   private fizzArcFill: SVGPathElement | null;
   private fizzArcSegs: SVGPathElement | null;
@@ -1014,6 +1080,7 @@ export class HUD {
     this.quickShivPillEl = document.getElementById('quick-shiv-pill');
 
     this.crosshairDot = document.getElementById('crosshair-dot')!;
+    this.mountDynamicCrosshairTicks();
     this.goldLockRing = document.getElementById('gold-lock-ring');
     this.fizzArcFill = document.getElementById('fizz-arc-fill') as SVGPathElement | null;
     this.fizzArcSegs = document.getElementById('fizz-arc-segs') as SVGPathElement | null;
@@ -2067,6 +2134,8 @@ export class HUD {
   }
 
   public showHitmarker(kind: HitFeedbackKind = 'normal'): void {
+    const isBig = kind === 'kill' || kind === 'bank_kill' || kind === 'parry';
+    this.pulseCrosshairBloom(isBig ? 9 : 6, isBig ? 'kill' : 'hit');
     if (this.hitmarkerTimeoutId !== null) {
       window.clearTimeout(this.hitmarkerTimeoutId);
     }
@@ -3287,6 +3356,62 @@ export class HUD {
       resolved,
       this.mugshotLook,
       this.mugshotBlink
+    );
+  }
+
+  private mountDynamicCrosshairTicks(): void {
+    if (!this.crosshairDot || this.crosshairDot.querySelector('.xhair-tick')) return;
+    const dirs = ['t-top', 't-bottom', 't-left', 't-right'] as const;
+    for (const dir of dirs) {
+      const tick = document.createElement('span');
+      tick.className = `xhair-tick ${dir}`;
+      tick.setAttribute('aria-hidden', 'true');
+      this.crosshairDot.appendChild(tick);
+    }
+    this.crosshairDot.style.setProperty('--xhair-gap', '6px');
+  }
+
+  public pulseCrosshairBloom(
+    amountPx: number = 7,
+    flash?: 'hit' | 'kill'
+  ): void {
+    this.crosshairBloomPx = Math.min(18, Math.max(this.crosshairBloomPx, amountPx));
+    if (flash && this.crosshairDot) {
+      const cls = flash === 'kill' ? 'xhair-kill' : 'xhair-hit';
+      this.crosshairDot.classList.remove('xhair-hit', 'xhair-kill');
+      this.crosshairDot.classList.add(cls);
+      if (this.crosshairFlashTimeoutId !== null) {
+        window.clearTimeout(this.crosshairFlashTimeoutId);
+      }
+      this.crosshairFlashTimeoutId = window.setTimeout(() => {
+        this.crosshairDot.classList.remove('xhair-hit', 'xhair-kill');
+        this.crosshairFlashTimeoutId = null;
+      }, 140);
+    }
+  }
+
+  public updateCrosshairDynamic(
+    dt: number,
+    moveRatio: number,
+    isAirborne: boolean,
+    isAiming: boolean,
+    isSliding: boolean
+  ): void {
+    if (!this.crosshairDot) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0.016;
+    this.crosshairBloomPx = Math.max(0, this.crosshairBloomPx - safeDt * 42);
+    const baseGap = isAiming
+      ? 3.5
+      : 5.5 +
+        Math.min(1.4, Math.max(0, moveRatio)) * 4.5 +
+        (isAirborne ? 4.5 : 0) +
+        (isSliding ? 3.0 : 0);
+    const targetGap = Math.min(22, baseGap + this.crosshairBloomPx);
+    this.crosshairCurrentGap +=
+      (targetGap - this.crosshairCurrentGap) * Math.min(1, safeDt * 22);
+    this.crosshairDot.style.setProperty(
+      '--xhair-gap',
+      `${this.crosshairCurrentGap.toFixed(1)}px`
     );
   }
 }
