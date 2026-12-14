@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientToServerMessage } from '../src/shared/MultiplayerTypes.js';
 import { RoomManager } from './RoomManager.js';
 
@@ -12,12 +12,17 @@ export interface MultiplayerServerHandle {
   close: () => Promise<void>;
 }
 
-export function createMultiplayerServer(port = Number(process.env.PORT ?? 3001)): Promise<MultiplayerServerHandle> {
+const HEARTBEAT_INTERVAL_MS = 25_000;
+
+export function createMultiplayerServer(
+  port = Number(process.env.PORT ?? 3001),
+  host = process.env.HOST ?? '0.0.0.0'
+): Promise<MultiplayerServerHandle> {
   return new Promise((resolve, reject) => {
     const roomManager = new RoomManager();
 
     const httpServer = http.createServer((req, res) => {
-      if (req.url === '/api/health') {
+      if (req.url === '/' || req.url === '/api/health' || req.url === '/healthz') {
         res.writeHead(200, {
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
@@ -36,8 +41,25 @@ export function createMultiplayerServer(port = Number(process.env.PORT ?? 3001))
     });
 
     const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+    const aliveSockets = new WeakMap<WebSocket, boolean>();
+
+    const heartbeatTimer = setInterval(() => {
+      for (const ws of wss.clients) {
+        if (aliveSockets.get(ws) === false) {
+          ws.terminate();
+          continue;
+        }
+        aliveSockets.set(ws, false);
+        ws.ping();
+      }
+    }, HEARTBEAT_INTERVAL_MS);
 
     wss.on('connection', (ws) => {
+      aliveSockets.set(ws, true);
+      ws.on('pong', () => {
+        aliveSockets.set(ws, true);
+      });
+
       const client = roomManager.registerClient(ws);
 
       ws.on('message', (raw) => {
@@ -60,7 +82,7 @@ export function createMultiplayerServer(port = Number(process.env.PORT ?? 3001))
     });
 
     httpServer.on('error', reject);
-    httpServer.listen(port, () => {
+    httpServer.listen(port, host, () => {
       const addr = httpServer.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       resolve({
@@ -70,6 +92,7 @@ export function createMultiplayerServer(port = Number(process.env.PORT ?? 3001))
         port: actualPort,
         close: () =>
           new Promise<void>((resClose) => {
+            clearInterval(heartbeatTimer);
             for (const client of wss.clients) {
               client.terminate();
             }

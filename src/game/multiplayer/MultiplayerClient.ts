@@ -73,7 +73,15 @@ export class MultiplayerClient {
 
       ws.addEventListener('error', () => {
         if (this.ws !== ws) return;
-        this.setStatus('error', 'Unable to reach multiplayer server. Start it with "npm run dev:mp".');
+        const isLocal =
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1';
+        this.setStatus(
+          'error',
+          isLocal
+            ? 'Unable to reach multiplayer server. Start it with "npm run dev:mp".'
+            : 'Multiplayer server offline. Set VITE_MP_SERVER_URL in Vercel to your deployed WebSocket server (wss://.../ws).'
+        );
       });
     } catch {
       this.setStatus('error', 'WebSocket connection failed.');
@@ -109,11 +117,24 @@ export class MultiplayerClient {
 }
 
 function resolveDefaultWsUrl(): string {
+  // 1. Optional runtime URL query override: ?mpServer=wss://...
+  try {
+    const param = new URLSearchParams(window.location.search).get('mpServer');
+    if (param && /^wss?:\/\//i.test(param.trim())) {
+      return param.trim();
+    }
+  } catch {
+    // ignore
+  }
+
+  // 2. Build-time env var (Vercel & Poki production builds)
   const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
     ?.VITE_MP_SERVER_URL;
   if (envUrl && envUrl.trim().length > 0) {
     return envUrl.trim();
   }
+
+  // 3. Same-origin /ws (local Vite proxy dev mode)
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws`;
 }
