@@ -968,21 +968,18 @@ export class Player {
     let killed = false;
     let armorBroken = false;
 
-    // v2 Fair Chaos: cap any enemy hit (even ricochet) at 1 Feather max (or classic 1-hit only in classic mode)
-    if (isRicochet && this.gameMode === 'classic') {
-      armorBroken = this.feathers > 0;
-      this.feathers = 0;
-      killed = true;
-    } else {
-      const effectiveDamage = damage ?? GameConfig.combat.directDamage;
-      if (effectiveDamage > 0) {
-        this.feathers = Math.max(0, this.feathers - 1);
-        armorBroken = true;
-        killed = this.feathers <= 0;
-      }
+    // Fair Chaos: cap any enemy hit at 1 Feather max (even in Classic One-in-the-Chamber so you don't get instant-wiped)
+    const effectiveDamage = damage ?? GameConfig.combat.directDamage;
+    if (effectiveDamage > 0 || isRicochet) {
+      this.feathers = Math.max(0, this.feathers - 1);
+      armorBroken = true;
+      killed = this.feathers <= 0;
     }
 
-    this.invulnTimer = GameConfig.player.invulnDuration;
+    this.invulnTimer =
+      this.gameMode === 'classic'
+        ? Math.max(1.35, GameConfig.player.invulnDuration)
+        : GameConfig.player.invulnDuration;
 
     if (isLegacyCall || !this.callbacks) {
       audioSynth.playFeatherBreak();

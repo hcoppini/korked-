@@ -594,6 +594,9 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       case 'foil_cuff':
         this.buildFoilCuffBling();
         break;
+      case 'golden_halo':
+        this.buildGoldenHaloBling();
+        break;
       case 'none':
       default:
         break;
@@ -1772,6 +1775,18 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     }
   }
 
+  private buildGoldenHaloBling(): void {
+    const haloMat = new THREE.MeshLambertMaterial({
+      color: 0xffd32a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.72,
+    });
+    const ringGeo = new THREE.TorusGeometry(0.036, 0.0065, 8, 20);
+    ringGeo.rotateX(Math.PI * 0.5);
+    const ring = this.addMountPart(this.wingAccessoryMount, ringGeo, haloMat);
+    ring.position.set(0.006, 0.045, -0.02);
+  }
+
   private initWingMaterials(): void {
     this.wingCovertMat = this.registerPersistentMaterial(
       new THREE.MeshLambertMaterial({ color: 0x64748b })
@@ -2483,6 +2498,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
 export type PlayerWorldModelPose =
   | 'idle'
+  | 'run'
   | 'fly_in'
   | 'crouch'
   | 'launch'
@@ -2522,6 +2538,7 @@ export function createPlayerWorldModel(
   let currentLoadout: WardrobeLoadout = { ...loadout };
   let currentFinish: WardrobeFinish = finish;
   let breadCharmPivot3P: THREE.Group | null = null;
+  let haloMesh3P: THREE.Mesh | null = null;
 
   const trackPart = (
     parent: THREE.Object3D,
@@ -3061,6 +3078,12 @@ export function createPlayerWorldModel(
 
   const rebuildWorldWingBling = (): void => {
     breadCharmPivot3P = null;
+    if (haloMesh3P) {
+      haloMesh3P.removeFromParent();
+      haloMesh3P.geometry.dispose();
+      (haloMesh3P.material as THREE.Material).dispose();
+      haloMesh3P = null;
+    }
     clearWorldMount(wingBlingMount);
 
     switch (currentLoadout.wingBling) {
@@ -3148,6 +3171,22 @@ export function createPlayerWorldModel(
           facet.position.set(0.068, (i - 1) * 0.075, (i - 1) * 0.012);
           facet.rotation.set(0.1 * (i - 1), 0.08, 0.12 * (i - 1));
         }
+        break;
+      }
+      case 'golden_halo': {
+        const haloMat = new THREE.MeshLambertMaterial({
+          color: 0xffd32a,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.85,
+        });
+        const haloGeo = new THREE.TorusGeometry(0.24, 0.032, 8, 22);
+        haloGeo.rotateX(Math.PI * 0.5);
+        const halo = new THREE.Mesh(haloGeo, haloMat);
+        halo.position.set(0, 0.42, 0.02);
+        halo.raycast = NOOP_RAYCAST;
+        halo.layers.set(headGroup.layers.mask === 1 ? 0 : 1);
+        headGroup.add(halo);
+        haloMesh3P = halo;
         break;
       }
       case 'none':
@@ -3263,16 +3302,37 @@ export function createPlayerWorldModel(
         rightLegGroup.rotation.set(-0.20, 0, 0.20);
         break;
       }
-      case 'idle':
-      default: {
-        const breath = Math.sin(t * 2.6);
-        visualRoot.position.y = breath * 0.018;
-        headGroup.rotation.set(breath * 0.04, Math.sin(t * 1.1) * 0.12, 0);
-        wingLeftPivot.rotation.set(0, 0, 0.08 + breath * 0.03);
-        wingRightPivot.rotation.set(0, 0, -0.08 - breath * 0.03);
-        tailGroup.rotation.x = breath * 0.04;
+      case 'run': {
+        const stride = Math.sin(t * 14.0);
+        const bounce = Math.abs(stride);
+        visualRoot.position.y = bounce * 0.09;
+        visualRoot.rotation.set(0.18, 0, stride * 0.14);
+        headGroup.position.set(0, 0.96 + bounce * 0.02, 0.24 + Math.sin(t * 14.0 - 0.6) * 0.065);
+        headGroup.rotation.set(-0.10 + stride * 0.08, 0, -stride * 0.08);
+        wingLeftPivot.rotation.set(0.1, 0, 0.22 + bounce * 0.28);
+        wingRightPivot.rotation.set(0.1, 0, -0.22 - bounce * 0.28);
+        tailGroup.rotation.x = -0.14 + bounce * 0.14;
+        leftLegGroup.rotation.set(stride * 0.85, 0, 0);
+        rightLegGroup.rotation.set(-stride * 0.85, 0, 0);
         break;
       }
+      case 'idle':
+      default: {
+        const breath = Math.sin(t * 2.8);
+        const lookSnap = Math.sin(t * 1.4) + Math.sin(t * 3.1) * 0.25;
+        visualRoot.position.y = Math.abs(breath) * 0.025;
+        headGroup.position.set(0, 0.96, 0.24 + Math.max(0, Math.sin(t * 2.8)) * 0.025);
+        headGroup.rotation.set(breath * 0.06, lookSnap * 0.22, Math.sin(t * 1.9) * 0.07);
+        wingLeftPivot.rotation.set(0, 0, 0.09 + breath * 0.045);
+        wingRightPivot.rotation.set(0, 0, -0.09 - breath * 0.045);
+        tailGroup.rotation.x = breath * 0.06;
+        break;
+      }
+    }
+
+    if (haloMesh3P) {
+      haloMesh3P.position.y = 0.42 + Math.sin(t * 3.6) * 0.035;
+      haloMesh3P.rotation.z = Math.sin(t * 2.0) * 0.08;
     }
 
     if (breadCharmPivot3P) {

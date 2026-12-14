@@ -65,6 +65,8 @@ export class RemotePlayer implements ProjectileTarget {
 
   private currentPos = new THREE.Vector3();
   private targetPos = new THREE.Vector3();
+  private prevPos = new THREE.Vector3();
+  private smoothedSpeed = 0;
   private currentYaw = 0;
   private targetYaw = 0;
   private alive = true;
@@ -212,9 +214,17 @@ export class RemotePlayer implements ProjectileTarget {
     if (this.disposed || !this.alive) return;
     this.animTime += dt;
 
+    this.prevPos.copy(this.currentPos);
     const alpha = Math.min(1, dt * 16);
     this.currentPos.lerp(this.targetPos, alpha);
     this.currentYaw = lerpAngle(this.currentYaw, this.targetYaw, alpha);
+
+    const safeDt = Math.max(0.001, dt);
+    const instSpeed = Math.hypot(
+      this.currentPos.x - this.prevPos.x,
+      this.currentPos.z - this.prevPos.z
+    ) / safeDt;
+    this.smoothedSpeed += (instSpeed - this.smoothedSpeed) * Math.min(1, dt * 10);
 
     this.group.position.copy(this.currentPos);
     // PlayerWorldModel faces +Z by default while yaw=0 faces -Z
@@ -226,7 +236,9 @@ export class RemotePlayer implements ProjectileTarget {
         ? 'fly_in'
         : this.isRushing
           ? 'launch'
-          : 'idle';
+          : this.smoothedSpeed > 0.65
+            ? 'run'
+            : 'idle';
     this.worldModel.setPose(pose, this.animTime);
     this.worldModel.setAnimeEyes(this.isRushing);
   }

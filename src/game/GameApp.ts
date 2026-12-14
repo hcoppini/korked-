@@ -8071,6 +8071,24 @@ export class GameApp {
         this.syncHudFeathers();
         this.player.reloadInstant();
 
+        // Boss Defeat Super-Gun Overcharge: 25s bottomless golden triple-spread super-cannon!
+        if (this.wave % 12 === 0 || this.wave === 36) {
+          this.player.bottomlessFizzTimer = Math.max(this.player.bottomlessFizzTimer, 25.0);
+          this.player.applyWeaponUpgrade({
+            snapPopFireRateMult: Math.max(this.player.weaponUpgrades.snapPopFireRateMult, 1.6),
+            snapPopSpreadCount: Math.max(this.player.weaponUpgrades.snapPopSpreadCount, 3),
+            snapPopBonusBounces: Math.max(this.player.weaponUpgrades.snapPopBonusBounces, 2),
+          });
+          this.player.unlockedBottles.add('prism');
+          this.player.selectWeaponSlot('prism');
+          this.hud.updateWeaponStance(
+            this.player.weaponSlot,
+            this.player.quickShivReady,
+            this.player.unlockedBottles
+          );
+          this.showStatusBanner('BOSS SLAIN // SUPER-CANNON OVERCHARGE (25s)!', 3000);
+        }
+
         if (this.gameMode === 'survival') {
           if (this.wave === 12) {
             if (!this.unlockedWorlds.includes('paris')) {

@@ -1975,20 +1975,27 @@ export class Bot {
         );
       }
       const sprintLean =
-        isRunner ? 0.26 : this.isMeleeWindingUp ? -0.18 : 0;
+        isRunner ? 0.28 : this.isMeleeWindingUp ? -0.18 : 0.08 * Math.min(1, speedRatio);
+      // Lively pigeon waddle, neck-bob & curious idle sway so birds never look stiff
+      const idleClock = performance.now() * 0.003;
+      const idlePeck = speedRatio < 0.2 ? Math.sin(idleClock * 1.8 + this.voicePitch * 7) * 0.09 : 0;
+      const strideBobPitch = Math.sin(this.walkPhase * 2.0) * 0.08 * Math.min(1, speedRatio);
 
-      this.visualRoot.position.y = hop + flinchOffset + spotHop;
-      const rollAmp = isEnforcer ? 0.19 : 0.085;
-      this.visualRoot.rotation.z = stride * rollAmp * Math.min(1, speedRatio);
-      this.visualRoot.rotation.x = sprintLean + flinchPitch;
+      this.visualRoot.position.y = hop * 1.45 + flinchOffset + spotHop;
+      const rollAmp = isEnforcer ? 0.22 : 0.13;
+      this.visualRoot.rotation.z =
+        stride * rollAmp * Math.min(1, speedRatio) +
+        (speedRatio < 0.2 ? Math.sin(idleClock + this.voicePitch * 5) * 0.05 : 0);
+      this.visualRoot.rotation.x = sprintLean + strideBobPitch + idlePeck + flinchPitch;
 
       const spotWingFlare = this.spotReactTimer > 0 ? 0.65 : 0;
-      const wingBase = (this.isMeleeWindingUp ? 0.72 : isRunner ? 0.36 : 0.08) + spotWingFlare;
+      const wingBase = (this.isMeleeWindingUp ? 0.72 : isRunner ? 0.42 : 0.14) + spotWingFlare;
       const wingFlap = this.isPouncingAirborne
         ? Math.sin(performance.now() * 0.032) * 0.55
         : isRunner
-          ? Math.sin(this.walkPhase * 1.4) * 0.24
-          : Math.sin(this.walkPhase) * 0.06 * Math.min(1, speedRatio);
+          ? Math.sin(this.walkPhase * 1.6) * 0.32
+          : Math.sin(this.walkPhase * 1.4) * 0.16 * Math.min(1, speedRatio) +
+            Math.sin(idleClock * 2.0) * 0.04;
       this.wingLeftPivot.rotation.z = -(wingBase + wingFlap);
       this.wingRightPivot.rotation.z = wingBase + wingFlap;
     }

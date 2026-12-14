@@ -36,7 +36,8 @@ export type WingBlingId =
   | 'bottle_cap_ring'
   | 'rubber_band_bracelet'
   | 'bread_crust_charm'
-  | 'foil_cuff';
+  | 'foil_cuff'
+  | 'golden_halo';
 export type WardrobeItemId = PopgunVariantId | ShivVariantId | WingBlingId;
 
 export interface WardrobeLoadout {

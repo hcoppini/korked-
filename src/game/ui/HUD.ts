@@ -250,6 +250,20 @@ const PIGEONS_HUD_STYLE = `
   --xhair-color: #ffd32a;
 }
 
+/* Subtle speed-reactive radial edge motion blur (keeps center crosshair razor-sharp) */
+#speed-motion-blur {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  backdrop-filter: blur(2.6px);
+  -webkit-backdrop-filter: blur(2.6px);
+  -webkit-mask-image: radial-gradient(circle at center, transparent 52%, rgba(0, 0, 0, 0.92) 98%);
+  mask-image: radial-gradient(circle at center, transparent 52%, rgba(0, 0, 0, 0.92) 98%);
+  transition: opacity 0.08s linear;
+}
+
 .birds-left-counter {
   display: inline-flex;
   align-items: center;
@@ -937,6 +951,7 @@ export class HUD {
   private quickShivPillEl: HTMLElement | null;
 
   private crosshairDot: HTMLElement;
+  private speedBlurEl: HTMLElement | null = null;
   private crosshairBloomPx: number = 0;
   private crosshairCurrentGap: number = 6;
   private crosshairFlashTimeoutId: number | null = null;
@@ -1081,6 +1096,7 @@ export class HUD {
 
     this.crosshairDot = document.getElementById('crosshair-dot')!;
     this.mountDynamicCrosshairTicks();
+    this.mountSpeedMotionBlur();
     this.goldLockRing = document.getElementById('gold-lock-ring');
     this.fizzArcFill = document.getElementById('fizz-arc-fill') as SVGPathElement | null;
     this.fizzArcSegs = document.getElementById('fizz-arc-segs') as SVGPathElement | null;
@@ -3390,6 +3406,18 @@ export class HUD {
     }
   }
 
+  private mountSpeedMotionBlur(): void {
+    if (!this.hudOverlay) return;
+    let el = document.getElementById('speed-motion-blur');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'speed-motion-blur';
+      el.setAttribute('aria-hidden', 'true');
+      this.hudOverlay.prepend(el);
+    }
+    this.speedBlurEl = el;
+  }
+
   public updateCrosshairDynamic(
     dt: number,
     moveRatio: number,
@@ -3413,5 +3441,11 @@ export class HUD {
       '--xhair-gap',
       `${this.crosshairCurrentGap.toFixed(1)}px`
     );
+
+    if (this.speedBlurEl) {
+      const fastFactor = Math.max(0, Math.min(1, (moveRatio - 1.12) / 0.65));
+      const blurOpacity = isAiming ? 0 : Math.min(0.85, fastFactor * 0.78 + (isSliding ? 0.25 : 0));
+      this.speedBlurEl.style.opacity = blurOpacity > 0.02 ? blurOpacity.toFixed(2) : '0';
+    }
   }
 }

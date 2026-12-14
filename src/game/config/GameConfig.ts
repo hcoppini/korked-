@@ -148,6 +148,16 @@ export const WARDROBE_CATALOG: readonly WardrobeItemMeta[] = [
     unlockedByDefault: true,
     unlockSource: 'free',
   },
+  {
+    id: 'golden_halo',
+    category: 'wingBling',
+    name: 'Archangel Halo',
+    tagline: 'Floating golden ring of pure piazza menace. Visible overhead in multiplayer.',
+    swatchPrimary: '#ffd32a',
+    swatchAccent: '#fff3c4',
+    unlockedByDefault: true,
+    unlockSource: 'free',
+  },
 ];
 
 /** Maps the equipped popgun variant to its legacy AlleyLevel diorama bottle tint. */
