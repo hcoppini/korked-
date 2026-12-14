@@ -6,15 +6,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "tsx watch server/index.ts",
+    "server:start": "tsx server/index.ts",
+    "dev:mp": "node server/dev-runner.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.16",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
   }
 }

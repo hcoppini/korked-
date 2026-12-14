@@ -38,6 +38,14 @@ const BLIZZARD_PALETTE = {
   skyDomeTint: 0x89b7d9,
 } as const;
 
+type BaseWorldTheme = 'venice' | 'paris' | 'newyork';
+
+function toBaseWorldTheme(worldId: WorldId): BaseWorldTheme {
+  if (worldId === 'paris' || worldId === 'paris_duel') return 'paris';
+  if (worldId === 'newyork' || worldId === 'newyork_duel') return 'newyork';
+  return 'venice';
+}
+
 export class Renderer {
   public renderer: THREE.WebGLRenderer;
   public scene: THREE.Scene;
@@ -213,7 +221,7 @@ export class Renderer {
     }
 
     const configs: Record<
-      WorldId,
+      BaseWorldTheme,
       {
         zenith: number;
         horizon: number;
@@ -261,7 +269,7 @@ export class Renderer {
       },
     };
 
-    const cfg = configs[worldId];
+    const cfg = configs[toBaseWorldTheme(worldId)];
     const envScene = new THREE.Scene();
     const disposables: Array<{ dispose(): void }> = [];
 
@@ -406,7 +414,7 @@ export class Renderer {
     const veniceSunY = (veniceTheta / Math.PI) * h;
 
     const palettes: Record<
-      WorldId,
+      BaseWorldTheme,
       {
         stops: readonly [number, string][];
         sunX: number;
@@ -504,7 +512,7 @@ export class Renderer {
       },
     };
 
-    const p = palettes[worldId];
+    const p = palettes[toBaseWorldTheme(worldId)];
 
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     for (const [offset, color] of p.stops) {
@@ -700,12 +708,12 @@ export class Renderer {
     this.sunLight.color.setHex(atm.sunColor);
     this.sunLight.intensity = atm.sunIntensity ?? 2.35;
 
-    const fillColors: Record<WorldId, number> = {
+    const fillColors: Record<BaseWorldTheme, number> = {
       venice: 0x7fd8d2,
       paris: 0xa88cb8,
       newyork: 0xe2e8f0,
     };
-    const resolvedFillColor = fillColors[resolvedWorldId];
+    const resolvedFillColor = fillColors[toBaseWorldTheme(resolvedWorldId)];
     this.fillLight.color.setHex(resolvedFillColor);
 
     this.baselineAtmosphere = {

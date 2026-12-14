@@ -2581,7 +2581,9 @@ export class AlleyLevel {
     const origin = this.gridOrigin(bp);
 
     // 1. Merge solid land floor slabs (y = -0.8 .. 0.0) so canal quay edges are clean
-    const isVenice = bp.id === 'venice';
+    const isVenice = bp.id === 'venice' || bp.id === 'venice_duel';
+    const isParis = bp.id === 'paris' || bp.id === 'paris_duel';
+    const isNewYork = bp.id === 'newyork' || bp.id === 'newyork_duel';
     const slabDepth = isVenice ? 0.8 : 1.2;
     const landRects = this.mergeRects(bp, (code) => LAND_FLOOR_TILES.has(code));
     for (let i = 0; i < landRects.length; i++) {
@@ -2592,9 +2594,9 @@ export class AlleyLevel {
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
       const sampleCode = this.getTile(bp, r.gx0, r.gz0);
       const floorMat =
-        bp.id === 'newyork'
+        isNewYork
           ? mat.rooftopDeck
-          : bp.id === 'paris'
+          : isParis
             ? mat.parisFloor
             : mat.campoFloor;
 
@@ -2610,7 +2612,7 @@ export class AlleyLevel {
       });
 
       // In New York, extrude Art Deco skyscraper shaft walls downward & add stepped marble-chrome parapets
-      if (bp.id === 'newyork') {
+      if (isNewYork) {
         const shaftH = 24.0;
         const shaftBody = new THREE.Mesh(
           this.getBoxGeo(Math.max(1, w - 0.12), shaftH, Math.max(1, d - 0.12)),
@@ -2655,7 +2657,7 @@ export class AlleyLevel {
 
     // Visual overlays for special floor types (BISTRO_TERRACE, MARBLE_PLAZA, ALTAR_DAIS)
     const bistroRects = this.mergeRects(bp, (c) => c === 'BISTRO_TERRACE');
-    const bistroMat = bp.id === 'paris' ? mat.parisPlazaFloor : mat.bistroFloor;
+    const bistroMat = isParis ? mat.parisPlazaFloor : mat.bistroFloor;
     for (let i = 0; i < bistroRects.length; i++) {
       const r = bistroRects[i];
       const w = r.gw * ts;
@@ -2687,12 +2689,12 @@ export class AlleyLevel {
 
     const daisRects = this.mergeRects(bp, (c) => c === 'ALTAR_DAIS');
     const daisBaseMat =
-      bp.id === 'newyork'
+      isNewYork
         ? mat.nyDecoParapet
-        : bp.id === 'paris'
+        : isParis
           ? mat.parisLimestoneTrim
           : mat.istrian;
-    const daisTopMat = bp.id === 'newyork' ? mat.rooftopDeck : mat.marbleFloor;
+    const daisTopMat = isNewYork ? mat.rooftopDeck : mat.marbleFloor;
     for (let i = 0; i < daisRects.length; i++) {
       const r = daisRects[i];
       const w = r.gw * ts;
@@ -3080,7 +3082,7 @@ export class AlleyLevel {
           new THREE.Vector3(cx + w * 0.5, -1.0, cz + d * 0.5)
         ),
       });
-      if (bp.id !== 'newyork') {
+      if (!isNewYork) {
         const mistGeo = this.trackGeo(new THREE.PlaneGeometry(w, d));
         mistGeo.rotateX(-Math.PI / 2);
         const mist = new THREE.Mesh(mistGeo, mat.abyssMist);
@@ -3124,7 +3126,7 @@ export class AlleyLevel {
         const cx = this.tileCenterX(bp, gx);
         const cz = this.tileCenterZ(bp, gz);
         const hash = (gx * 73856093) ^ (gz * 19349663);
-        const isNewYork = bp.id === 'newyork';
+        const isNewYork = bp.id === 'newyork' || bp.id === 'newyork_duel';
         const height = isNewYork
           ? 4.8 + (Math.abs(hash) % 2) * 1.2
           : 7.4 + (Math.abs(hash) % 3) * 0.9;
@@ -3218,7 +3220,7 @@ export class AlleyLevel {
     }
 
     // 1b. Solid stone CORNER_PILLAR at marked intersections for Charged Railgun ricochets
-    const isParisWorld = bp.id === 'paris';
+    const isParisWorld = bp.id === 'paris' || bp.id === 'paris_duel';
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         if (this.getTile(bp, gx, gz) !== 'CORNER_PILLAR') continue;
@@ -3381,13 +3383,14 @@ export class AlleyLevel {
         const cz = this.tileCenterZ(bp, gz);
         // Orient 45 degrees toward arena center so bank shots ricochet cleanly into lanes
         const yaw = ((gx < bp.gridSize / 2) === (gz < bp.gridSize / 2)) ? Math.PI * 0.25 : -Math.PI * 0.25;
-        const wallH = bp.id === 'newyork' ? 4.8 : 4.2;
+        const isNyArcade = bp.id === 'newyork' || bp.id === 'newyork_duel';
+        const wallH = isNyArcade ? 4.8 : 4.2;
         const wallW = 3.8;
         const wallD = 0.68;
 
         const wallMesh = new THREE.Mesh(
           this.getBoxGeo(wallW, wallH, wallD),
-          bp.id === 'newyork' ? mat.nyDecoFacade : isParisWorld ? mat.parisLimestoneTrim : mat.istrian
+          isNyArcade ? mat.nyDecoFacade : isParisWorld ? mat.parisLimestoneTrim : mat.istrian
         );
         wallMesh.position.set(cx, wallH * 0.5, cz);
         wallMesh.rotation.y = yaw;
@@ -3417,13 +3420,13 @@ export class AlleyLevel {
         // Architectural trim: dark wrought-iron coping cap in Paris, marble-chrome Art Deco crown + white light bar in New York
         const crown = new THREE.Mesh(
           this.getBoxGeo(wallW + 0.16, 0.26, wallD + 0.18),
-          bp.id === 'newyork' ? mat.nyDecoParapet : mat.iron
+          isNyArcade ? mat.nyDecoParapet : mat.iron
         );
         crown.position.set(cx, wallH + 0.13, cz);
         crown.rotation.y = yaw;
         this.rootGroup.add(crown);
 
-        if (bp.id === 'newyork') {
+        if (isNyArcade) {
           const lightBar = new THREE.Mesh(
             this.getBoxGeo(wallW - 0.1, 0.08, wallD + 0.24),
             mat.nyWhiteLight
@@ -3861,8 +3864,8 @@ export class AlleyLevel {
           this.buildGondolaPad(`gondola_${gx}_${gz}`, cx, cz, (gx + gz) * 0.8, mat);
         } else if (code === 'MARKET_AWNING' || code === 'CREPE_CART') {
           const isCrepe = code === 'CREPE_CART';
-          const isParis = bp.id === 'paris';
-          const isNewYork = bp.id === 'newyork';
+          const isParis = bp.id === 'paris' || bp.id === 'paris_duel';
+          const isNewYork = bp.id === 'newyork' || bp.id === 'newyork_duel';
           const awningMat = isNewYork
             ? mat.nyDecoAwning
             : isParis
@@ -4903,12 +4906,12 @@ export class AlleyLevel {
     const half = bp.halfSize;
     this.buildSafetyContainment(bp, mat);
 
-    if (bp.id === 'newyork') {
+    if (bp.id === 'newyork' || bp.id === 'newyork_duel') {
       // New York uses createNewYorkLandmarkGroup() for its deep street canyons & skyline
       return;
     }
 
-    if (bp.id === 'paris') {
+    if (bp.id === 'paris' || bp.id === 'paris_duel') {
       // Parisian granite cobblestone ground apron (no Venice lagoon water & no orange box in front of Eiffel Tower)
       const apronSpan = Math.max(320, half * 4.4);
       const apronGeo = this.trackGeo(new THREE.PlaneGeometry(apronSpan, apronSpan));

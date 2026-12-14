@@ -2,7 +2,13 @@ import * as THREE from 'three';
 
 export type DistrictId = 'plaza' | 'market' | 'canal' | 'rooftops';
 export type BorderEdge = 'north' | 'south' | 'east' | 'west';
-export type WorldId = 'venice' | 'paris' | 'newyork';
+export type WorldId =
+  | 'venice'
+  | 'paris'
+  | 'newyork'
+  | 'venice_duel'
+  | 'paris_duel'
+  | 'newyork_duel';
 export type TargetPropKind = 'chandelier' | 'guild_sign' | 'bronze_bell';
 export type HazardKind = 'canal_water' | 'metro_updraft' | 'rooftop_abyss';
 
@@ -76,6 +82,13 @@ export interface WorldTemplateMetrics {
   jumpableChannelWidth: number;
 }
 
+export interface MpBlueprintSpawn {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 export interface WorldGridBlueprint {
   id: WorldId;
   title: string;
@@ -96,6 +109,11 @@ export interface WorldGridBlueprint {
   };
   landmark?: WorldLandmarkSpec;
   templateMetrics?: WorldTemplateMetrics;
+  teamSpawns?: {
+    red: readonly MpBlueprintSpawn[];
+    blue: readonly MpBlueprintSpawn[];
+  };
+  ffaSpawns?: readonly MpBlueprintSpawn[];
 }
 
 export interface PerimeterGateSpawn {

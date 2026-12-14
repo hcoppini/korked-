@@ -266,6 +266,41 @@
         </div>
       </div>
 
+      <!-- Multiplayer Top-Center Match Score & Timer Pill (hidden outside MP) -->
+      <div id="mp-match-hud" class="mp-match-hud" hidden aria-live="polite">
+        <span id="mp-hud-mode" class="mp-hud-mode">1V1</span>
+        <span id="mp-hud-score" class="mp-hud-score">RED 0 — 0 BLUE</span>
+        <span id="mp-hud-timer" class="mp-hud-timer">01:00</span>
+        <span class="mp-hud-hint">[TAB] SCORE</span>
+      </div>
+
+      <!-- Multiplayer Countdown / Round / Respawn Banner -->
+      <div id="mp-banner" class="mp-banner" hidden aria-live="polite">
+        <div id="mp-banner-kicker" class="mp-banner-kicker">ROUND 1</div>
+        <div id="mp-banner-title" class="mp-banner-title">3</div>
+        <div id="mp-banner-sub" class="mp-banner-sub">GET READY TO UNCORK</div>
+      </div>
+
+      <!-- Multiplayer [TAB] Scoreboard & Match-End Overlay -->
+      <div id="mp-scoreboard" class="mp-scoreboard" hidden aria-live="polite">
+        <div class="mp-scoreboard-card">
+          <div class="mp-scoreboard-head">
+            <div>
+              <div id="mp-sb-kicker" class="mp-kicker">MULTIPLAYER // CLASSIC 1-CHAMBER</div>
+              <h2 id="mp-sb-title" class="mp-sb-title">SCOREBOARD</h2>
+            </div>
+            <div id="mp-sb-meta" class="mp-sb-meta">ROOM CODE: ------</div>
+          </div>
+          <div id="mp-sb-winner" class="mp-sb-winner" hidden></div>
+          <div id="mp-sb-table" class="mp-sb-table"></div>
+          <div id="mp-sb-actions" class="mp-sb-actions" hidden>
+            <button id="mp-btn-rematch" class="poster-btn primary" type="button">REMATCH</button>
+            <button id="mp-btn-return-lobby" class="poster-btn" type="button">BACK TO LOBBY</button>
+            <button id="mp-btn-end-leave" class="poster-btn danger" type="button">LEAVE ROOM</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Kinetic Wave Callout -->
       <div id="wave-banner" class="wave-banner" aria-live="polite">WAVE 01</div>
 
@@ -345,14 +380,12 @@
           </button>
           <button
             id="btn-play-classic"
-            class="poster-btn is-disabled"
+            class="poster-btn"
             type="button"
-            disabled
-            aria-disabled="true"
-            title="Shelved for future Multiplayer"
+            title="Room-based Multiplayer: FFA, TDM, 1v1, 2v2"
           >
             <span class="btn-tag">02</span>
-            <span>CLASSIC 1-CHAMBER (MP SOON)</span>
+            <span>MULTIPLAYER — ROOMS</span>
           </button>
           <button id="btn-wardrobe" class="poster-btn" type="button">
             <span class="btn-tag">03</span>
@@ -363,6 +396,205 @@
             <span>SETTINGS</span>
           </button>
         </nav>
+      </div>
+    </div>
+
+    <!-- Multiplayer Room Browser & Create Room Overlay -->
+    <div id="mp-browser-overlay" class="mp-overlay" hidden aria-label="Multiplayer Room Browser">
+      <div class="mp-shell">
+        <div class="mp-header">
+          <div>
+            <div class="mp-kicker">ONLINE // CLASSIC 1-CHAMBER PVP</div>
+            <h2 class="mp-title">MULTIPLAYER ROOMS</h2>
+          </div>
+          <div class="mp-header-right">
+            <span id="mp-conn-pill" class="mp-conn-pill" data-status="disconnected">OFFLINE</span>
+            <button id="mp-btn-close-browser" class="drawer-close" type="button">BACK</button>
+          </div>
+        </div>
+
+        <div class="mp-identity-bar">
+          <label class="mp-field-inline" for="mp-nickname-input">
+            <span>CALLSIGN</span>
+            <input id="mp-nickname-input" type="text" maxlength="18" placeholder="PigeonAce" />
+          </label>
+          <div class="mp-code-join">
+            <input
+              id="mp-join-code-input"
+              type="text"
+              maxlength="6"
+              placeholder="ROOM CODE"
+              aria-label="Private Room Code"
+            />
+            <button id="mp-btn-join-code" class="poster-btn primary mp-compact-btn" type="button">
+              JOIN CODE
+            </button>
+          </div>
+        </div>
+
+        <div id="mp-browser-error" class="mp-error-banner" hidden></div>
+
+        <div class="mp-grid">
+          <!-- Left: Public Rooms List -->
+          <section class="mp-panel">
+            <div class="mp-panel-head">
+              <h3>PUBLIC ROOMS</h3>
+              <button id="mp-btn-refresh-rooms" class="mp-mini-btn" type="button">REFRESH</button>
+            </div>
+            <div id="mp-room-list" class="mp-room-list">
+              <div class="mp-empty-state">Connecting to server...</div>
+            </div>
+          </section>
+
+          <!-- Right: Create Room Form -->
+          <section class="mp-panel">
+            <div class="mp-panel-head">
+              <h3>CREATE ROOM</h3>
+            </div>
+            <form id="mp-create-form" class="mp-create-form">
+              <label class="mp-field">
+                <span>ROOM NAME</span>
+                <input id="mp-create-name" type="text" maxlength="28" value="Piazza Showdown" required />
+              </label>
+
+              <div class="mp-row-2">
+                <label class="mp-field">
+                  <span>VISIBILITY</span>
+                  <div class="mp-seg-group" id="mp-create-vis-group">
+                    <button type="button" class="mp-seg active" data-vis="public">PUBLIC</button>
+                    <button type="button" class="mp-seg" data-vis="private">PRIVATE</button>
+                  </div>
+                </label>
+
+                <label class="mp-field">
+                  <span>SCORE / ROUND LIMIT</span>
+                  <select id="mp-create-limit"></select>
+                </label>
+              </div>
+
+              <label class="mp-field">
+                <span>GAME MODE</span>
+                <div class="mp-mode-grid" id="mp-create-mode-grid">
+                  <button type="button" class="mp-mode-chip active" data-mode="ffa">
+                    <strong>FFA</strong>
+                    <small>Up to 8p</small>
+                  </button>
+                  <button type="button" class="mp-mode-chip" data-mode="tdm">
+                    <strong>TDM</strong>
+                    <small>4v4 Teams</small>
+                  </button>
+                  <button type="button" class="mp-mode-chip" data-mode="1v1">
+                    <strong>1V1</strong>
+                    <small>Duel Rounds</small>
+                  </button>
+                  <button type="button" class="mp-mode-chip" data-mode="2v2">
+                    <strong>2V2</strong>
+                    <small>Duo Rounds</small>
+                  </button>
+                </div>
+              </label>
+
+              <label class="mp-field">
+                <span>ARENA MAP</span>
+                <select id="mp-create-map"></select>
+                <small id="mp-create-map-desc" class="mp-field-hint"></small>
+              </label>
+
+              <button id="mp-btn-create-submit" class="poster-btn primary" type="submit">
+                CREATE ROOM
+              </button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Multiplayer Room Lobby Overlay -->
+    <div id="mp-lobby-overlay" class="mp-overlay" hidden aria-label="Multiplayer Room Lobby">
+      <div class="mp-shell">
+        <div class="mp-header">
+          <div>
+            <div class="mp-kicker" id="mp-lobby-kicker">PUBLIC ROOM // FFA</div>
+            <h2 class="mp-title" id="mp-lobby-name">ROOM NAME</h2>
+          </div>
+          <div class="mp-header-right">
+            <button id="mp-btn-copy-code" class="mp-code-pill" type="button" title="Click to copy room code">
+              CODE: <strong id="mp-lobby-code">------</strong>
+            </button>
+            <button id="mp-btn-leave-lobby" class="drawer-close" type="button">LEAVE</button>
+          </div>
+        </div>
+
+        <div id="mp-lobby-error" class="mp-error-banner" hidden></div>
+
+        <div class="mp-lobby-grid">
+          <!-- Roster -->
+          <section class="mp-panel">
+            <div class="mp-panel-head">
+              <h3 id="mp-lobby-players-title">PLAYERS (0/8)</h3>
+              <button id="mp-btn-switch-team" class="mp-mini-btn" type="button" hidden>
+                SWITCH TEAM
+              </button>
+            </div>
+            <div id="mp-lobby-roster" class="mp-lobby-roster"></div>
+          </section>
+
+          <!-- Match Settings & Host Controls -->
+          <section class="mp-panel">
+            <div class="mp-panel-head">
+              <h3>MATCH SETTINGS</h3>
+              <span id="mp-host-badge" class="mp-host-badge" hidden>HOST</span>
+            </div>
+
+            <div class="mp-create-form">
+              <label class="mp-field">
+                <span>GAME MODE</span>
+                <select id="mp-lobby-mode">
+                  <option value="ffa">FFA — Free-For-All (8p)</option>
+                  <option value="tdm">TDM — Team Deathmatch (4v4)</option>
+                  <option value="1v1">1V1 — Duel Rounds</option>
+                  <option value="2v2">2V2 — Wingman Rounds</option>
+                </select>
+              </label>
+
+              <label class="mp-field">
+                <span>ARENA MAP</span>
+                <select id="mp-lobby-map"></select>
+              </label>
+
+              <div class="mp-row-2">
+                <label class="mp-field">
+                  <span>VISIBILITY</span>
+                  <select id="mp-lobby-vis">
+                    <option value="public">PUBLIC</option>
+                    <option value="private">PRIVATE</option>
+                  </select>
+                </label>
+
+                <label class="mp-field">
+                  <span>LIMIT</span>
+                  <select id="mp-lobby-limit"></select>
+                </label>
+              </div>
+
+              <div id="mp-lobby-bot-row" class="mp-row-2" hidden>
+                <button id="mp-btn-add-bot" class="poster-btn mp-compact-btn" type="button">
+                  + ADD BOT
+                </button>
+                <button id="mp-btn-remove-bot" class="poster-btn mp-compact-btn" type="button">
+                  - REMOVE BOT
+                </button>
+              </div>
+
+              <button id="mp-btn-start-match" class="poster-btn primary" type="button">
+                START MATCH
+              </button>
+              <div id="mp-waiting-host-note" class="mp-field-hint" hidden>
+                Waiting for the room host to start the match...
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
 

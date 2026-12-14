@@ -21,6 +21,15 @@ import {
   NEW_YORK_MAP_BLUEPRINT,
   createNewYorkLandmarkGroup,
 } from './world/NewYorkMapBlueprint.js';
+import { getBlueprintByMapId } from './world/DuelMapBlueprints.js';
+import { MultiplayerController } from './multiplayer/MultiplayerController.js';
+import { MultiplayerUI } from './ui/MultiplayerUI.js';
+import {
+  MP_MODE_META,
+  type MpMapId,
+  type MpRoomSnapshot,
+  type MpSpawnAssignment,
+} from '../shared/MultiplayerTypes.js';
 import { Player } from './entities/Player.js';
 import { Bot, type ThermalHighlightState } from './entities/Bot.js';
 import {
@@ -92,6 +101,7 @@ const VOL_STORAGE_KEY = 'dove.volume';
 const WARDROBE_STORAGE_KEY = 'dove.wardrobe';
 const WARDROBE_LOADOUT_STORAGE_KEY = 'dove.wardrobe.v2';
 const META_STORAGE_KEY = 'dove.meta';
+const MP_NICKNAME_STORAGE_KEY = 'dove.mp.nickname';
 
 /** If real pointer lock has not engaged this long after click, fall back to unlocked play. */
 const POINTER_LOCK_FALLBACK_MS = 280;
@@ -357,6 +367,12 @@ export class GameApp {
   private readonly player: Player;
   private readonly playerTarget: ProjectileTarget;
   private readonly hud: HUD;
+  private mpController!: MultiplayerController;
+  private mpUI!: MultiplayerUI;
+  private isMultiplayerSession = false;
+  private mpNickname = 'Pigeon';
+  private mpSpectatorAngle = 0;
+  private readonly mpRemoteCorks: CorkProjectile[] = [];
   private parisLandmarkGroup: THREE.Group | null = null;
   private newYorkLandmarkGroup: THREE.Group | null = null;
   private archangelSkyArenaGroup: THREE.Group | null = null;
@@ -1137,7 +1153,7 @@ export class GameApp {
     this.hud.bindMenuActions(
       {
         onPlaySurvival: () => this.startNewRun('survival'),
-        onPlayClassic: () => this.startNewRun('classic'),
+        onPlayClassic: () => this.openMultiplayerBrowser(),
         onSkipWarmup: () => this.skipWarmupToWave1(),
         onResume: () => this.enterGame(),
         onRestart: () =>
@@ -1204,6 +1220,181 @@ export class GameApp {
     );
     this.syncMetaHud();
     this.hud.bindTouchControls(this.input);
+
+    // Initialize Room-Based Multiplayer Controller & UI
+    this.mpNickname =
+      this.readStorage(MP_NICKNAME_STORAGE_KEY) ||
+      `Pigeon${Math.floor(100 + Math.random() * 900)}`;
+
+    this.mpUI = new MultiplayerUI(
+      {
+        onCloseBrowser: () => this.closeMultiplayerBrowser(),
+        onNicknameChange: (name) => {
+          this.mpNickname = name;
+          this.writeStorage(MP_NICKNAME_STORAGE_KEY, name);
+          this.mpController.updateIdentity(name, this.wardrobeLoadout);
+        },
+        onRefreshRooms: () => this.mpController.requestRoomList(),
+        onJoinByCode: (code) => this.mpController.joinRoomByCode(code),
+        onJoinById: (roomId) => this.mpController.joinRoomById(roomId),
+        onCreateRoom: (cfg) => this.mpController.createRoom(cfg),
+        onLeaveRoom: () => {
+          this.mpController.leaveRoom();
+          this.isMultiplayerSession = false;
+          this.clearMpRemoteCorks();
+          this.mpUI.showBrowser();
+          this.setScreen('mp_browser');
+          this.mpController.requestRoomList();
+        },
+        onUpdateConfig: (patch) => this.mpController.updateRoomConfig(patch),
+        onSwitchTeam: () => this.mpController.switchTeam(),
+        onAddBot: () => this.mpController.addBot(),
+        onRemoveBot: () => this.mpController.removeBot(),
+        onKickPlayer: (id) => this.mpController.kickPlayer(id),
+        onStartMatch: () => this.mpController.startMatch(),
+        onRematch: () => this.mpController.rematch(),
+        onReturnLobby: () => this.mpController.returnToLobby(),
+      },
+      this.mpNickname
+    );
+
+    this.mpController = new MultiplayerController(this.renderer.scene, {
+      onConnectionStatus: (status, detail) => {
+        this.mpUI.setConnectionStatus(status, detail);
+      },
+      onPublicRooms: (rooms) => {
+        this.mpUI.renderPublicRooms(rooms);
+      },
+      onRoomUpdated: (room) => {
+        if (!room) {
+          if (this.screen === 'mp_lobby') {
+            this.mpUI.showBrowser();
+            this.setScreen('mp_browser');
+          }
+          return;
+        }
+        if (room.state === 'lobby') {
+          this.mpUI.showLobby(room, this.mpController.getLocalPlayerId());
+          this.setScreen('mp_lobby');
+        } else {
+          this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
+        }
+      },
+      onError: (msg) => {
+        this.mpUI.showError(msg);
+      },
+      onKicked: (reason) => {
+        this.isMultiplayerSession = false;
+        this.clearMpRemoteCorks();
+        this.releasePointerLockSafe();
+        this.mpUI.showBrowser();
+        this.mpUI.showError(reason);
+        this.setScreen('mp_browser');
+        this.mpController.requestRoomList();
+      },
+      onLoadMapAndStartMatch: (mapId, room) => {
+        this.enterMultiplayerMatch(mapId, room);
+      },
+      onCountdown: (seconds, room) => {
+        this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
+        this.mpUI.showBanner(
+          `${MP_MODE_META[room.config.mode].label} // ${room.config.name.toUpperCase()}`,
+          String(seconds),
+          'CLASSIC 1-CHAMBER PVP — GET READY'
+        );
+      },
+      onRoundStart: (roundNumber, localSpawn, room) => {
+        this.clearMpRemoteCorks();
+        this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
+        if (localSpawn) {
+          this.applyMultiplayerSpawn(localSpawn);
+        }
+        const isRoundBased = MP_MODE_META[room.config.mode].roundBased;
+        this.mpUI.showBanner(
+          isRoundBased ? `ROUND ${roundNumber}` : MP_MODE_META[room.config.mode].label,
+          'UNCORK!',
+          '1 CORK IN THE CHAMBER — BANK SHOTS & SHIV OVERDRIVE',
+          1100
+        );
+        audioSynth.playWaveStart();
+      },
+      onLocalSpawn: (spawn) => {
+        this.applyMultiplayerSpawn(spawn);
+        this.mpUI.hideBanner();
+      },
+      onRemoteFire: (ev) => {
+        this.spawnRemoteVisualCork(ev.x, ev.y, ev.z, ev.dx, ev.dy, ev.dz);
+      },
+      onRemoteStab: (ev) => {
+        audioSynth.playToothpickStab();
+        this.particles.emitFeatherBurst(new THREE.Vector3(ev.x, ev.y, ev.z), 6, 0xf5cd79);
+      },
+      onKillEvent: (ev, room) => {
+        this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
+        const hitPos = new THREE.Vector3(ev.hitX, ev.hitY, ev.hitZ);
+        this.particles.emitFeatherBurst(hitPos, 20, 0xffd32a);
+
+        const localId = this.mpController.getLocalPlayerId();
+        const tag =
+          ev.source === 'ricochet'
+            ? `BANK SHOT (${ev.bounceCount}x)`
+            : ev.source === 'toothpick'
+              ? 'SHIV'
+              : 'CORK';
+        this.hud.showKillNotification(
+          `${ev.killerName} [${tag}] ${ev.victimName}`,
+          ev.source === 'ricochet' ? 'ricochet' : ev.source === 'toothpick' ? 'toothpick' : 'direct'
+        );
+
+        if (ev.killerId === localId) {
+          // Classic 1-Chamber: instant cork reload on kill!
+          this.player.reloadInstant();
+          this.hud.showHitmarker(ev.source === 'ricochet' ? 'bank_kill' : 'kill');
+          audioSynth.playKillChime(ev.source === 'ricochet');
+        } else if (ev.victimId === localId) {
+          audioSynth.playPlayerHurt();
+          this.hud.flashDamage();
+          const isRoundBased = MP_MODE_META[room.config.mode].roundBased;
+          this.mpUI.showBanner(
+            `PLUCKED BY ${ev.killerName.toUpperCase()}`,
+            isRoundBased ? 'SPECTATING' : 'RESPAWNING...',
+            isRoundBased ? 'NEXT ROUND STARTS SOON' : 'BACK IN 2 SECONDS'
+          );
+        }
+      },
+      onRoundEnd: (roundNumber, _winnerTeam, winnerLabel, room) => {
+        this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
+        this.mpUI.showBanner(
+          `ROUND ${roundNumber} COMPLETE`,
+          winnerLabel,
+          `RED ${room.teamScores.red} — ${room.teamScores.blue} BLUE`,
+          2400
+        );
+      },
+      onMatchEnd: (_winnerTeam, winnerLabel, room) => {
+        this.releasePointerLockSafe();
+        this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
+        this.mpUI.showMatchEnd(room, winnerLabel, this.mpController.getLocalPlayerId());
+      },
+      onReturnToLobby: (room) => {
+        this.clearMpRemoteCorks();
+        this.releasePointerLockSafe();
+        this.mpUI.showLobby(room, this.mpController.getLocalPlayerId());
+        this.setScreen('mp_lobby');
+      },
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Tab' && this.isMultiplayerSession && this.screen === 'playing') {
+        e.preventDefault();
+        this.mpUI.setScoreboardVisible(true, this.mpController.getRoom());
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Tab' && this.isMultiplayerSession) {
+        this.mpUI.setScoreboardVisible(false, this.mpController.getRoom());
+      }
+    });
   }
 
   private syncPlayerModelVisibility(): void {
@@ -1303,6 +1494,12 @@ export class GameApp {
   }
 
   private quitToTitle(): void {
+    if (this.isMultiplayerSession || this.mpController.getRoom()) {
+      this.mpController.leaveRoom();
+      this.isMultiplayerSession = false;
+      this.clearMpRemoteCorks();
+      this.mpUI.hideAll();
+    }
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
@@ -1311,6 +1508,11 @@ export class GameApp {
     if (this.input.isTouchDevice()) {
       this.input.setTouchGameplayActive(false);
     }
+    this.releasePointerLockSafe();
+    this.setupTitleDiorama();
+  }
+
+  private releasePointerLockSafe(): void {
     if (this.input.isPointerLocked() && typeof document.exitPointerLock === 'function') {
       try {
         document.exitPointerLock();
@@ -1318,7 +1520,116 @@ export class GameApp {
         // Ignore
       }
     }
-    this.setupTitleDiorama();
+  }
+
+  private openMultiplayerBrowser(): void {
+    audioSynth.unlock();
+    this.releasePointerLockSafe();
+    this.mpUI.showBrowser();
+    this.setScreen('mp_browser');
+    this.mpController.connect(this.mpNickname, this.wardrobeLoadout);
+  }
+
+  private closeMultiplayerBrowser(): void {
+    this.mpController.leaveRoom();
+    this.isMultiplayerSession = false;
+    this.clearMpRemoteCorks();
+    this.mpUI.hideAll();
+    this.setScreen('title');
+  }
+
+  private enterMultiplayerMatch(mapId: MpMapId, room: MpRoomSnapshot): void {
+    this.isMultiplayerSession = true;
+    this.gameMode = 'classic';
+    this.player.setGameMode('classic');
+    this.cancelIntroFlyIn();
+    this.cancelWorldTransitionCutscene();
+    this.cancelBossIntroCutscene();
+    this.clearArenaEntities();
+    this.clearMpRemoteCorks();
+    this.equippedPerks = [];
+    this.activePerks = [];
+    this.pendingSwapCard = null;
+    this.isGameOver = false;
+    this.isIntermission = false;
+    this.waveTotalToSpawn = 0;
+    this.waveSpawnedCount = 0;
+
+    const blueprint = getBlueprintByMapId(mapId);
+    this.applyWorldBlueprint(blueprint);
+    this.level.setDioramaVisible(false);
+    this.level.resetToys();
+    this.hud.updatePerkSlots([]);
+    this.hud.updateBossHud(false);
+
+    this.mpUI.hideAll();
+    this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
+    this.enterGame();
+  }
+
+  private applyMultiplayerSpawn(spawn: MpSpawnAssignment): void {
+    this.player.position.set(spawn.x, spawn.y + GameConfig.player.cameraHeight, spawn.z);
+    this.player.velocity.set(0, 0, 0);
+    this.player.yaw = spawn.yaw;
+    this.player.pitch = 0;
+    this.player.feathers = 1;
+    this.player.reloadInstant();
+    this.player.setGameMode('classic');
+    this.syncHudFeathers();
+  }
+
+  private spawnRemoteVisualCork(
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dy: number,
+    dz: number
+  ): void {
+    audioSynth.playCorkPop();
+    const origin = new THREE.Vector3(x, y, z);
+    const dir = new THREE.Vector3(dx, dy, dz).normalize();
+    const cork = new CorkProjectile(
+      this.renderer.scene,
+      origin,
+      dir,
+      false,
+      this.particles,
+      undefined,
+      { mode: 'classic' }
+    );
+    this.mpRemoteCorks.push(cork);
+  }
+
+  private clearMpRemoteCorks(): void {
+    for (const c of this.mpRemoteCorks) {
+      c.destroy(false);
+    }
+    this.mpRemoteCorks.length = 0;
+  }
+
+  private updateMultiplayerSpectatorCamera(dt: number): void {
+    this.mpSpectatorAngle += dt * 0.45;
+    const cam = this.renderer.camera;
+    const aliveRemote = this.mpController.getRemotePlayers().find((rp) => rp.isAlive());
+    if (aliveRemote) {
+      aliveRemote.getTargetCenter(_botCenter);
+      const radius = 7.5;
+      cam.position.set(
+        _botCenter.x + Math.cos(this.mpSpectatorAngle) * radius,
+        _botCenter.y + 4.0,
+        _botCenter.z + Math.sin(this.mpSpectatorAngle) * radius
+      );
+      cam.lookAt(_botCenter);
+    } else {
+      const half = Math.min(20, (this.level.colliderSet.halfSize ?? 22) * 0.75);
+      cam.position.set(
+        Math.cos(this.mpSpectatorAngle) * half,
+        12.0,
+        Math.sin(this.mpSpectatorAngle) * half
+      );
+      cam.lookAt(0, 1.0, 0);
+    }
   }
 
   private enterGame(): void {
@@ -1853,7 +2164,7 @@ export class GameApp {
     if (blueprint.id === 'paris') {
       this.unmountNewYorkLandmark();
       this.mountParisLandmark();
-    } else if (blueprint.id === 'newyork') {
+    } else if (blueprint.id === 'newyork' || blueprint.id === 'newyork_duel') {
       this.unmountParisLandmark();
       this.mountNewYorkLandmark();
     } else {
@@ -3297,6 +3608,16 @@ export class GameApp {
     direction: THREE.Vector3,
     mode: 'snap' | 'railgun' | 'classic'
   ): void {
+    if (this.isMultiplayerSession) {
+      const room = this.mpController.getRoom();
+      if (!room || room.state !== 'playing' || !this.mpController.isLocalPlayerAlive()) {
+        this.player.reloadInstant();
+        return;
+      }
+      this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'classic', true);
+      this.mpController.sendFireCork(origin, direction);
+      return;
+    }
     if (this.bossRewardActive) {
       this.player.reloadInstant();
       return;
@@ -4901,6 +5222,34 @@ export class GameApp {
     direction: THREE.Vector3,
     isWhirlwind: boolean = false
   ): void {
+    if (this.isMultiplayerSession) {
+      const room = this.mpController.getRoom();
+      if (!room || room.state !== 'playing' || !this.mpController.isLocalPlayerAlive()) {
+        return;
+      }
+      audioSynth.playToothpickStab();
+      this.mpController.sendStab(origin, direction);
+      const meleeRange = GameConfig.combat.toothpickRange + 0.85;
+      const meleeCos = Math.cos(THREE.MathUtils.degToRad(GameConfig.combat.toothpickConeDeg));
+      const remotes = this.mpController.getRemotePlayers();
+      for (const rp of remotes) {
+        if (!rp.isAlive()) continue;
+        rp.getTargetCenter(_botCenter);
+        _toBot.subVectors(_botCenter, origin);
+        const dist = _toBot.length();
+        if (dist > meleeRange) continue;
+        if (dist > 0.001) {
+          _toBot.divideScalar(dist);
+          if (_toBot.dot(direction) < meleeCos) continue;
+        }
+        const res = rp.onHit(false, _botCenter, 0, { mode: 'thrown_shiv' });
+        if (res.killed) {
+          this.particles.emitFeatherBurst(_botCenter, 16, 0xffd32a);
+          break;
+        }
+      }
+      return;
+    }
     if (
       this.introFlyInActive ||
       this.introFlyInJustSkippedTimer > 0 ||
@@ -7054,6 +7403,48 @@ export class GameApp {
     }
 
     // 1. Player Movement, Wing-Glide & Focus Slow-Mo (unscaled dt keeps look & input snappy)
+    if (this.isMultiplayerSession) {
+      const mpRoom = this.mpController.getRoom();
+      const canMove =
+        mpRoom?.state === 'playing' && this.mpController.isLocalPlayerAlive();
+      if (canMove) {
+        this.player.update(dt, colliders);
+      } else {
+        this.updateMultiplayerSpectatorCamera(dt);
+      }
+      this.mpController.update(dt);
+      if (canMove) {
+        this.mpController.sendLocalTransform(
+          dt,
+          this.player.position,
+          this.player.velocity,
+          this.player.yaw,
+          this.player.pitch,
+          this.player.isGrounded,
+          this.player.isSliding,
+          this.player.isRushActive,
+          this.player.hasCork
+        );
+      }
+      if (mpRoom) {
+        this.mpUI.updateMatchHud(mpRoom, this.mpController.getLocalPlayerId());
+      }
+      this.level.update(dt);
+      this.renderer.updateAtmosphereEffects(dt);
+      this.particles.update(dt);
+
+      _combinedTargets.length = 0;
+      const remotes = this.mpController.getRemotePlayers();
+      for (let i = 0; i < remotes.length; i++) {
+        if (remotes[i].isAlive()) {
+          _combinedTargets.push(remotes[i]);
+        }
+      }
+      this.updateCorks(this.playerCorks, dt, _combinedTargets);
+      this.updateCorks(this.mpRemoteCorks, dt, []);
+      this.updateRicochetPreview();
+      return;
+    }
     this.player.update(dt, colliders);
 
     if (this.canalWadeSplashTimer > 0) {
@@ -7876,9 +8267,18 @@ export class GameApp {
             : 0;
 
     _combinedTargets.length = 0;
-    for (let i = 0; i < this.botTargets.length; i++) {
-      if (this.botTargets[i].isAlive()) {
-        _combinedTargets.push(this.botTargets[i]);
+    if (this.isMultiplayerSession) {
+      const remotes = this.mpController.getRemotePlayers();
+      for (let i = 0; i < remotes.length; i++) {
+        if (remotes[i].isAlive()) {
+          _combinedTargets.push(remotes[i]);
+        }
+      }
+    } else {
+      for (let i = 0; i < this.botTargets.length; i++) {
+        if (this.botTargets[i].isAlive()) {
+          _combinedTargets.push(this.botTargets[i]);
+        }
       }
     }
     for (let i = 0; i < this.activeBosses.length; i++) {
@@ -8234,6 +8634,13 @@ export class GameApp {
       perkRanks: Object.fromEntries(this.equippedPerks.map((ep) => [ep.id, ep.rank])),
       reviveAvailable: !this.reviveUsedThisRun && this.gameMode === 'survival',
       breadcrumbs: this.metaBreadcrumbs,
+      multiplayer: {
+        connected: this.mpController.client.getStatus() === 'connected',
+        roomCode: this.mpController.getRoom()?.code ?? null,
+        mode: this.mpController.getRoom()?.config.mode ?? null,
+        state: this.mpController.getRoom()?.state ?? null,
+        playerCount: this.mpController.getRoom()?.players.length ?? 0,
+      },
       audio: audioSynth.getDiagnostics(),
     };
   }

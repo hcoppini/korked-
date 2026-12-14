@@ -3,7 +3,7 @@ import type { DistrictId, WorldId } from './WorldTypes.js';
 
 export type CombatState = 'LOADED' | 'IN_FLIGHT' | 'RUSH';
 export type GameMode = 'survival' | 'classic';
-export type GameScreen = 'title' | 'playing' | 'paused' | 'dead';
+export type GameScreen = 'title' | 'playing' | 'paused' | 'dead' | 'mp_browser' | 'mp_lobby';
 export type BotRole = 'runner' | 'lobber' | 'enforcer' | 'sniper';
 export type RunnerTactic = 'chaser' | 'interceptor' | 'pincer';
 export type CorkMode =
@@ -447,6 +447,13 @@ export interface DoveDebugSnapshot {
   perkRanks?: Record<string, number>;
   reviveAvailable?: boolean;
   breadcrumbs?: number;
+  multiplayer?: {
+    connected: boolean;
+    roomCode: string | null;
+    mode: string | null;
+    state: string | null;
+    playerCount: number;
+  };
   audio: {
     unlocked: boolean;
     muted: boolean;
