@@ -107,13 +107,13 @@ export const NEW_YORK_MAP_BLUEPRINT: WorldGridBlueprint = {
   tiles: NEW_YORK_TILES,
   props: NEW_YORK_PROPS,
   atmosphere: {
-    skyColor: 0xdbe3ec,
-    fogColor: 0xd6dfe8,
-    fogDensity: 0.0085,
-    sunColor: 0xffffff,
-    sunIntensity: 2.15,
-    hemiSky: 0xf1f5f9,
-    hemiGround: 0x262b33,
+    skyColor: 0xc8d8e8,
+    fogColor: 0xd9d1c5,
+    fogDensity: 0.0076,
+    sunColor: 0xfff3de,
+    sunIntensity: 2.05,
+    hemiSky: 0xeef4fa,
+    hemiGround: 0x73695d,
   },
   landmark: {
     name: 'Midtown Manhattan Skyline',
@@ -144,8 +144,9 @@ function createLitWindowTexture(seed: number): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Obsidian charcoal Art Deco stone pier background
-  ctx.fillStyle = '#12151c';
+  // Warm realistic Midtown Manhattan limestone / sandstone / terracotta facade tones
+  const isWarmBrick = seed % 2 === 1;
+  ctx.fillStyle = isWarmBrick ? '#c7b49b' : '#d5c7b0';
   ctx.fillRect(0, 0, 128, 256);
 
   const cols = 8;
@@ -155,10 +156,13 @@ function createLitWindowTexture(seed: number): THREE.CanvasTexture | null {
   const cellW = 128 / cols;
   const cellH = 256 / rows;
 
-  // Subtle vertical Art Deco limestone/chrome pier mullions
-  ctx.fillStyle = '#1f2530';
+  // Subtle vertical limestone pier mullions & horizontal spandrel bands
+  ctx.fillStyle = isWarmBrick ? '#b39e85' : '#c2b39b';
   for (let c = 0; c <= cols; c += 2) {
     ctx.fillRect(c * cellW - 1, 0, 2, 256);
+  }
+  for (let r = 0; r < rows; r += 4) {
+    ctx.fillRect(0, r * cellH, 128, 2);
   }
 
   let rng = (seed * 1664525 + 1013904223) >>> 0;
@@ -171,11 +175,13 @@ function createLitWindowTexture(seed: number): THREE.CanvasTexture | null {
     const floorLitBias = nextRand();
     for (let c = 0; c < cols; c++) {
       const roll = nextRand();
-      if (roll < 0.34 + floorLitBias * 0.28) {
-        ctx.fillStyle = roll < 0.16 ? '#ffffff' : roll < 0.42 ? '#f1f5f9' : '#cbd5e1';
+      if (roll < 0.28 + floorLitBias * 0.22) {
+        // Soft sunlit sky-reflecting office glass
+        ctx.fillStyle = roll < 0.14 ? '#9bb0c4' : '#7d92a6';
         ctx.fillRect(c * cellW + padX * 0.5, r * cellH + padY * 0.5, cellW - padX, cellH - padY);
       } else {
-        ctx.fillStyle = '#1c212b';
+        // Shaded recessed daytime window glass
+        ctx.fillStyle = '#4e5966';
         ctx.fillRect(c * cellW + padX * 0.5, r * cellH + padY * 0.5, cellW - padX, cellH - padY);
       }
     }
@@ -376,30 +382,29 @@ export function createNewYorkLandmarkGroup(): THREE.Group {
   const root = new THREE.Group();
   root.name = 'newyork_landmark_group';
 
-  const ironMat = new THREE.MeshLambertMaterial({ color: 0x1b2029 });
-  const charcoalDecoMat = new THREE.MeshLambertMaterial({ color: 0x242a34 });
-  const alabasterStoneMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+  const ironMat = new THREE.MeshLambertMaterial({ color: 0x5c5750 });
+  const charcoalDecoMat = new THREE.MeshLambertMaterial({ color: 0xb5a692 });
+  const alabasterStoneMat = new THREE.MeshLambertMaterial({ color: 0xe3d8c6 });
   const chromeMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    metalness: 0.9,
-    roughness: 0.16,
-    emissive: 0x334155,
-    emissiveIntensity: 0.18,
+    color: 0xd9d4cc,
+    metalness: 0.42,
+    roughness: 0.38,
+    emissive: 0x3b352d,
+    emissiveIntensity: 0.08,
   });
-  const pureWhiteGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const silverAveMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+  const pureWhiteGlowMat = new THREE.MeshBasicMaterial({ color: 0xfff5e0 });
+  const silverAveMat = new THREE.MeshBasicMaterial({ color: 0xc2b9aa });
   const searchlightBeamMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+    color: 0xfff5e0,
     transparent: true,
-    opacity: 0.11,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.0,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const beaconHaloMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+    color: 0xffe8ba,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.28,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -660,7 +665,7 @@ export function createNewYorkLandmarkGroup(): THREE.Group {
     }
   }
 
-  // 4. Sweeping Translucent Pure-White Art Deco Searchlight Cones cutting into the pale fog
+  // 4. Subtle rooftop searchlight housings (daylight Manhattan — no blinding sky cones)
   const searchlightSpecs: readonly {
     x: number;
     y: number;
@@ -668,14 +673,7 @@ export function createNewYorkLandmarkGroup(): THREE.Group {
     tiltX: number;
     tiltZ: number;
     phase: number;
-  }[] = [
-    { x: -46, y: 12, z: -78, tiltX: 0.16, tiltZ: -0.18, phase: 0.0 },
-    { x: -8, y: 10, z: -86, tiltX: 0.18, tiltZ: 0.12, phase: 1.3 },
-    { x: 10, y: 10, z: -86, tiltX: 0.18, tiltZ: -0.12, phase: 2.5 },
-    { x: 48, y: 14, z: -78, tiltX: 0.16, tiltZ: 0.18, phase: 3.7 },
-    { x: -72, y: 18, z: -20, tiltX: 0.1, tiltZ: -0.24, phase: 4.8 },
-    { x: 72, y: 18, z: 12, tiltX: -0.1, tiltZ: 0.24, phase: 5.9 },
-  ];
+  }[] = [];
   for (const sl of searchlightSpecs) {
     const beamObj = buildArtDecoSearchlight(
       ironMat,

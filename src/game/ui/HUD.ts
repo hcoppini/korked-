@@ -187,12 +187,15 @@ const PIGEONS_HUD_STYLE = `
   border-color: #f97316;
 }
 
-/* Dynamic Krunker / ULTRAKILL 4-Tick Outlined Crosshair */
+/* Compact Krunker-style 4-Tick Crosshair with subtle soft outline */
 #crosshair-dot {
-  --xhair-gap: 6px;
-  --xhair-tick-len: 8px;
+  --xhair-gap: 4px;
+  --xhair-tick-len: 5px;
   --xhair-color: #fdf6e9;
   position: relative;
+  width: 2.5px !important;
+  height: 2.5px !important;
+  box-shadow: 0 0 0 0.8px rgba(10, 9, 8, 0.65) !important;
 }
 
 #crosshair-dot.rush-active {
@@ -212,33 +215,33 @@ const PIGEONS_HUD_STYLE = `
   left: 50%;
   top: 50%;
   background: var(--xhair-color);
-  box-shadow: 0 0 0 1.5px rgba(10, 9, 8, 0.92);
+  box-shadow: 0 0 0 0.8px rgba(10, 9, 8, 0.65);
   border-radius: 1px;
   pointer-events: none;
   transition: transform 0.055s ease-out, background-color 0.08s ease;
 }
 
 .xhair-tick.t-top {
-  width: 2.5px;
+  width: 1.7px;
   height: var(--xhair-tick-len);
   transform: translate(-50%, calc(-100% - var(--xhair-gap)));
 }
 
 .xhair-tick.t-bottom {
-  width: 2.5px;
+  width: 1.7px;
   height: var(--xhair-tick-len);
   transform: translate(-50%, var(--xhair-gap));
 }
 
 .xhair-tick.t-left {
   width: var(--xhair-tick-len);
-  height: 2.5px;
+  height: 1.7px;
   transform: translate(calc(-100% - var(--xhair-gap)), -50%);
 }
 
 .xhair-tick.t-right {
   width: var(--xhair-tick-len);
-  height: 2.5px;
+  height: 1.7px;
   transform: translate(var(--xhair-gap), -50%);
 }
 
@@ -248,6 +251,85 @@ const PIGEONS_HUD_STYLE = `
 
 #crosshair-dot.xhair-kill {
   --xhair-color: #ffd32a;
+}
+
+/* Hide legacy bulky side SVG arcs (DOM preserved for E2E); replaced by under-crosshair stamina slider & cork strip */
+.reticle-arcs {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Sleek horizontal stamina / glide slider directly under the crosshair */
+#crosshair-stamina-bar {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 18px);
+  transform: translateX(-50%);
+  width: 42px;
+  height: 3.5px;
+  background: rgba(12, 11, 10, 0.56);
+  border: 1px solid rgba(253, 246, 233, 0.24);
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.9;
+  transition: opacity 0.14s ease;
+}
+
+#crosshair-stamina-fill {
+  height: 100%;
+  width: 100%;
+  background: #34d399;
+  border-radius: 999px;
+  transition: width 0.06s linear, background-color 0.12s ease;
+}
+
+/* Remaining cork ammo strip directly above the bottom-left health/feathers bar */
+#bottom-left-hud {
+  overflow: visible !important;
+}
+
+#cork-ammo-strip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: rgba(15, 13, 12, 0.78);
+  border-left: 3px solid #ffd32a;
+  pointer-events: none;
+}
+
+.cork-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 18px;
+  transition: transform 0.12s ease, opacity 0.12s ease, filter 0.12s ease;
+}
+
+.cork-pip.spent {
+  opacity: 0.2;
+  transform: scale(0.84);
+  filter: grayscale(0.8);
+}
+
+.cork-pip.rush {
+  filter: drop-shadow(0 0 4px rgba(255, 211, 42, 0.85));
+  transform: scale(1.06);
+}
+
+.cork-ammo-tag {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fdf6e9;
+  margin-left: 3px;
+  opacity: 0.85;
 }
 
 /* Subtle speed-reactive radial edge motion blur (keeps center crosshair razor-sharp) */
@@ -972,6 +1054,10 @@ export class HUD {
   private damageVignette: HTMLElement;
   private rushVignette: HTMLElement;
   private infraredVignette: HTMLElement | null;
+  private staminaBarEl: HTMLElement | null = null;
+  private staminaFillEl: HTMLElement | null = null;
+  private corkPipEls: HTMLElement[] = [];
+  private corkTagEl: HTMLElement | null = null;
 
   private muteBtn: HTMLButtonElement | null;
   private fovSlider: HTMLInputElement | null;
@@ -2072,6 +2158,45 @@ export class HUD {
       this.focusArcFill.style.strokeDashoffset = (FOCUS_ARC_LEN * (1 - clampedFocus)).toFixed(2);
       const focusColor = isInfraredActive && clampedFocus > 0.25 ? '#ffd32a' : '#38bdf8';
       this.focusArcFill.setAttribute('stroke', focusColor);
+    }
+
+    // Under-crosshair horizontal stamina / railgun-charge slider
+    if (this.staminaBarEl && this.staminaFillEl) {
+      if (isCharging) {
+        const pct = Math.max(6, Math.min(100, railgunCharge * 100));
+        this.staminaFillEl.style.width = `${pct.toFixed(1)}%`;
+        this.staminaFillEl.style.backgroundColor =
+          railgunCharge >= 0.99 ? '#fff066' : '#ffd32a';
+        this.staminaBarEl.style.opacity = '1';
+      } else {
+        const clampedGlide = Math.max(0, Math.min(1, wingGlideRatio));
+        this.staminaFillEl.style.width = `${(clampedGlide * 100).toFixed(1)}%`;
+        this.staminaFillEl.style.backgroundColor =
+          clampedGlide < 0.25 ? '#f97316' : !isGrounded ? '#fdf6e9' : '#34d399';
+        this.staminaBarEl.style.opacity =
+          !isGrounded || clampedGlide < 0.98 ? '0.94' : '0.45';
+      }
+    }
+
+    // Bottom-left strip of 4 cork bullets right above the health/feathers bar
+    if (this.corkPipEls.length > 0) {
+      const loadedCorks = isRush
+        ? 4
+        : Math.max(0, Math.min(4, Math.ceil(fizzPressure / 25)));
+      for (let i = 0; i < this.corkPipEls.length; i++) {
+        const pip = this.corkPipEls[i];
+        const isLoaded = i < loadedCorks;
+        pip.classList.toggle('spent', !isLoaded);
+        pip.classList.toggle('rush', isRush);
+      }
+      if (this.corkTagEl) {
+        this.corkTagEl.textContent = isRush ? 'RUSH' : `${loadedCorks}/4`;
+        this.corkTagEl.style.color = isRush
+          ? '#ffd32a'
+          : loadedCorks <= 1
+            ? '#f97316'
+            : '#fdf6e9';
+      }
     }
   }
 
@@ -3376,15 +3501,57 @@ export class HUD {
   }
 
   private mountDynamicCrosshairTicks(): void {
-    if (!this.crosshairDot || this.crosshairDot.querySelector('.xhair-tick')) return;
-    const dirs = ['t-top', 't-bottom', 't-left', 't-right'] as const;
-    for (const dir of dirs) {
-      const tick = document.createElement('span');
-      tick.className = `xhair-tick ${dir}`;
-      tick.setAttribute('aria-hidden', 'true');
-      this.crosshairDot.appendChild(tick);
+    if (!this.crosshairDot) return;
+    if (!this.crosshairDot.querySelector('.xhair-tick')) {
+      const dirs = ['t-top', 't-bottom', 't-left', 't-right'] as const;
+      for (const dir of dirs) {
+        const tick = document.createElement('span');
+        tick.className = `xhair-tick ${dir}`;
+        tick.setAttribute('aria-hidden', 'true');
+        this.crosshairDot.appendChild(tick);
+      }
+      this.crosshairDot.style.setProperty('--xhair-gap', '4px');
     }
-    this.crosshairDot.style.setProperty('--xhair-gap', '6px');
+
+    // Mount sleek stamina slider directly under the crosshair
+    const container = this.crosshairDot.parentElement;
+    if (container && !document.getElementById('crosshair-stamina-bar')) {
+      const bar = document.createElement('div');
+      bar.id = 'crosshair-stamina-bar';
+      bar.setAttribute('aria-hidden', 'true');
+      const fill = document.createElement('div');
+      fill.id = 'crosshair-stamina-fill';
+      bar.appendChild(fill);
+      container.appendChild(bar);
+      this.staminaBarEl = bar;
+      this.staminaFillEl = fill;
+    }
+
+    // Mount remaining cork ammo strip directly above the bottom-left health/feathers bar
+    if (this.bottomLeftHudEl && !document.getElementById('cork-ammo-strip')) {
+      const strip = document.createElement('div');
+      strip.id = 'cork-ammo-strip';
+      strip.setAttribute('aria-label', 'Cork Ammo');
+      const corkSvg = `<svg viewBox="0 0 12 18" width="11" height="17" aria-hidden="true">
+        <path d="M2 5 C2 2 10 2 10 5 L9.4 7.5 L2.6 7.5 Z" fill="#e8c896" stroke="#1c1510" stroke-width="1.1"/>
+        <rect x="2.6" y="7.5" width="6.8" height="2" fill="#ffd32a" stroke="#1c1510" stroke-width="0.9"/>
+        <path d="M3 9.5 L9 9.5 L8.2 16.5 L3.8 16.5 Z" fill="#c8965a" stroke="#1c1510" stroke-width="1.1"/>
+      </svg>`;
+      this.corkPipEls = [];
+      for (let i = 0; i < 4; i++) {
+        const pip = document.createElement('span');
+        pip.className = 'cork-pip';
+        pip.innerHTML = corkSvg;
+        strip.appendChild(pip);
+        this.corkPipEls.push(pip);
+      }
+      const tag = document.createElement('span');
+      tag.className = 'cork-ammo-tag';
+      tag.textContent = '4/4';
+      strip.appendChild(tag);
+      this.corkTagEl = tag;
+      this.bottomLeftHudEl.appendChild(strip);
+    }
   }
 
   public pulseCrosshairBloom(
@@ -3429,12 +3596,12 @@ export class HUD {
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0.016;
     this.crosshairBloomPx = Math.max(0, this.crosshairBloomPx - safeDt * 42);
     const baseGap = isAiming
-      ? 3.5
-      : 5.5 +
-        Math.min(1.4, Math.max(0, moveRatio)) * 4.5 +
-        (isAirborne ? 4.5 : 0) +
-        (isSliding ? 3.0 : 0);
-    const targetGap = Math.min(22, baseGap + this.crosshairBloomPx);
+      ? 2.5
+      : 4.0 +
+        Math.min(1.4, Math.max(0, moveRatio)) * 3.4 +
+        (isAirborne ? 3.5 : 0) +
+        (isSliding ? 2.2 : 0);
+    const targetGap = Math.min(16, baseGap + this.crosshairBloomPx);
     this.crosshairCurrentGap +=
       (targetGap - this.crosshairCurrentGap) * Math.min(1, safeDt * 22);
     this.crosshairDot.style.setProperty(

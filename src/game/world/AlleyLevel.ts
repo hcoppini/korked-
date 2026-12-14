@@ -347,6 +347,9 @@ interface WorldMaterials {
   haussmann: SurfaceMat;
   haussmannSand: SurfaceMat;
   haussmannArcade: SurfaceMat;
+  haussmannOchre: SurfaceMat;
+  haussmannRose: SurfaceMat;
+  haussmannSage: SurfaceMat;
   zincMansard: SurfaceMat;
   roofTile: SurfaceMat;
   woodCrate: SurfaceMat;
@@ -386,6 +389,17 @@ interface WorldMaterials {
   nyChrome: SurfaceMat;
   nyDecoParapet: SurfaceMat;
   nyDecoFacade: SurfaceMat;
+  nyLimestoneBeige: SurfaceMat;
+  nyBrownstoneBrick: SurfaceMat;
+  nySandstoneBuff: SurfaceMat;
+  nyConcreteTaupe: SurfaceMat;
+  nyParapetLimestone: SurfaceMat;
+  nyParapetTerracotta: SurfaceMat;
+  nyParapetSandstone: SurfaceMat;
+  nyParapetConcrete: SurfaceMat;
+  nyRoofDeckWarm: SurfaceMat;
+  nyRoofDeckGravel: SurfaceMat;
+  nyCanyonFog: THREE.MeshBasicMaterial;
   nySteamGrate: SurfaceMat;
   nySkybridgeDeck: SurfaceMat;
   nyDecoAwning: SurfaceMat;
@@ -1354,29 +1368,47 @@ export class AlleyLevel {
         bumpMap: stuccoBump,
         bumpScale: 0.06,
       }),
-      haussmann: std(0xe6dac3, this.textures.haussmannLimestone, {
+      haussmann: std(0xeee4d2, this.textures.haussmannLimestone, {
         roughness: 0.78,
         metalness: 0.03,
         bumpMap: stoneBump,
         bumpScale: 0.04,
       }),
-      haussmannSand: std(0xdec9b4, this.textures.haussmannRoseSand, {
+      haussmannSand: std(0xe4cbb2, this.textures.haussmannRoseSand, {
         roughness: 0.78,
         metalness: 0.03,
         bumpMap: stoneBump,
         bumpScale: 0.04,
       }),
-      haussmannArcade: std(0xe5dccb, this.textures.haussmannArcade, {
+      haussmannArcade: std(0xe8decb, this.textures.haussmannArcade, {
         roughness: 0.74,
         metalness: 0.04,
         bumpMap: stoneBump,
         bumpScale: 0.04,
       }),
-      zincMansard: std(0x4b5661, this.textures.zincMansard, {
-        roughness: 0.48,
-        metalness: 0.52,
-        bumpMap: roofBump,
+      haussmannOchre: std(0xe7cfa0, this.textures.haussmannLimestone, {
+        roughness: 0.8,
+        metalness: 0.02,
+        bumpMap: stoneBump,
         bumpScale: 0.04,
+      }),
+      haussmannRose: std(0xe6c4b8, this.textures.haussmannRoseSand, {
+        roughness: 0.8,
+        metalness: 0.02,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
+      haussmannSage: std(0xd4dbc9, this.textures.haussmannLimestone, {
+        roughness: 0.8,
+        metalness: 0.02,
+        bumpMap: stoneBump,
+        bumpScale: 0.04,
+      }),
+      zincMansard: std(0x7c92a8, this.textures.zincMansard, {
+        roughness: 0.62,
+        metalness: 0.14,
+        bumpMap: roofBump,
+        bumpScale: 0.03,
       }),
       roofTile: std(GameConfig.colors.roofTile, this.textures.roofTile, {
         roughness: 0.78,
@@ -1539,18 +1571,75 @@ export class AlleyLevel {
         emissive: 0x1e293b,
         emissiveIntensity: 0.12,
       }),
-      nyDecoParapet: std(0xffffff, this.textures.nyDecoParapet, {
-        roughness: 0.44,
-        metalness: 0.24,
+      nyDecoParapet: std(0xe4dac9, null, {
+        roughness: 0.68,
+        metalness: 0.05,
         bumpMap: stoneBump,
         bumpScale: 0.03,
       }),
-      nyDecoFacade: std(0xffffff, this.textures.nyDecoFacade, {
-        roughness: 0.42,
-        metalness: 0.56,
+      nyDecoFacade: std(0xd4c5ae, this.textures.haussmannLimestone, {
+        roughness: 0.76,
+        metalness: 0.04,
         bumpMap: stoneBump,
         bumpScale: 0.04,
       }),
+      nyLimestoneBeige: std(0xd9cab2, this.textures.haussmannLimestone, {
+        roughness: 0.78,
+        metalness: 0.03,
+        bumpMap: stoneBump,
+        bumpScale: 0.05,
+      }),
+      nyBrownstoneBrick: std(0xb9826a, this.textures.haussmannRoseSand, {
+        roughness: 0.84,
+        metalness: 0.02,
+        bumpMap: stoneBump,
+        bumpScale: 0.06,
+      }),
+      nySandstoneBuff: std(0xcbb795, this.textures.haussmannArcade, {
+        roughness: 0.8,
+        metalness: 0.03,
+        bumpMap: stoneBump,
+        bumpScale: 0.05,
+      }),
+      nyConcreteTaupe: std(0xb2a89a, this.textures.haussmannLimestone, {
+        roughness: 0.84,
+        metalness: 0.04,
+        bumpMap: stoneBump,
+        bumpScale: 0.05,
+      }),
+      nyParapetLimestone: std(0xe6dccb, null, {
+        roughness: 0.72,
+        metalness: 0.04,
+      }),
+      nyParapetTerracotta: std(0xc89a82, null, {
+        roughness: 0.76,
+        metalness: 0.03,
+      }),
+      nyParapetSandstone: std(0xdccaa8, null, {
+        roughness: 0.74,
+        metalness: 0.04,
+      }),
+      nyParapetConcrete: std(0xc5bdb0, null, {
+        roughness: 0.78,
+        metalness: 0.05,
+      }),
+      nyRoofDeckWarm: std(0x8c8479, this.textures.nyRooftopBasalt, {
+        roughness: 0.9,
+        metalness: 0.02,
+      }),
+      nyRoofDeckGravel: std(0x9b9286, this.textures.nyRooftopBasalt, {
+        roughness: 0.92,
+        metalness: 0.02,
+      }),
+      nyCanyonFog: this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xdcd4c8,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      ),
       nySteamGrate: std(0xffffff, this.textures.nySteamGrate, {
         roughness: 0.32,
         metalness: 0.78,
@@ -2593,9 +2682,16 @@ export class AlleyLevel {
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
       const sampleCode = this.getTile(bp, r.gx0, r.gz0);
+      const nyQuadIdx = (cx >= 0 ? 1 : 0) + (cz >= 0 ? 2 : 0);
+      const nyDeckPalette = [
+        mat.nyRoofDeckWarm,
+        mat.rooftopDeck,
+        mat.nyRoofDeckGravel,
+        mat.nyRoofDeckWarm,
+      ];
       const floorMat =
         isNewYork
-          ? mat.rooftopDeck
+          ? nyDeckPalette[nyQuadIdx]
           : isParis
             ? mat.parisFloor
             : mat.campoFloor;
@@ -2611,45 +2707,131 @@ export class AlleyLevel {
         castShadow: false,
       });
 
-      // In New York, extrude Art Deco skyscraper shaft walls downward & add stepped marble-chrome parapets
+      // In New York, extrude 4 distinct realistic Midtown skyscraper shafts (beige limestone,
+      // brownstone brick, buff sandstone, concrete-taupe) + street-facing ricochet billboards!
       if (isNewYork) {
-        const shaftH = 24.0;
+        const nyShaftMats = [
+          mat.nyLimestoneBeige,
+          mat.nyBrownstoneBrick,
+          mat.nySandstoneBuff,
+          mat.nyConcreteTaupe,
+        ];
+        const nyParapetMats = [
+          mat.nyParapetLimestone,
+          mat.nyParapetTerracotta,
+          mat.nyParapetSandstone,
+          mat.nyParapetConcrete,
+        ];
+        const shaftMat = nyShaftMats[nyQuadIdx];
+        const parapetMat = nyParapetMats[nyQuadIdx];
+        const shaftH = 26.0;
         const shaftBody = new THREE.Mesh(
-          this.getBoxGeo(Math.max(1, w - 0.12), shaftH, Math.max(1, d - 0.12)),
-          mat.nyDecoFacade
+          this.createScaledBoxGeo(Math.max(1, w - 0.12), shaftH, Math.max(1, d - 0.12), 28),
+          shaftMat
         );
         shaftBody.position.set(cx, -slabDepth - shaftH * 0.5, cz);
         this.rootGroup.add(shaftBody);
 
-        // Pale white-marble & brushed-silver Art Deco stepped parapet coping with chevron trim (flush, zero snag)
-        const parapetMat = mat.nyDecoParapet;
-        const chromeCapMat = mat.nyChrome;
-        const curbN = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.32), parapetMat);
-        curbN.position.set(cx, 0.08, cz - d * 0.5 + 0.16);
-        const curbS = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.32), parapetMat);
-        curbS.position.set(cx, 0.08, cz + d * 0.5 - 0.16);
-        const curbW = new THREE.Mesh(this.getBoxGeo(0.32, 0.16, d), parapetMat);
-        curbW.position.set(cx - w * 0.5 + 0.16, 0.08, cz);
-        const curbE = new THREE.Mesh(this.getBoxGeo(0.32, 0.16, d), parapetMat);
-        curbE.position.set(cx + w * 0.5 - 0.16, 0.08, cz);
+        // Warm stone string-course cornice bands down the shaft so each tower reads as multi-story
+        for (const bandY of [-4.5, -10.5, -16.5]) {
+          const band = new THREE.Mesh(
+            this.getBoxGeo(w + 0.18, 0.42, d + 0.18),
+            parapetMat
+          );
+          band.position.set(cx, bandY, cz);
+          this.rootGroup.add(band);
+        }
 
-        const capN = new THREE.Mesh(this.getBoxGeo(w + 0.1, 0.06, 0.18), chromeCapMat);
-        capN.position.set(cx, 0.18, cz - d * 0.5 + 0.09);
-        const capS = new THREE.Mesh(this.getBoxGeo(w + 0.1, 0.06, 0.18), chromeCapMat);
-        capS.position.set(cx, 0.18, cz + d * 0.5 - 0.09);
-        const capW = new THREE.Mesh(this.getBoxGeo(0.18, 0.06, d + 0.1), chromeCapMat);
-        capW.position.set(cx - w * 0.5 + 0.09, 0.18, cz);
-        const capE = new THREE.Mesh(this.getBoxGeo(0.18, 0.06, d + 0.1), chromeCapMat);
-        capE.position.set(cx + w * 0.5 - 0.09, 0.18, cz);
-        this.rootGroup.add(curbN, curbS, curbW, curbE, capN, capS, capW, capE);
+        // Low flush stone parapet coping around rooftop edges
+        const curbN = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.34), parapetMat);
+        curbN.position.set(cx, 0.08, cz - d * 0.5 + 0.17);
+        const curbS = new THREE.Mesh(this.getBoxGeo(w, 0.16, 0.34), parapetMat);
+        curbS.position.set(cx, 0.08, cz + d * 0.5 - 0.17);
+        const curbW = new THREE.Mesh(this.getBoxGeo(0.34, 0.16, d), parapetMat);
+        curbW.position.set(cx - w * 0.5 + 0.17, 0.08, cz);
+        const curbE = new THREE.Mesh(this.getBoxGeo(0.34, 0.16, d), parapetMat);
+        curbE.position.set(cx + w * 0.5 - 0.17, 0.08, cz);
+        this.rootGroup.add(curbN, curbS, curbW, curbE);
 
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
-            const cornerStone = new THREE.Mesh(this.getBoxGeo(0.56, 0.24, 0.56), parapetMat);
-            cornerStone.position.set(cx + sx * (w * 0.5 - 0.28), 0.12, cz + sz * (d * 0.5 - 0.28));
-            const cornerLight = new THREE.Mesh(this.getBoxGeo(0.22, 0.08, 0.22), mat.nyWhiteLight);
-            cornerLight.position.set(cx + sx * (w * 0.5 - 0.28), 0.26, cz + sz * (d * 0.5 - 0.28));
-            this.rootGroup.add(cornerStone, cornerLight);
+            const cornerStone = new THREE.Mesh(this.getBoxGeo(0.58, 0.26, 0.58), parapetMat);
+            cornerStone.position.set(cx + sx * (w * 0.5 - 0.29), 0.13, cz + sz * (d * 0.5 - 0.29));
+            this.rootGroup.add(cornerStone);
+          }
+        }
+
+        // Street-facing Ricochet Billboards along the inner street-canyon edge (facing outward over the gap!)
+        if (w >= 12 && d >= 12) {
+          const signMat = nyQuadIdx % 2 === 0 ? mat.signCorked : mat.signTrattoria;
+          const bbW = 6.2;
+          const bbH = 3.2;
+          const bbBaseY = 1.65;
+          // Place on the inner Z edge facing the East-West street canyon (z = 0)
+          const innerZSign = cz < 0 ? 1 : -1;
+          const bbZ = cz + innerZSign * (d * 0.5 - 0.45);
+          const bbX = cx + (cx < 0 ? -w * 0.18 : w * 0.18);
+
+          // Steel support legs
+          for (const legOff of [-bbW * 0.38, bbW * 0.38]) {
+            const leg = new THREE.Mesh(this.getBoxGeo(0.22, bbBaseY + bbH * 0.6, 0.22), mat.steelGirder);
+            leg.position.set(bbX + legOff, (bbBaseY + bbH * 0.6) * 0.5, bbZ);
+            this.rootGroup.add(leg);
+          }
+
+          // Ricochet-capable billboard backing panel (faces street canyon cleanly!)
+          this.addBoxCollider(
+            `ny_canyon_billboard_z_${i}`,
+            bbX,
+            bbBaseY,
+            bbZ,
+            bbW,
+            bbH,
+            0.36,
+            parapetMat,
+            {
+              isBankWall: true,
+              isLowProp: false,
+              isWalkable: false,
+              district: 'rooftops',
+            }
+          );
+
+          // Street-facing graphic poster mounted on the canyon-facing side ONLY
+          const posterZ = bbZ + innerZSign * 0.2;
+          const poster = new THREE.Mesh(this.getBoxGeo(bbW - 0.4, bbH - 0.4, 0.06), signMat);
+          poster.position.set(bbX, bbBaseY + bbH * 0.5, posterZ);
+          this.rootGroup.add(poster);
+
+          // Second billboard on the inner X edge facing the North-South street canyon (x = 0) on NW & SE roofs
+          if (nyQuadIdx === 0 || nyQuadIdx === 3) {
+            const innerXSign = cx < 0 ? 1 : -1;
+            const bb2X = cx + innerXSign * (w * 0.5 - 0.45);
+            const bb2Z = cz + (cz < 0 ? -d * 0.18 : d * 0.18);
+            for (const legOff of [-bbW * 0.38, bbW * 0.38]) {
+              const leg = new THREE.Mesh(this.getBoxGeo(0.22, bbBaseY + bbH * 0.6, 0.22), mat.steelGirder);
+              leg.position.set(bb2X, (bbBaseY + bbH * 0.6) * 0.5, bb2Z + legOff);
+              this.rootGroup.add(leg);
+            }
+            this.addBoxCollider(
+              `ny_canyon_billboard_x_${i}`,
+              bb2X,
+              bbBaseY,
+              bb2Z,
+              0.36,
+              bbH,
+              bbW,
+              parapetMat,
+              {
+                isBankWall: true,
+                isLowProp: false,
+                isWalkable: false,
+                district: 'rooftops',
+              }
+            );
+            const poster2 = new THREE.Mesh(this.getBoxGeo(0.06, bbH - 0.4, bbW - 0.4), signMat);
+            poster2.position.set(bb2X + innerXSign * 0.2, bbBaseY + bbH * 0.5, bb2Z);
+            this.rootGroup.add(poster2);
           }
         }
       }
@@ -2675,13 +2857,14 @@ export class AlleyLevel {
     }
 
     const marbleRects = this.mergeRects(bp, (c) => c === 'MARBLE_PLAZA');
+    const plazaFloorMat = isParis ? mat.parisPlazaFloor : mat.marbleFloor;
     for (let i = 0; i < marbleRects.length; i++) {
       const r = marbleRects[i];
       const w = r.gw * ts;
       const d = r.gd * ts;
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
-      const overlay = new THREE.Mesh(this.createScaledBoxGeo(w, 0.02, d, 36), mat.marbleFloor);
+      const overlay = new THREE.Mesh(this.createScaledBoxGeo(w, 0.02, d, 36), plazaFloorMat);
       overlay.position.set(cx, 0.01, cz);
       overlay.receiveShadow = true;
       this.rootGroup.add(overlay);
@@ -2694,7 +2877,7 @@ export class AlleyLevel {
         : isParis
           ? mat.parisLimestoneTrim
           : mat.istrian;
-    const daisTopMat = isNewYork ? mat.rooftopDeck : mat.marbleFloor;
+    const daisTopMat = isNewYork ? mat.rooftopDeck : isParis ? mat.parisPlazaFloor : mat.marbleFloor;
     for (let i = 0; i < daisRects.length; i++) {
       const r = daisRects[i];
       const w = r.gw * ts;
@@ -3082,7 +3265,37 @@ export class AlleyLevel {
           new THREE.Vector3(cx + w * 0.5, -1.0, cz + d * 0.5)
         ),
       });
-      if (!isNewYork) {
+      if (isNewYork) {
+        // Layered warm street-canyon ground fog so Manhattan towers feel dizzyingly tall
+        for (const fogY of [-7.5, -13.5, -19.5]) {
+          const fogGeo = this.trackGeo(new THREE.PlaneGeometry(w + 1.2, d + 1.2));
+          fogGeo.rotateX(-Math.PI / 2);
+          const fogLayer = new THREE.Mesh(fogGeo, mat.nyCanyonFog);
+          fogLayer.position.set(cx, fogY, cz);
+          this.rootGroup.add(fogLayer);
+        }
+
+        // Rising translucent canyon updraft ribbons along the street gap
+        const span = Math.max(w, d);
+        const ribbonCount = Math.max(2, Math.min(8, Math.floor(span / 8)));
+        const alongX = w >= d;
+        for (let k = 0; k < ribbonCount; k++) {
+          const frac = (k + 0.5) / ribbonCount - 0.5;
+          const rx = cx + (alongX ? frac * (w * 0.85) : ((k % 2) * 2 - 1) * (w * 0.2));
+          const rz = cz + (alongX ? ((k % 2) * 2 - 1) * (d * 0.2) : frac * (d * 0.85));
+          const ribbonGeo = this.trackGeo(new THREE.PlaneGeometry(0.45, 7.5));
+          const ribbon = new THREE.Mesh(ribbonGeo, mat.windRibbon);
+          ribbon.position.set(rx, -4.0 + (k % 3) * 1.4, rz);
+          ribbon.rotation.y = alongX ? 0 : Math.PI * 0.5;
+          this.rootGroup.add(ribbon);
+          this.updraftRibbons.push({
+            mesh: ribbon,
+            baseX: rx,
+            baseY: -4.5 + (k % 3) * 1.1,
+            baseZ: rz,
+          });
+        }
+      } else {
         const mistGeo = this.trackGeo(new THREE.PlaneGeometry(w, d));
         mistGeo.rotateX(-Math.PI / 2);
         const mist = new THREE.Mesh(mistGeo, mat.abyssMist);
@@ -3118,7 +3331,19 @@ export class AlleyLevel {
 
     // Visual palazzi / mansard facades per wall tile (all trims strictly at y >= 2.6m!)
     const wallPalettes = [mat.plasterGold, mat.plasterTerracotta, mat.plasterOchre, mat.plasterCream];
-    const parisPalettes = [mat.haussmann, mat.haussmannSand, mat.haussmannArcade];
+    const parisPalettes = [
+      mat.haussmann,
+      mat.haussmannSand,
+      mat.haussmannOchre,
+      mat.haussmannRose,
+      mat.haussmannSage,
+    ];
+    const nyWallPalettes = [
+      mat.nyLimestoneBeige,
+      mat.nyBrownstoneBrick,
+      mat.nySandstoneBuff,
+      mat.nyConcreteTaupe,
+    ];
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         const code = this.getTile(bp, gx, gz);
@@ -3128,12 +3353,13 @@ export class AlleyLevel {
         const hash = (gx * 73856093) ^ (gz * 19349663);
         const isNewYork = bp.id === 'newyork' || bp.id === 'newyork_duel';
         const height = isNewYork
-          ? 4.8 + (Math.abs(hash) % 2) * 1.2
-          : 7.4 + (Math.abs(hash) % 3) * 0.9;
+          ? 4.6 + (Math.abs(hash) % 2) * 1.1
+          : 7.2 + (Math.abs(Math.floor(gx / 2) * 5 + Math.floor(gz / 2) * 7) % 3) * 1.05;
         const isMansard = code === 'MANSARD_WALL';
         const parisIdx = Math.abs(Math.floor(gx / 2) * 7 + Math.floor(gz / 2) * 11) % parisPalettes.length;
+        const nyQuadWallIdx = (cx >= 0 ? 1 : 0) + (cz >= 0 ? 2 : 0);
         const facadeMat = isNewYork
-          ? mat.nyDecoFacade
+          ? nyWallPalettes[nyQuadWallIdx]
           : isMansard
             ? parisPalettes[parisIdx]
             : wallPalettes[Math.abs(hash) % wallPalettes.length];
@@ -3144,13 +3370,37 @@ export class AlleyLevel {
         body.receiveShadow = true;
         this.rootGroup.add(body);
 
-        const roofMat = isNewYork ? mat.nyDecoParapet : isMansard ? mat.zincMansard : mat.roofTile;
+        if (isMansard) {
+          // Warm Lutetian limestone cornice + stepped two-tier soft blue-slate mansard roof
+          const cornice = new THREE.Mesh(
+            this.getBoxGeo(ts + 0.28, 0.28, ts + 0.28),
+            mat.parisLimestoneTrim
+          );
+          cornice.position.set(cx, height + 0.14, cz);
+          const roofLower = new THREE.Mesh(
+            this.getBoxGeo(ts + 0.1, 0.92, ts + 0.1),
+            mat.zincMansard
+          );
+          roofLower.position.set(cx, height + 0.72, cz);
+          roofLower.castShadow = true;
+          roofLower.receiveShadow = true;
+          const roofUpper = new THREE.Mesh(
+            this.getBoxGeo(ts * 0.76, 0.62, ts * 0.76),
+            mat.zincMansard
+          );
+          roofUpper.position.set(cx, height + 1.44, cz);
+          this.rootGroup.add(cornice, roofLower, roofUpper);
+        } else {
+          const roofMat = isNewYork ? mat.nyDecoParapet : mat.roofTile;
+          const roofH = 0.45;
+          const roof = new THREE.Mesh(this.getBoxGeo(ts + 0.22, roofH, ts + 0.22), roofMat);
+          roof.position.set(cx, height + roofH * 0.5, cz);
+          roof.castShadow = true;
+          roof.receiveShadow = true;
+          this.rootGroup.add(roof);
+        }
+
         const roofH = isNewYork ? 0.45 : isMansard ? 1.4 : 0.45;
-        const roof = new THREE.Mesh(this.getBoxGeo(ts + 0.22, roofH, ts + 0.22), roofMat);
-        roof.position.set(cx, height + roofH * 0.5, cz);
-        roof.castShadow = true;
-        roof.receiveShadow = true;
-        this.rootGroup.add(roof);
 
         if (isNewYork) {
           // Art Deco brushed-chrome penthouse bulkhead ribs, stepped crown & pure-white spire beacon

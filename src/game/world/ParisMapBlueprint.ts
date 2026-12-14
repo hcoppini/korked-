@@ -429,11 +429,19 @@ export function createParisLandmarkGroup(): THREE.Group {
   root.add(eiffel);
 
   // 2. Haussmann Mansard Rooftops Skyline Ring + Warm Lit Parisian Windows + Sacre-Coeur Dome
-  const distantLimestoneMat = new THREE.MeshLambertMaterial({ color: 0xddd1bd });
-  const distantSandMat = new THREE.MeshLambertMaterial({ color: 0xcfbb9f });
-  const distantMansardMat = new THREE.MeshLambertMaterial({ color: 0x3b4754 });
-  const warmWinMat = new THREE.MeshBasicMaterial({ color: 0xffdf9a });
-  const chimneyMat = new THREE.MeshLambertMaterial({ color: 0x9b6b53 });
+  const distantPalettes = [
+    new THREE.MeshLambertMaterial({ color: 0xeae0d0 }), // warm Lutetian cream
+    new THREE.MeshLambertMaterial({ color: 0xe3cca6 }), // honey Parisian ochre
+    new THREE.MeshLambertMaterial({ color: 0xe3c5bb }), // soft Montmartre rose-blush
+    new THREE.MeshLambertMaterial({ color: 0xd9cbb5 }), // warm sandstone beige
+    new THREE.MeshLambertMaterial({ color: 0xd1d7c9 }), // muted Parisian sage-stone
+  ];
+  const distantCorniceMat = new THREE.MeshLambertMaterial({ color: 0xf1e8da });
+  const distantMansardMat = new THREE.MeshLambertMaterial({ color: 0x677b8f });
+  const distantMansardTopMat = new THREE.MeshLambertMaterial({ color: 0x7c90a4 });
+  const warmWinMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8 });
+  const windowFrameMat = new THREE.MeshLambertMaterial({ color: 0x525c68 });
+  const chimneyMat = new THREE.MeshLambertMaterial({ color: 0xb67b5e });
   const sacreCoeurMat = new THREE.MeshLambertMaterial({
     color: 0xf4ece0,
     emissive: 0x6b523e,
@@ -465,34 +473,55 @@ export function createParisLandmarkGroup(): THREE.Group {
     const blk = skylineBlocks[i];
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(blk.w, blk.h, blk.d),
-      i % 2 === 0 ? distantLimestoneMat : distantSandMat
+      distantPalettes[i % distantPalettes.length]
     );
     body.position.set(blk.x, blk.h * 0.5 - 0.5, blk.z);
 
-    // Tapered-look two-tier zinc mansard roof + terracotta chimney pots
+    // Warm stone cornice molding separating facade from mansard roof
+    const cornice = new THREE.Mesh(
+      new THREE.BoxGeometry(blk.w + 0.7, 0.55, blk.d + 0.7),
+      distantCorniceMat
+    );
+    cornice.position.set(blk.x, blk.h - 0.35, blk.z);
+
+    // Soft Parisian blue-slate two-tier tapered mansard roof + terracotta chimney pots
     const roofLower = new THREE.Mesh(
-      new THREE.BoxGeometry(blk.w + 0.5, 2.0, blk.d + 0.5),
+      new THREE.BoxGeometry(blk.w + 0.25, 1.85, blk.d + 0.25),
       distantMansardMat
     );
-    roofLower.position.set(blk.x, blk.h + 0.5, blk.z);
+    roofLower.position.set(blk.x, blk.h + 0.8, blk.z);
 
     const roofUpper = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.max(4, blk.w - 1.8), 1.5, Math.max(4, blk.d - 1.8)),
-      distantMansardMat
+      new THREE.BoxGeometry(Math.max(4, blk.w - 2.6), 1.35, Math.max(4, blk.d - 2.6)),
+      distantMansardTopMat
     );
-    roofUpper.position.set(blk.x, blk.h + 2.1, blk.z);
+    roofUpper.position.set(blk.x, blk.h + 2.35, blk.z);
 
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.8, 1.2), chimneyMat);
-    chimney.position.set(blk.x + blk.w * 0.25, blk.h + 3.2, blk.z);
+    const chimneyA = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.9, 1.1), chimneyMat);
+    chimneyA.position.set(blk.x + blk.w * 0.24, blk.h + 3.4, blk.z);
+    const chimneyB = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.5, 0.95), chimneyMat);
+    chimneyB.position.set(blk.x - blk.w * 0.22, blk.h + 3.2, blk.z);
 
-    // Warm lit Parisian upper window band
-    const winBand = new THREE.Mesh(
-      new THREE.BoxGeometry(blk.w * 0.72, 0.85, blk.d * 0.72),
+    // Exterior warm lit Parisian apartment window rows + subtle balcony string-courses
+    const winBandTop = new THREE.Mesh(
+      new THREE.BoxGeometry(blk.w + 0.14, 1.05, blk.d + 0.14),
       warmWinMat
     );
-    winBand.position.set(blk.x, blk.h * 0.72, blk.z);
+    winBandTop.position.set(blk.x, blk.h * 0.78, blk.z);
 
-    root.add(body, roofLower, roofUpper, chimney, winBand);
+    const winBandMid = new THREE.Mesh(
+      new THREE.BoxGeometry(blk.w + 0.12, 0.95, blk.d + 0.12),
+      windowFrameMat
+    );
+    winBandMid.position.set(blk.x, blk.h * 0.56, blk.z);
+
+    const balconyBand = new THREE.Mesh(
+      new THREE.BoxGeometry(blk.w + 0.45, 0.35, blk.d + 0.45),
+      distantCorniceMat
+    );
+    balconyBand.position.set(blk.x, blk.h * 0.67, blk.z);
+
+    root.add(body, cornice, roofLower, roofUpper, chimneyA, chimneyB, winBandTop, winBandMid, balconyBand);
   }
 
   // Sacre-Coeur White-Domed Basilica Silhouette on the distant NE Montmartre hill
