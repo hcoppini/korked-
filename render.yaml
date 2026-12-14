@@ -3,7 +3,7 @@ services:
     name: corked-mp-server
     runtime: node
     plan: free
-    buildCommand: npm ci
+    buildCommand: npm ci --include=dev
     startCommand: npm run server:start
     healthCheckPath: /api/health
     envVars:

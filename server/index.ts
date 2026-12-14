@@ -1,4 +1,5 @@
 import http from 'node:http';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientToServerMessage } from '../src/shared/MultiplayerTypes.js';
@@ -108,7 +109,8 @@ export function createMultiplayerServer(
 // Run standalone when invoked directly (e.g. `tsx server/index.ts`)
 const isDirectEntry =
   process.argv[1] !== undefined &&
-  fileURLToPath(import.meta.url).toLowerCase() === process.argv[1].toLowerCase();
+  path.resolve(fileURLToPath(import.meta.url)).toLowerCase() ===
+    path.resolve(process.argv[1]).toLowerCase();
 
 if (isDirectEntry) {
   createMultiplayerServer()
