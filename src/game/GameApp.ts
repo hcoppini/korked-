@@ -2178,7 +2178,7 @@ export class GameApp {
     this.currentWorldId = blueprint.id;
     this.resetEnvironmentFreezeEffects();
     this.level.loadWorld(blueprint);
-    if (blueprint.id === 'paris') {
+    if (blueprint.id === 'paris' || blueprint.id === 'paris_duel') {
       this.unmountNewYorkLandmark();
       this.mountParisLandmark();
     } else if (blueprint.id === 'newyork' || blueprint.id === 'newyork_duel') {

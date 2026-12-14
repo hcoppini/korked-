@@ -253,8 +253,9 @@ const PIGEONS_HUD_STYLE = `
   --xhair-color: #ffd32a;
 }
 
-/* Hide legacy bulky side SVG arcs (DOM preserved for E2E); replaced by under-crosshair stamina slider & cork strip */
-.reticle-arcs {
+/* Hide legacy bulky left/right side SVG brackets (DOM & #focus-arc-group preserved for E2E); replaced by under-crosshair stamina slider & cork strip */
+svg.reticle-arcs > path,
+#glide-arc-group {
   opacity: 0 !important;
   pointer-events: none !important;
 }

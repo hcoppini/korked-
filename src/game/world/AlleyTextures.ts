@@ -1289,13 +1289,13 @@ function buildHaussmannLimestoneCanvas(): HTMLCanvasElement {
   const [canvas, ctx] = makeCanvas(size, size);
   const rand = createRng(62401);
 
-  ctx.fillStyle = '#e7dcc6';
+  ctx.fillStyle = '#f5f1e8';
   ctx.fillRect(0, 0, size, size);
 
-  // Crisp Parisian Lutetian cream limestone ashlar courses with carved bossage channels
+  // Clean neutral-bright Parisian ashlar courses so per-building color tints pop cleanly
   const courses = 8;
   const courseH = size / courses;
-  const tones = ['#ede2ce', '#e4d7bf', '#f0e6d3', '#dfd2ba'];
+  const tones = ['#faf7f0', '#f0ebe0', '#f7f3ea', '#ebe5d8'];
 
   for (let r = 0; r < courses; r++) {
     const y = r * courseH;
@@ -1344,16 +1344,16 @@ function buildHaussmannLimestoneCanvas(): HTMLCanvasElement {
     ctx.fillStyle = 'rgba(92, 78, 58, 0.24)';
     ctx.fillRect(wx - 14, winY - 12, winW + 28, 3);
 
-    // Recessed French glass panes with twilight reflection
+    // Recessed French glass panes with bright sunlit sky reflection
     const glassGrad = ctx.createLinearGradient(wx, winY, wx, winY + winH);
-    glassGrad.addColorStop(0, '#2a3648');
-    glassGrad.addColorStop(0.55, '#3b4a60');
-    glassGrad.addColorStop(1, '#26303f');
+    glassGrad.addColorStop(0, '#5a7896');
+    glassGrad.addColorStop(0.55, '#86a5c2');
+    glassGrad.addColorStop(1, '#4c6782');
     ctx.fillStyle = glassGrad;
     ctx.fillRect(wx, winY, winW, winH);
 
     // Subtle warm indoor glow glint on lower panes
-    ctx.fillStyle = 'rgba(255, 214, 150, 0.14)';
+    ctx.fillStyle = 'rgba(255, 232, 185, 0.24)';
     ctx.fillRect(wx + 6, winY + winH * 0.48, winW - 12, winH * 0.46);
 
     // Crisp cream French window mullions
@@ -1423,75 +1423,38 @@ function buildZincMansardCanvas(): HTMLCanvasElement {
   const [canvas, ctx] = makeCanvas(size, size);
   const rand = createRng(88421);
 
+  // Bright, clean sunlit Parisian blue-grey zinc slate (no dark creepy repeating dormer eyes)
   const grad = ctx.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, '#4f5d6c');
-  grad.addColorStop(0.5, '#414d5a');
-  grad.addColorStop(1, '#343e49');
+  grad.addColorStop(0, '#9cb2c6');
+  grad.addColorStop(0.5, '#879eb4');
+  grad.addColorStop(1, '#758da3');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  // Overlapping Parisian slate shingle courses
-  const rowH = 32;
+  // Crisp overlapping Parisian slate shingle courses
+  const rowH = 36;
   for (let y = 0; y < size; y += rowH) {
-    ctx.fillStyle = 'rgba(20, 26, 34, 0.22)';
+    ctx.fillStyle = 'rgba(54, 70, 86, 0.22)';
     ctx.fillRect(0, y + rowH - 3, size, 3);
-    ctx.fillStyle = 'rgba(215, 228, 240, 0.08)';
+    ctx.fillStyle = 'rgba(235, 244, 252, 0.18)';
     ctx.fillRect(0, y, size, 2);
   }
 
-  // Vertical standing-seam zinc ribs
+  // Clean vertical standing-seam zinc ribs
   const seamStep = 64;
   for (let x = 0; x < size; x += seamStep) {
-    ctx.fillStyle = '#2a323b';
+    ctx.fillStyle = '#5c7288';
     ctx.fillRect(x, 0, 4, size);
-    ctx.fillStyle = '#738394';
+    ctx.fillStyle = '#b4c7d8';
     ctx.fillRect(x + 4, 0, 4, size);
-    ctx.fillStyle = 'rgba(220, 232, 244, 0.14)';
+    ctx.fillStyle = 'rgba(240, 248, 255, 0.16)';
     ctx.fillRect(x + 8, 0, 5, size);
   }
 
-  // Subtle slate patina streaks
-  for (let i = 0; i < 200; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(200, 214, 228, 0.06)' : 'rgba(20, 26, 32, 0.1)';
-    ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 3, 16 + rand() * 38);
-  }
-
-  // Classic Parisian Mansard dormer windows (2 arched zinc-hooded dormers)
-  for (const dcx of [size * 0.25, size * 0.75]) {
-    const dw = 84;
-    const dh = 128;
-    const dx = Math.round(dcx - dw * 0.5);
-    const dy = 210;
-
-    // Zinc arched hood & cheek shadow
-    ctx.fillStyle = 'rgba(18, 24, 30, 0.42)';
-    ctx.fillRect(dx - 8, dy - 6, dw + 16, dh + 14);
-    ctx.fillStyle = '#687786';
-    ctx.beginPath();
-    ctx.arc(dcx, dy + 4, dw * 0.56, Math.PI, 0);
-    ctx.lineTo(dx + dw + 5, dy + dh + 6);
-    ctx.lineTo(dx - 5, dy + dh + 6);
-    ctx.closePath();
-    ctx.fill();
-
-    // Warm golden-hour twilight dormer glass
-    const paneGrad = ctx.createLinearGradient(dx, dy, dx, dy + dh);
-    paneGrad.addColorStop(0, '#3a495c');
-    paneGrad.addColorStop(0.55, '#d6a463');
-    paneGrad.addColorStop(1, '#9c6e3b');
-    ctx.fillStyle = paneGrad;
-    ctx.fillRect(dx + 8, dy + 10, dw - 16, dh - 18);
-
-    // Crisp muntin crossbars & stone sill
-    ctx.fillStyle = '#e5dfd2';
-    ctx.fillRect(dx + 8, dy + 10, dw - 16, 4);
-    ctx.fillRect(dx + 8, dy + 10, 4, dh - 18);
-    ctx.fillRect(dx + dw - 12, dy + 10, 4, dh - 18);
-    ctx.fillRect(Math.round(dcx - 2), dy + 10, 4, dh - 18);
-    ctx.fillRect(dx + 8, dy + Math.round(dh * 0.52), dw - 16, 4);
-
-    ctx.fillStyle = '#d2c4ab';
-    ctx.fillRect(dx - 6, dy + dh - 8, dw + 12, 10);
+  // Gentle sunlit zinc patina variation
+  for (let i = 0; i < 140; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(235, 245, 255, 0.08)' : 'rgba(65, 82, 98, 0.08)';
+    ctx.fillRect(rand() * size, rand() * size, 3 + rand() * 4, 18 + rand() * 34);
   }
 
   return canvas;

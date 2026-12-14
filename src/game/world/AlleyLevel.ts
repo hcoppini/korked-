@@ -42,6 +42,19 @@ import {
   createVeniceWaterMaterial,
   type VeniceWaterMaterialHandle,
 } from './VeniceWater.js';
+import {
+  PARIS_ARCHITECTURE,
+  type ParisStairSpec,
+} from './ParisMapBlueprint.js';
+import {
+  buildParisBounceAwning,
+  buildParisBuilding,
+  buildParisCrepeCart,
+  buildParisEnvironmentDressings,
+  buildParisMetroPit,
+  buildParisTerrace,
+  type ParisPrefabContext,
+} from './ParisPrefabs.js';
 
 export interface RampSurfaceMeta {
   axis: 'x' | 'z';
@@ -1368,45 +1381,51 @@ export class AlleyLevel {
         bumpMap: stuccoBump,
         bumpScale: 0.06,
       }),
-      haussmann: std(0xeee4d2, this.textures.haussmannLimestone, {
+      haussmann: std(0xfaf3e3, this.textures.haussmannLimestone, {
         roughness: 0.78,
-        metalness: 0.03,
+        metalness: 0.02,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        tintColor: 0xfaf3e3,
       }),
-      haussmannSand: std(0xe4cbb2, this.textures.haussmannRoseSand, {
+      haussmannSand: std(0xa3bcd4, this.textures.haussmannLimestone, {
         roughness: 0.78,
-        metalness: 0.03,
+        metalness: 0.02,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        tintColor: 0xa3bcd4,
       }),
       haussmannArcade: std(0xe8decb, this.textures.haussmannArcade, {
         roughness: 0.74,
-        metalness: 0.04,
+        metalness: 0.03,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        tintColor: 0xe8decb,
       }),
-      haussmannOchre: std(0xe7cfa0, this.textures.haussmannLimestone, {
+      haussmannOchre: std(0xeab854, this.textures.haussmannLimestone, {
         roughness: 0.8,
         metalness: 0.02,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        tintColor: 0xeab854,
       }),
-      haussmannRose: std(0xe6c4b8, this.textures.haussmannRoseSand, {
+      haussmannRose: std(0xdc8575, this.textures.haussmannLimestone, {
         roughness: 0.8,
         metalness: 0.02,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        tintColor: 0xdc8575,
       }),
-      haussmannSage: std(0xd4dbc9, this.textures.haussmannLimestone, {
+      haussmannSage: std(0x9bb99e, this.textures.haussmannLimestone, {
         roughness: 0.8,
         metalness: 0.02,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        tintColor: 0x9bb99e,
       }),
-      zincMansard: std(0x7c92a8, this.textures.zincMansard, {
-        roughness: 0.62,
-        metalness: 0.14,
+      zincMansard: std(0xffffff, this.textures.zincMansard, {
+        roughness: 0.64,
+        metalness: 0.12,
         bumpMap: roofBump,
         bumpScale: 0.03,
       }),
@@ -1582,30 +1601,35 @@ export class AlleyLevel {
         metalness: 0.04,
         bumpMap: stoneBump,
         bumpScale: 0.04,
+        tintColor: 0xd4c5ae,
       }),
       nyLimestoneBeige: std(0xd9cab2, this.textures.haussmannLimestone, {
         roughness: 0.78,
         metalness: 0.03,
         bumpMap: stoneBump,
         bumpScale: 0.05,
+        tintColor: 0xd9cab2,
       }),
       nyBrownstoneBrick: std(0xb9826a, this.textures.haussmannRoseSand, {
         roughness: 0.84,
         metalness: 0.02,
         bumpMap: stoneBump,
         bumpScale: 0.06,
+        tintColor: 0xb9826a,
       }),
       nySandstoneBuff: std(0xcbb795, this.textures.haussmannArcade, {
         roughness: 0.8,
         metalness: 0.03,
         bumpMap: stoneBump,
         bumpScale: 0.05,
+        tintColor: 0xcbb795,
       }),
       nyConcreteTaupe: std(0xb2a89a, this.textures.haussmannLimestone, {
         roughness: 0.84,
         metalness: 0.04,
         bumpMap: stoneBump,
         bumpScale: 0.05,
+        tintColor: 0xb2a89a,
       }),
       nyParapetLimestone: std(0xe6dccb, null, {
         roughness: 0.72,
@@ -1626,10 +1650,12 @@ export class AlleyLevel {
       nyRoofDeckWarm: std(0x8c8479, this.textures.nyRooftopBasalt, {
         roughness: 0.9,
         metalness: 0.02,
+        tintColor: 0xb8afa2,
       }),
       nyRoofDeckGravel: std(0x9b9286, this.textures.nyRooftopBasalt, {
         roughness: 0.92,
         metalness: 0.02,
+        tintColor: 0xd2c7b8,
       }),
       nyCanyonFog: this.trackMat(
         new THREE.MeshBasicMaterial({
@@ -1940,15 +1966,286 @@ export class AlleyLevel {
       return;
     }
 
+    if (bp.id === 'paris') {
+      this.buildParisWorld(bp, mat);
+      return;
+    }
+
     this.buildFloorsAndHazards(bp, mat);
     this.buildWallsAndElevated(bp, mat);
     this.buildBridgesAndPads(bp, mat);
     this.buildProps(bp, mat);
-    if (bp.id === 'paris') {
-      this.buildParisStreetDetails(bp, mat);
-    }
     this.buildPerimeterAndBackdrop(bp, mat);
     this.buildDistrictsAndSpawns(bp);
+    this.buildDebugOverlay(bp);
+  }
+
+  private createParisPrefabContext(bp: WorldGridBlueprint, mat: WorldMaterials): ParisPrefabContext {
+    return {
+      rootGroup: this.rootGroup,
+      tileSize: bp.tileSize,
+      halfSize: bp.halfSize,
+      gridOrigin: this.gridOrigin(bp),
+      isLowPowerGpu: this.isLowPowerGpu,
+      getBoxGeo: (w: number, h: number, d: number) => this.getBoxGeo(w, h, d),
+      trackGeo: <T extends THREE.BufferGeometry>(geo: T) => this.trackGeo(geo),
+      trackMat: <T extends THREE.Material>(m: T) => this.trackMat(m),
+      addBoxCollider: (id, x, yBottom, z, w, h, d, m, opts) =>
+        this.addBoxCollider(id, x, yBottom, z, w, h, d, m, opts),
+      registerAwningAnim: (id, visualGroup, baseY) => {
+        this.awningAnims.set(id, { id, visualGroup, baseY, bounceAnim: 0 });
+      },
+      registerUpdraftRibbon: (mesh, baseX, baseY, baseZ) => {
+        this.updraftRibbons.push({ mesh, baseX, baseY, baseZ });
+      },
+      materials: {
+        proxy: mat.proxy,
+        limestoneTrim: mat.parisLimestoneTrim,
+        plazaFloor: mat.parisPlazaFloor,
+        cobbleFloor: mat.parisFloor,
+        iron: mat.iron,
+        brass: mat.brass,
+        gold: mat.gold,
+        woodDark: mat.woodDark,
+        woodCrate: mat.woodCrate,
+        windowGlass: mat.windowGlass,
+        foliage: mat.foliage,
+        blossom: mat.blossom,
+        windRibbon: mat.windRibbon,
+      },
+    };
+  }
+
+  private buildParisSmoothStair(
+    bp: WorldGridBlueprint,
+    mat: WorldMaterials,
+    spec: ParisStairSpec
+  ): void {
+    const ts = bp.tileSize;
+    const origin = this.gridOrigin(bp);
+    const w = spec.gw * ts;
+    const d = spec.gd * ts;
+    const cx = origin + (spec.gx0 + spec.gw * 0.5) * ts;
+    const cz = origin + (spec.gz0 + spec.gd * 0.5) * ts;
+    const totalRise = Math.max(0.1, spec.endY - spec.startY);
+    const alongZ = spec.dir === 'N' || spec.dir === 'S';
+    const climbDir: 1 | -1 = spec.dir === 'S' || spec.dir === 'E' ? 1 : -1;
+    const treadInset = spec.balustrade ? 0.52 : 0.0;
+    const rw = alongZ ? Math.max(1.4, w - treadInset) : w;
+    const rd = alongZ ? d : Math.max(1.4, d - treadInset);
+    const axis: 'x' | 'z' = alongZ ? 'z' : 'x';
+
+    // Optional solid masonry pier under elevated +6m -> +12m stairs (when not an open street viaduct)
+    if (spec.supportBaseToGround && spec.startY > 0.1) {
+      this.addBoxCollider(
+        `${spec.id}_support_plinth`,
+        cx,
+        0,
+        cz,
+        w,
+        spec.startY,
+        d,
+        mat.parisLimestoneTrim,
+        {
+          isBankWall: true,
+          isLowProp: false,
+          isWalkable: true,
+          registerArenaBox: true,
+          district: spec.district,
+          castShadow: true,
+          receiveShadow: true,
+        }
+      );
+    }
+
+    // Invisible butter-smooth linear ramp collider + real visual carved Parisian stone steps on top!
+    const wedgeGeo = this.createRampWedgeGeo(rw, totalRise, rd, axis, climbDir);
+    this.addBoxCollider(`${spec.id}_ramp`, cx, spec.startY, cz, rw, totalRise, rd, mat.proxy, {
+      isBankWall: true,
+      isLowProp: Boolean(spec.openArchUnderneath),
+      isWalkable: true,
+      isBridge: Boolean(spec.openArchUnderneath),
+      registerArenaBox: true,
+      district: spec.district,
+      geoOverride: wedgeGeo,
+      castShadow: false,
+      receiveShadow: false,
+      rampMeta: {
+        axis,
+        shape: 'linear',
+        dir: climbDir,
+        minY: spec.startY,
+        maxY: spec.endY,
+        deckThickness: spec.openArchUnderneath ? 0.75 : undefined,
+      },
+    });
+
+    // Visual carved Parisian limestone stair treads (non-colliding, sits flush under ramp surface)
+    const runLen = alongZ ? d : w;
+    const stairWidth = alongZ ? rw : rd;
+    const stepCount = Math.max(8, Math.min(18, Math.round(totalRise / 0.36)));
+    const stepRun = runLen / stepCount;
+    const stepRise = totalRise / stepCount;
+    for (let s = 0; s < stepCount; s++) {
+      const topY = spec.startY + (s + 0.65) * stepRise;
+      const baseStepY = spec.openArchUnderneath ? Math.max(spec.startY - 0.15, topY - 0.72) : spec.startY;
+      const sh = Math.max(0.18, topY - baseStepY);
+      const posAlong = (-runLen * 0.5 + (s + 0.5) * stepRun) * climbDir;
+      const sx = alongZ ? cx : cx + posAlong;
+      const sz = alongZ ? cz + posAlong : cz;
+      const stepMesh = new THREE.Mesh(
+        this.getBoxGeo(alongZ ? stairWidth : stepRun + 0.06, sh, alongZ ? stepRun + 0.06 : stairWidth),
+        mat.parisStep
+      );
+      stepMesh.position.set(sx, baseStepY + sh * 0.5, sz);
+      stepMesh.castShadow = true;
+      stepMesh.receiveShadow = true;
+      this.rootGroup.add(stepMesh);
+    }
+
+    // If openArchUnderneath (+6m -> +12m street stair viaducts), add sloped underside stone soffit beam
+    if (spec.openArchUnderneath && spec.startY >= 4.5) {
+      const soffitLen = Math.hypot(runLen, totalRise);
+      const soffitSlope = Math.atan2(totalRise, runLen);
+      const soffit = new THREE.Mesh(
+        this.getBoxGeo(alongZ ? w : soffitLen, 0.34, alongZ ? soffitLen : d),
+        mat.parisLimestoneTrim
+      );
+      soffit.position.set(cx, (spec.startY + spec.endY) * 0.5 - 0.42, cz);
+      if (alongZ) {
+        soffit.rotation.x = -climbDir * soffitSlope;
+      } else {
+        soffit.rotation.z = climbDir * soffitSlope;
+      }
+      soffit.castShadow = true;
+      this.rootGroup.add(soffit);
+    }
+
+    if (spec.balustrade) {
+      const outerWidth = alongZ ? w : d;
+      const sideOff = outerWidth * 0.5 - 0.16;
+      const railSlope = Math.atan2(totalRise, runLen);
+      const railLen = Math.hypot(runLen, totalRise);
+      const midY = (spec.startY + spec.endY) * 0.5;
+      for (const sideSign of [-1, 1]) {
+        const stringer = new THREE.Mesh(
+          this.getBoxGeo(alongZ ? 0.28 : railLen, 0.78, alongZ ? railLen : 0.28),
+          mat.parisLimestoneTrim
+        );
+        stringer.position.set(
+          alongZ ? cx + sideSign * sideOff : cx,
+          midY + 0.34,
+          alongZ ? cz : cz + sideSign * sideOff
+        );
+        const ironCap = new THREE.Mesh(
+          this.getBoxGeo(alongZ ? 0.32 : railLen, 0.1, alongZ ? railLen : 0.32),
+          mat.parisIronGreen
+        );
+        ironCap.position.set(
+          alongZ ? cx + sideSign * sideOff : cx,
+          midY + 0.76,
+          alongZ ? cz : cz + sideSign * sideOff
+        );
+        if (alongZ) {
+          stringer.rotation.x = -climbDir * railSlope;
+          ironCap.rotation.x = -climbDir * railSlope;
+        } else {
+          stringer.rotation.z = climbDir * railSlope;
+          ironCap.rotation.z = climbDir * railSlope;
+        }
+        stringer.castShadow = true;
+        stringer.receiveShadow = true;
+        this.rootGroup.add(stringer, ironCap);
+
+        // Stone newel post + warm glowing Parisian globe lantern at foot of staircase
+        const footAlong = -runLen * 0.5 * climbDir;
+        const nx = alongZ ? cx + sideSign * sideOff : cx + footAlong;
+        const nz = alongZ ? cz + footAlong : cz + sideSign * sideOff;
+        const newel = new THREE.Mesh(this.getBoxGeo(0.38, 1.08, 0.38), mat.parisLimestoneTrim);
+        newel.position.set(nx, spec.startY + 0.54, nz);
+        const globe = new THREE.Mesh(
+          this.trackGeo(new THREE.SphereGeometry(0.17, 7, 6)),
+          mat.parisLampGlow
+        );
+        globe.position.set(nx, spec.startY + 1.2, nz);
+        this.rootGroup.add(newel, globe);
+      }
+    }
+  }
+
+  private buildParisWorld(bp: WorldGridBlueprint, mat: WorldMaterials): void {
+    const fullSpan = bp.halfSize * 2;
+
+    // 1. Continuous Parisian granite-cobblestone ground slab (-0.8..0.0m)
+    //    (The radial Place Montmartre cobblestone & sandstone medallion disc is stamped by ParisPrefabs)
+    this.addBoxCollider('paris_main_floor_slab', 0, -0.8, 0, fullSpan, 0.8, fullSpan, mat.parisFloor, {
+      isBankWall: true,
+      isLowProp: false,
+      isWalkable: true,
+      isFloor: true,
+      registerArenaBox: true,
+      district: 'plaza',
+      geoOverride: this.createScaledBoxGeo(fullSpan, 0.8, fullSpan, 64),
+      castShadow: false,
+    });
+
+    // Outer Parisian street apron beyond +-72m (leaving North z < -72 open for the Seine River channel!)
+    for (const [ax, az, aw, ad] of [
+      [0, 142, 360, 140], // South apron
+      [-142, 0, 140, 280], // West apron
+      [142, 0, 140, 280], // East apron
+    ] as const) {
+      const apronGeo = this.trackGeo(new THREE.PlaneGeometry(aw, ad));
+      apronGeo.rotateX(-Math.PI * 0.5);
+      const apron = new THREE.Mesh(apronGeo, mat.parisFloor);
+      apron.position.set(ax, -1.2, az);
+      this.rootGroup.add(apron);
+    }
+
+    // 2. Central Hector Guimard Art Nouveau Metro Pit Updraft Launchpad (16.5m/s player / 14.5m/s bot)
+    const pCtx = this.createParisPrefabContext(bp, mat);
+    const pit = PARIS_ARCHITECTURE.metroPit;
+    this.colliderSet.hazardZones?.push({
+      id: 'hazard_paris_central_metro',
+      kind: 'metro_updraft',
+      bounds: new THREE.Box3(
+        new THREE.Vector3(pit.cx - pit.pitHalfSize, -2.5, pit.cz - pit.pitHalfSize),
+        new THREE.Vector3(pit.cx + pit.pitHalfSize, 11.2, pit.cz + pit.pitHalfSize)
+      ),
+    });
+    buildParisMetroPit(pCtx, pit);
+
+    // 3. Stamp every bespoke 3D Montmartre building, terrace, loggia, stair, bounce awning & crêpe cart
+    for (const b of PARIS_ARCHITECTURE.buildings) {
+      buildParisBuilding(pCtx, b);
+    }
+    for (const tr of PARIS_ARCHITECTURE.terraces) {
+      buildParisTerrace(pCtx, tr);
+    }
+    for (const st of PARIS_ARCHITECTURE.stairs) {
+      this.buildParisSmoothStair(bp, mat, st);
+    }
+    for (const aw of PARIS_ARCHITECTURE.bounceAwnings) {
+      buildParisBounceAwning(pCtx, aw);
+    }
+    for (const cc of PARIS_ARCHITECTURE.crepeCarts) {
+      buildParisCrepeCart(pCtx, cc);
+    }
+    buildParisEnvironmentDressings(pCtx, PARIS_ARCHITECTURE);
+
+    // 4. Hero interactive props (Chandeliers inside Covered Loggias, Bronze Bells, Guild Mirrors, Prosecco Kegs)
+    this.buildProps(bp, mat);
+
+    // 5. Invisible safety containment walls & ceiling
+    this.buildSafetyContainment(bp, mat);
+
+    // 6. Districts, unobstructed walkable spawns & +6m/+12m elevated perches
+    this.buildDistrictsAndSpawns(bp);
+
+    // 7. Batch all static 3D Parisian visual trims by material for high-FPS rendering
+    this.batchStaticVisualMeshes(mat.proxy);
+
+    // 8. Wireframe debug overlay
     this.buildDebugOverlay(bp);
   }
 
@@ -3344,6 +3641,7 @@ export class AlleyLevel {
       mat.nySandstoneBuff,
       mat.nyConcreteTaupe,
     ];
+    const mansardRoofGeo = this.trackGeo(new THREE.CylinderGeometry(ts * 0.44, ts * 0.72, 1.55, 4));
     for (let gz = 0; gz < bp.gridSize; gz++) {
       for (let gx = 0; gx < bp.gridSize; gx++) {
         const code = this.getTile(bp, gx, gz);
@@ -3371,25 +3669,18 @@ export class AlleyLevel {
         this.rootGroup.add(body);
 
         if (isMansard) {
-          // Warm Lutetian limestone cornice + stepped two-tier soft blue-slate mansard roof
+          // Warm Lutetian limestone cornice + sloped 4-sided pitched blue-slate Parisian mansard roof
           const cornice = new THREE.Mesh(
-            this.getBoxGeo(ts + 0.28, 0.28, ts + 0.28),
+            this.getBoxGeo(ts + 0.3, 0.3, ts + 0.3),
             mat.parisLimestoneTrim
           );
-          cornice.position.set(cx, height + 0.14, cz);
-          const roofLower = new THREE.Mesh(
-            this.getBoxGeo(ts + 0.1, 0.92, ts + 0.1),
-            mat.zincMansard
-          );
-          roofLower.position.set(cx, height + 0.72, cz);
-          roofLower.castShadow = true;
-          roofLower.receiveShadow = true;
-          const roofUpper = new THREE.Mesh(
-            this.getBoxGeo(ts * 0.76, 0.62, ts * 0.76),
-            mat.zincMansard
-          );
-          roofUpper.position.set(cx, height + 1.44, cz);
-          this.rootGroup.add(cornice, roofLower, roofUpper);
+          cornice.position.set(cx, height + 0.15, cz);
+          const mansardSlope = new THREE.Mesh(mansardRoofGeo, mat.zincMansard);
+          mansardSlope.rotation.y = Math.PI * 0.25;
+          mansardSlope.position.set(cx, height + 1.07, cz);
+          mansardSlope.castShadow = true;
+          mansardSlope.receiveShadow = true;
+          this.rootGroup.add(cornice, mansardSlope);
         } else {
           const roofMat = isNewYork ? mat.nyDecoParapet : mat.roofTile;
           const roofH = 0.45;
@@ -5199,6 +5490,8 @@ export class AlleyLevel {
 
   private buildDistrictsAndSpawns(bp: WorldGridBlueprint): void {
     const isVenice = bp.id === 'venice';
+    const isParis = bp.id === 'paris';
+    const isStructured3A = isVenice || isParis;
     const anchorMap: Record<DistrictId, DistrictAnchor[]> = {
       canal: [],
       market: [],
@@ -5206,7 +5499,7 @@ export class AlleyLevel {
       rooftops: [],
     };
 
-    const safeBound = isVenice ? 64 : Math.max(20, bp.halfSize - 4);
+    const safeBound = isStructured3A ? 64 : Math.max(20, bp.halfSize - 4);
     const isInsideSafeBounds = (x: number, z: number): boolean =>
       x >= -safeBound && x <= safeBound && z >= -safeBound && z <= safeBound;
 
@@ -5271,7 +5564,7 @@ export class AlleyLevel {
         const district = this.inferDistrict(bp, gx, gz, code);
 
         if (WALKABLE_SPAWN_TILES.has(code)) {
-          if (isVenice && isBlockedAt(wx, 0.5, wz, 0.72)) continue;
+          if (isStructured3A && isBlockedAt(wx, 0.5, wz, 0.72)) continue;
           const kind: DistrictAnchor['kind'] = hasAdjacentWall(gx, gz) ? 'doorway' : 'ground';
           anchorMap[district].push({
             pos: new THREE.Vector3(wx, 0, wz),
@@ -5334,14 +5627,14 @@ export class AlleyLevel {
           code === 'BELL_TOWER' ||
           code === 'MONTMARTRE_TERRACE'
         ) {
-          const deckY = isVenice
+          const deckY = isStructured3A
             ? code === 'ROOF_TERRACE'
               ? 12.0
               : 6.0
             : code === 'BELL_TOWER'
               ? 4.2
               : 2.8;
-          if (isVenice && isBlockedAt(wx, deckY + 0.5, wz, 0.72)) continue;
+          if (isStructured3A && isBlockedAt(wx, deckY + 0.5, wz, 0.72)) continue;
           const b = new THREE.Box3(
             new THREE.Vector3(wx - 2, deckY - 0.5, wz - 2),
             new THREE.Vector3(wx + 2, deckY + 2, wz + 2)
@@ -5474,142 +5767,5 @@ export class AlleyLevel {
       }
     }
     this.colliderSet.perimeterGates = gates.slice(0, 20);
-  }
-
-  private buildParisStreetDetails(bp: WorldGridBlueprint, mat: WorldMaterials): void {
-    const ts = bp.tileSize;
-
-    // 1. Striped facade-mounted Parisian cafe overhang awnings along Haussmann pavilions & perimeter storefronts
-    const cafeCanopyGeo = this.getBoxGeo(3.6, 0.12, 1.45);
-    const cafeArmGeo = this.getBoxGeo(0.08, 0.08, 1.35);
-    const awningPlacements: ReadonlyArray<{ gx: number; gz: number; dirX: number; dirZ: number; red: boolean }> = [
-      // East faces of West Haussmann boutique pavilions (facing flank alley / Place Montmartre)
-      { gx: 5, gz: 12, dirX: 1, dirZ: 0, red: true },
-      { gx: 5, gz: 13, dirX: 1, dirZ: 0, red: false },
-      { gx: 5, gz: 22, dirX: 1, dirZ: 0, red: false },
-      { gx: 5, gz: 23, dirX: 1, dirZ: 0, red: true },
-      // West faces of East Haussmann boutique pavilions
-      { gx: 30, gz: 12, dirX: -1, dirZ: 0, red: false },
-      { gx: 30, gz: 13, dirX: -1, dirZ: 0, red: true },
-      { gx: 30, gz: 22, dirX: -1, dirZ: 0, red: true },
-      { gx: 30, gz: 23, dirX: -1, dirZ: 0, red: false },
-      // Perimeter boulevard cafe storefronts
-      { gx: 4, gz: 0, dirX: 0, dirZ: 1, red: true },
-      { gx: 6, gz: 0, dirX: 0, dirZ: 1, red: false },
-      { gx: 29, gz: 0, dirX: 0, dirZ: 1, red: false },
-      { gx: 31, gz: 0, dirX: 0, dirZ: 1, red: true },
-      { gx: 4, gz: 35, dirX: 0, dirZ: -1, red: false },
-      { gx: 6, gz: 35, dirX: 0, dirZ: -1, red: true },
-      { gx: 17, gz: 35, dirX: 0, dirZ: -1, red: true },
-      { gx: 18, gz: 35, dirX: 0, dirZ: -1, red: false },
-      { gx: 29, gz: 35, dirX: 0, dirZ: -1, red: true },
-      { gx: 31, gz: 35, dirX: 0, dirZ: -1, red: false },
-    ];
-
-    for (const a of awningPlacements) {
-      const wx = this.tileCenterX(bp, a.gx) + a.dirX * (ts * 0.5 + 0.68);
-      const wz = this.tileCenterZ(bp, a.gz) + a.dirZ * (ts * 0.5 + 0.68);
-      const rotY = Math.atan2(a.dirX, a.dirZ);
-
-      const canopyGroup = new THREE.Group();
-      canopyGroup.position.set(wx, 2.98, wz);
-      canopyGroup.rotation.y = rotY;
-
-      const cloth = new THREE.Mesh(cafeCanopyGeo, a.red ? mat.parisAwningRed : mat.parisAwningGreen);
-      cloth.rotation.x = 0.24;
-      cloth.castShadow = true;
-      cloth.receiveShadow = true;
-
-      const armL = new THREE.Mesh(cafeArmGeo, mat.iron);
-      armL.position.set(-1.65, -0.18, -0.05);
-      const armR = new THREE.Mesh(cafeArmGeo, mat.iron);
-      armR.position.set(1.65, -0.18, -0.05);
-      canopyGroup.add(cloth, armL, armR);
-      this.rootGroup.add(canopyGroup);
-    }
-
-    // 2. Classic Dark-Green Parisian Morris Columns at Place Montmartre corners
-    const morrisSpots: ReadonlyArray<[number, number]> = [
-      [11, 9],
-      [24, 9],
-      [11, 26],
-      [24, 26],
-    ];
-    const morrisBaseGeo = this.trackGeo(new THREE.CylinderGeometry(0.56, 0.64, 0.55, 12));
-    const morrisDrumGeo = this.trackGeo(new THREE.CylinderGeometry(0.50, 0.50, 2.25, 12));
-    const morrisPosterGeo = this.trackGeo(new THREE.CylinderGeometry(0.515, 0.515, 1.55, 12));
-    const morrisEaveGeo = this.trackGeo(new THREE.CylinderGeometry(0.72, 0.58, 0.22, 12));
-    const morrisDomeGeo = this.trackGeo(new THREE.ConeGeometry(0.66, 0.72, 12));
-    const morrisFinialGeo = this.trackGeo(new THREE.SphereGeometry(0.11, 8, 6));
-
-    for (let i = 0; i < morrisSpots.length; i++) {
-      const [gx, gz] = morrisSpots[i];
-      const mx = this.tileCenterX(bp, gx);
-      const mz = this.tileCenterZ(bp, gz);
-
-      this.addBoxCollider(`paris_morris_${i}`, mx, 0, mz, 1.15, 3.6, 1.15, mat.proxy, {
-        isBankWall: false,
-        isLowProp: false,
-        isWalkable: false,
-        district: 'plaza',
-        castShadow: false,
-        receiveShadow: false,
-      });
-
-      const col = new THREE.Group();
-      col.position.set(mx, 0, mz);
-      const base = new THREE.Mesh(morrisBaseGeo, mat.parisIronGreen);
-      base.position.y = 0.275;
-      base.castShadow = true;
-      const drum = new THREE.Mesh(morrisDrumGeo, mat.parisIronGreen);
-      drum.position.y = 1.65;
-      drum.castShadow = true;
-      const poster = new THREE.Mesh(morrisPosterGeo, i % 2 === 0 ? mat.istrian : mat.plasterOchre);
-      poster.position.y = 1.65;
-      const eave = new THREE.Mesh(morrisEaveGeo, mat.parisIronGreen);
-      eave.position.y = 2.86;
-      const dome = new THREE.Mesh(morrisDomeGeo, mat.parisIronGreen);
-      dome.position.y = 3.32;
-      const finial = new THREE.Mesh(morrisFinialGeo, mat.brass);
-      finial.position.y = 3.74;
-      col.add(base, drum, poster, eave, dome, finial);
-      this.rootGroup.add(col);
-    }
-
-    // 3. Dark-Green Parisian Streetlamps framing Place Montmartre plaza edges
-    const lampSpots: ReadonlyArray<[number, number]> = [
-      [11.55, 8.45],
-      [23.45, 8.45],
-      [11.55, 14.3],
-      [23.45, 14.3],
-      [11.55, 20.7],
-      [23.45, 20.7],
-      [11.55, 26.55],
-      [23.45, 26.55],
-    ];
-    const lampBaseGeo = this.trackGeo(new THREE.CylinderGeometry(0.16, 0.24, 0.78, 8));
-    const lampPostGeo = this.trackGeo(new THREE.CylinderGeometry(0.07, 0.1, 3.05, 8));
-    const lampCrossGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.08, 0.1));
-    const lampBulbGeo = this.trackGeo(new THREE.CylinderGeometry(0.2, 0.14, 0.52, 6));
-    const lampCapGeo = this.trackGeo(new THREE.ConeGeometry(0.24, 0.24, 6));
-
-    for (const [lxGrid, lzGrid] of lampSpots) {
-      const lx = this.tileCenterX(bp, lxGrid);
-      const lz = this.tileCenterZ(bp, lzGrid);
-      const lamp = new THREE.Group();
-      lamp.position.set(lx, 0, lz);
-      const base = new THREE.Mesh(lampBaseGeo, mat.parisIronGreen);
-      base.position.y = 0.39;
-      const post = new THREE.Mesh(lampPostGeo, mat.parisIronGreen);
-      post.position.y = 1.92;
-      const arm = new THREE.Mesh(lampCrossGeo, mat.parisIronGreen);
-      arm.position.y = 3.35;
-      const bulb = new THREE.Mesh(lampBulbGeo, mat.parisLampGlow);
-      bulb.position.y = 3.68;
-      const cap = new THREE.Mesh(lampCapGeo, mat.parisIronGreen);
-      cap.position.y = 4.04;
-      lamp.add(base, post, arm, bulb, cap);
-      this.rootGroup.add(lamp);
-    }
   }
 }
