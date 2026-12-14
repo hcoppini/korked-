@@ -141,7 +141,7 @@ export class MultiplayerUI {
               ? 'SERVER OFFLINE'
               : 'OFFLINE';
     }
-    if (detail && (status === 'error' || status === 'disconnected')) {
+    if (detail && (status === 'error' || status === 'disconnected' || status === 'connecting')) {
       this.showError(detail);
     } else if (status === 'connected') {
       this.clearErrors();

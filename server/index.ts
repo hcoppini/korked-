@@ -41,7 +41,7 @@ export function createMultiplayerServer(
       res.end('Not Found');
     });
 
-    const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+    const wss = new WebSocketServer({ server: httpServer });
     const aliveSockets = new WeakMap<WebSocket, boolean>();
 
     const heartbeatTimer = setInterval(() => {

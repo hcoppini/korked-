@@ -14,9 +14,12 @@ export class MultiplayerClient {
   private messageListeners = new Set<MpMessageListener>();
   private statusListeners = new Set<MpStatusListener>();
   private serverUrl: string;
+  private shouldReconnect = false;
+  private reconnectTimer: number | null = null;
+  private reconnectAttempts = 0;
 
   constructor(serverUrl?: string) {
-    this.serverUrl = serverUrl ?? resolveDefaultWsUrl();
+    this.serverUrl = normalizeWsUrl(serverUrl ?? resolveDefaultWsUrl());
   }
 
   public getStatus(): MpConnectionStatus {
@@ -38,17 +41,32 @@ export class MultiplayerClient {
   }
 
   public connect(): void {
+    this.shouldReconnect = true;
+    this.clearReconnectTimer();
+    this.openSocket();
+  }
+
+  private openSocket(): void {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
-    this.setStatus('connecting');
+    const hostLabel = formatHostLabel(this.serverUrl);
+    this.setStatus(
+      'connecting',
+      this.reconnectAttempts > 0
+        ? `Waking server (${hostLabel})... attempt ${this.reconnectAttempts + 1}`
+        : `Connecting to ${hostLabel}...`
+    );
+
     try {
       const ws = new WebSocket(this.serverUrl);
       this.ws = ws;
 
       ws.addEventListener('open', () => {
         if (this.ws !== ws) return;
+        this.reconnectAttempts = 0;
+        this.clearReconnectTimer();
         this.setStatus('connected');
       });
 
@@ -68,7 +86,11 @@ export class MultiplayerClient {
       ws.addEventListener('close', () => {
         if (this.ws !== ws) return;
         this.ws = null;
-        this.setStatus('disconnected', 'Disconnected from multiplayer server.');
+        if (this.shouldReconnect && this.reconnectAttempts < 20) {
+          this.scheduleReconnect(hostLabel);
+        } else {
+          this.setStatus('disconnected', `Disconnected from ${hostLabel}.`);
+        }
       });
 
       ws.addEventListener('error', () => {
@@ -76,19 +98,61 @@ export class MultiplayerClient {
         const isLocal =
           window.location.hostname === 'localhost' ||
           window.location.hostname === '127.0.0.1';
-        this.setStatus(
-          'error',
-          isLocal
-            ? 'Unable to reach multiplayer server. Start it with "npm run dev:mp".'
-            : 'Multiplayer server offline. Set VITE_MP_SERVER_URL in Vercel to your deployed WebSocket server (wss://.../ws).'
-        );
+        const sameOriginVercel =
+          !isLocal && this.serverUrl.includes(window.location.host);
+        if (sameOriginVercel) {
+          this.shouldReconnect = false;
+          this.setStatus(
+            'error',
+            `VITE_MP_SERVER_URL is not set on this build (tried ${hostLabel}). Add it in Vercel Env Vars and redeploy.`
+          );
+          return;
+        }
+        if (this.shouldReconnect && this.reconnectAttempts < 20) {
+          this.setStatus(
+            'connecting',
+            `Waking multiplayer server (${hostLabel})... Render free tier can take ~30–50s on first connect.`
+          );
+        } else {
+          this.setStatus(
+            'error',
+            isLocal
+              ? 'Unable to reach multiplayer server. Start it with "npm run dev:mp".'
+              : `Could not reach multiplayer server (${hostLabel}).`
+          );
+        }
       });
     } catch {
-      this.setStatus('error', 'WebSocket connection failed.');
+      this.setStatus('error', `Invalid WebSocket URL: ${this.serverUrl}`);
+    }
+  }
+
+  private scheduleReconnect(hostLabel: string): void {
+    this.clearReconnectTimer();
+    this.reconnectAttempts += 1;
+    this.setStatus(
+      'connecting',
+      `Waking server (${hostLabel})... retrying (${this.reconnectAttempts}/20)`
+    );
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.shouldReconnect) {
+        this.openSocket();
+      }
+    }, 3000);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
   }
 
   public disconnect(): void {
+    this.shouldReconnect = false;
+    this.reconnectAttempts = 0;
+    this.clearReconnectTimer();
     if (!this.ws) return;
     const ws = this.ws;
     this.ws = null;
@@ -120,7 +184,7 @@ function resolveDefaultWsUrl(): string {
   // 1. Optional runtime URL query override: ?mpServer=wss://...
   try {
     const param = new URLSearchParams(window.location.search).get('mpServer');
-    if (param && /^wss?:\/\//i.test(param.trim())) {
+    if (param && param.trim().length > 0) {
       return param.trim();
     }
   } catch {
@@ -137,4 +201,35 @@ function resolveDefaultWsUrl(): string {
   // 3. Same-origin /ws (local Vite proxy dev mode)
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}/ws`;
+}
+
+function normalizeWsUrl(raw: string): string {
+  let url = raw.trim();
+  // Strip accidental "VITE_MP_SERVER_URL = " prefix if pasted whole
+  url = url.replace(/^VITE_MP_SERVER_URL\s*=\s*/i, '').trim();
+  if (/^https:\/\//i.test(url)) {
+    url = url.replace(/^https:\/\//i, 'wss://');
+  } else if (/^http:\/\//i.test(url)) {
+    url = url.replace(/^http:\/\//i, 'ws://');
+  } else if (!/^wss?:\/\//i.test(url)) {
+    url = `wss://${url}`;
+  }
+  try {
+    const parsed = new URL(url);
+    if (!parsed.pathname || parsed.pathname === '/') {
+      parsed.pathname = '/ws';
+    }
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+function formatHostLabel(wsUrl: string): string {
+  try {
+    const parsed = new URL(wsUrl);
+    return `${parsed.host}${parsed.pathname}`;
+  } catch {
+    return wsUrl;
+  }
 }
