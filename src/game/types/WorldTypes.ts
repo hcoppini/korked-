@@ -10,7 +10,7 @@ export type WorldId =
   | 'paris_duel'
   | 'newyork_duel';
 export type TargetPropKind = 'chandelier' | 'guild_sign' | 'bronze_bell';
-export type HazardKind = 'canal_water' | 'metro_updraft' | 'rooftop_abyss';
+export type HazardKind = 'canal_water' | 'metro_updraft' | 'rooftop_abyss' | 'ladder';
 
 export interface HazardZone {
   id: string;

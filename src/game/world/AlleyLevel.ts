@@ -51,6 +51,7 @@ import {
   buildParisBuilding,
   buildParisCrepeCart,
   buildParisEnvironmentDressings,
+  buildParisLadder,
   buildParisMetroPit,
   buildParisTerrace,
   type ParisPrefabContext,
@@ -2224,6 +2225,21 @@ export class AlleyLevel {
     }
     for (const st of PARIS_ARCHITECTURE.stairs) {
       this.buildParisSmoothStair(bp, mat, st);
+    }
+    for (const lad of PARIS_ARCHITECTURE.ladders) {
+      buildParisLadder(pCtx, lad);
+      const offX = lad.facing === 'e' ? 0.5 : lad.facing === 'w' ? -0.5 : 0;
+      const offZ = lad.facing === 's' ? 0.5 : lad.facing === 'n' ? -0.5 : 0;
+      const lx = lad.x + offX;
+      const lz = lad.z + offZ;
+      this.colliderSet.hazardZones?.push({
+        id: `hazard_${lad.id}`,
+        kind: 'ladder',
+        bounds: new THREE.Box3(
+          new THREE.Vector3(lx - 1.05, lad.bottomY - 0.2, lz - 1.05),
+          new THREE.Vector3(lx + 1.05, lad.topY + 1.48, lz + 1.05)
+        ),
+      });
     }
     for (const aw of PARIS_ARCHITECTURE.bounceAwnings) {
       buildParisBounceAwning(pCtx, aw);

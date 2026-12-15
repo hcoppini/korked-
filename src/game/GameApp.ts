@@ -7697,7 +7697,21 @@ export class GameApp {
       }
     } else {
       const pHz = this.level.queryHazardAt(this.player.position);
-      if (pHz?.kind === 'metro_updraft') {
+      if (pHz?.kind === 'ladder') {
+        const moveInput = this.input.getMoveAxes();
+        const climbingUp = moveInput.y > 0.1 || this.input.isKeyDown('Space');
+        if (climbingUp) {
+          this.player.velocity.y = 9.2;
+          // Gentle ledge step-up boost at the top of the ladder so player steps cleanly onto the roof
+          if (this.player.position.y >= pHz.bounds.max.y - 0.55) {
+            this.player.velocity.y = Math.max(this.player.velocity.y, 5.2);
+          }
+        } else if (moveInput.y < -0.1) {
+          this.player.velocity.y = -6.5;
+        } else {
+          this.player.velocity.y = Math.max(this.player.velocity.y, -1.2);
+        }
+      } else if (pHz?.kind === 'metro_updraft') {
         this.player.velocity.y = Math.max(
           this.player.velocity.y,
           pHz.updraftVelY ?? 16.5
@@ -7890,6 +7904,8 @@ export class GameApp {
           }
         } else if (hz && hz.kind === 'metro_updraft') {
           bot.launchUpward(hz.updraftVelY ?? 14.5);
+        } else if (hz && hz.kind === 'ladder') {
+          bot.launchUpward(10.5);
         }
       }
     }

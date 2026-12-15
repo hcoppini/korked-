@@ -7,6 +7,7 @@ import type {
   ParisBuildingSpec,
   ParisCrepeCartSpec,
   ParisFacadeTone,
+  ParisLadderSpec,
   ParisTerraceSpec,
 } from './ParisMapBlueprint.js';
 
@@ -1781,41 +1782,71 @@ export function buildParisEnvironmentDressings(
     placeBistroCluster(bc);
   }
 
-  // 4. Trimmed Parisian Chestnut Boulevard Trees in Stone Planters along the outer promenades
+  // 4. Trimmed Multi-Canopy Parisian Chestnut & Plane Trees along Boulevards & Eiffel Avenue
   const trunkGeo = getCachedGeo(
     ctx,
     'paris_chestnut_trunk',
-    () => new THREE.CylinderGeometry(0.22, 0.32, 2.8, 7)
+    () => new THREE.CylinderGeometry(0.2, 0.32, 3.0, 7)
   );
   const canopyMainGeo = getCachedGeo(
     ctx,
-    'paris_chestnut_canopy',
-    () => new THREE.SphereGeometry(1.85, 8, 7)
+    'paris_chestnut_canopy_main',
+    () => new THREE.SphereGeometry(1.75, 9, 7)
+  );
+  const canopySideGeo = getCachedGeo(
+    ctx,
+    'paris_chestnut_canopy_side',
+    () => new THREE.SphereGeometry(1.25, 8, 6)
+  );
+  const foliageSunlitMat = ctx.trackMat(
+    new THREE.MeshLambertMaterial({ color: 0x4f8a48 })
   );
   const treePositions: ReadonlyArray<[number, number]> = [
-    // Flanking the 32m Grand Eiffel Tower Avenue (framing the Eiffel vista between leafy chestnut trees!)
+    // Grand Eiffel Tower Avenue promenade
     [-14.8, -30.5],
     [14.8, -30.5],
-    [-14.8, -48.0],
-    [14.8, -48.0],
-    [-34, -62],
-    [34, -62],
-    [-60, -48],
-    [60, -48],
-    [-60, 48],
-    [60, 48],
+    [-14.8, -45.0],
+    [14.8, -45.0],
+    [-14.8, -59.5],
+    [14.8, -59.5],
+    // North Champ-de-Mars Esplanade flankers
+    [-28.0, -63.5],
+    [28.0, -63.5],
+    [-42.0, -63.5],
+    [42.0, -63.5],
+    // West & East Outer Parisian Boulevards (well clear of stairways & doorways)
+    [-43.5, -40.0],
+    [43.5, -40.0],
+    [-43.5, -14.0],
+    [43.5, -14.0],
+    [-43.5, 14.0],
+    [43.5, 14.0],
+    [-43.5, 40.0],
+    [43.5, 40.0],
+    [-58.0, -28.0],
+    [58.0, -28.0],
+    [-58.0, 28.0],
+    [58.0, 28.0],
+    // South Boulevard Promenade
+    [-22.0, 61.5],
+    [22.0, 61.5],
   ];
   for (let i = 0; i < treePositions.length; i++) {
     const [tx, tz] = treePositions[i];
-    ctx.addBoxCollider(`paris_tree_planter_${i}`, tx, 0, tz, 1.5, 0.72, 1.5, mats.limestoneTrim, {
+    ctx.addBoxCollider(`paris_tree_planter_${i}`, tx, 0, tz, 1.45, 0.56, 1.45, mats.stonePlinth, {
       isBankWall: false,
       isLowProp: true,
       isWalkable: true,
       registerArenaBox: true,
       district: 'market',
     });
-    addMesh(group, trunkGeo, mats.woodDark, tx, 2.0, tz, { castShadow: true });
+    // Dark-iron Parisian soil grate atop planter
+    addMesh(group, ctx.getBoxGeo(1.18, 0.06, 1.18), mats.iron, tx, 0.58, tz);
+    addMesh(group, trunkGeo, mats.woodDark, tx, 2.05, tz, { castShadow: true });
+    // Layered 3-puff organic chestnut crown
     addMesh(group, canopyMainGeo, mats.foliage, tx, 4.35, tz, { castShadow: true });
+    addMesh(group, canopySideGeo, foliageSunlitMat, tx + 0.85, 4.9, tz - 0.55, { castShadow: true });
+    addMesh(group, canopySideGeo, mats.foliage, tx - 0.8, 4.65, tz + 0.65, { castShadow: true });
   }
 
   // 5. Overhead Warm Parisian Guinguette Festoon String Lights draping across the Montmartre side lanes!
@@ -1839,4 +1870,52 @@ export function buildParisEnvironmentDressings(
   }
 
   ctx.rootGroup.add(group);
+}
+
+/**
+ * Stamps a 3D Wrought-Iron & Brass Parisian Rooftop Ladder mounted flush against a terrace or facade wall.
+ */
+export function buildParisLadder(ctx: ParisPrefabContext, spec: ParisLadderSpec): void {
+  const { mats } = getCache(ctx);
+  const g = new THREE.Group();
+  g.name = spec.id;
+
+  const rotY =
+    spec.facing === 's'
+      ? 0
+      : spec.facing === 'n'
+        ? Math.PI
+        : spec.facing === 'e'
+          ? Math.PI * 0.5
+          : -Math.PI * 0.5;
+  g.position.set(spec.x, spec.bottomY, spec.z);
+  g.rotation.y = rotY;
+
+  const climbH = Math.max(2.0, spec.topY - spec.bottomY);
+  const totalRailH = climbH + 0.95; // extend 0.95m above roof edge for top safety handholds
+  const halfW = 0.42;
+  const standoffZ = 0.22;
+
+  // Vertical wrought-iron side rails
+  for (const sx of [-1, 1]) {
+    addMesh(g, ctx.getBoxGeo(0.08, totalRailH, 0.08), mats.iron, sx * halfW, totalRailH * 0.5, standoffZ, {
+      castShadow: true,
+    });
+    // Top roof-return grip bar curving onto the rooftop ledge
+    addMesh(g, ctx.getBoxGeo(0.08, 0.08, 0.44), mats.iron, sx * halfW, totalRailH, standoffZ - 0.18);
+  }
+
+  // Brass rungs every 0.42m + periodic wall standoff brackets
+  const rungCount = Math.max(4, Math.floor(climbH / 0.42));
+  for (let r = 1; r <= rungCount; r++) {
+    const ry = (r / (rungCount + 0.2)) * climbH;
+    addMesh(g, ctx.getBoxGeo(halfW * 2, 0.06, 0.06), mats.brass, 0, ry, standoffZ);
+    if (r % 4 === 1) {
+      for (const sx of [-1, 1]) {
+        addMesh(g, ctx.getBoxGeo(0.06, 0.06, 0.24), mats.iron, sx * halfW, ry, standoffZ - 0.12);
+      }
+    }
+  }
+
+  ctx.rootGroup.add(g);
 }
