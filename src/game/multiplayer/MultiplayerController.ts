@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import {
+  MP_COMPETITIVE_WEAPONS,
+  MP_MAX_HP,
   MP_MODE_META,
+  type HeadwearId,
+  type MpDamageEvent,
   type MpKillEvent,
   type MpKillSource,
   type MpMapId,
@@ -13,6 +17,8 @@ import {
   type MpStabEvent,
   type MpTeam,
   type MpWardrobeSync,
+  type MpWeaponSlot,
+  type PlumageId,
   type ServerToClientMessage,
 } from '../../shared/MultiplayerTypes.js';
 import { MultiplayerClient, type MpConnectionStatus } from './MultiplayerClient.js';
@@ -34,6 +40,8 @@ export interface MultiplayerControllerHooks {
   onLocalSpawn: (spawn: MpSpawnAssignment) => void;
   onRemoteFire: (event: MpProjectileFireEvent) => void;
   onRemoteStab: (event: MpStabEvent) => void;
+  onDamageEvent?: (event: MpDamageEvent) => void;
+  onLocalHpChange?: (hp: number, maxHp: number, spawnProtected: boolean) => void;
   onKillEvent: (event: MpKillEvent, room: MpRoomSnapshot) => void;
   onRoundEnd: (
     roundNumber: number,
@@ -50,6 +58,31 @@ export interface MultiplayerControllerHooks {
 }
 
 const SEND_INTERVAL_SEC = 1 / 20; // 20 Hz
+const MP_DEFAULT_CORK_SPEED = 52;
+const MP_DEFAULT_AIM_RANGE = 140;
+const STORAGE_MP_PLUMAGE = 'dove_mp_plumage';
+const STORAGE_MP_HEADWEAR = 'dove_mp_headwear';
+
+const VALID_PLUMAGES = new Set<PlumageId>([
+  'street_grey',
+  'ivory_dove',
+  'paris_indigo',
+  'nicobar_prism',
+  'obsidian_crow',
+]);
+
+const VALID_HEADWEAR = new Set<HeadwearId>([
+  'none',
+  'beret',
+  'crown',
+  'broken_halo',
+]);
+
+const _aimCamPos = new THREE.Vector3();
+const _aimCamDir = new THREE.Vector3();
+const _aimTarget = new THREE.Vector3();
+const _aimRay = new THREE.Raycaster();
+const _aimHits: THREE.Intersection[] = [];
 
 export class MultiplayerController {
   public readonly client: MultiplayerClient;
@@ -65,10 +98,28 @@ export class MultiplayerController {
     shiv: 'classic_toothpick',
     wingBling: 'none',
   };
+  private localHp = MP_MAX_HP;
+  private localMaxHp = MP_MAX_HP;
+  private localSpawnProtected = false;
+  private localWeaponSlot: MpWeaponSlot = 'popgun';
   private sendAccumulator = 0;
   private projSeq = 0;
   private unsubMsg: () => void;
   private unsubStatus: () => void;
+  private readonly handleCustomizationChanged = (ev: Event): void => {
+    const detail = (ev as CustomEvent<Partial<MpWardrobeSync> | undefined>).detail;
+    const next: MpWardrobeSync = {
+      popgun: detail?.popgun || this.localWardrobe.popgun,
+      shiv: detail?.shiv || this.localWardrobe.shiv,
+      wingBling: detail?.wingBling || this.localWardrobe.wingBling,
+      plumage: detail?.plumage ?? this.localWardrobe.plumage,
+      headwear: detail?.headwear ?? this.localWardrobe.headwear,
+    };
+    this.localWardrobe = this.mergeStoredCustomization(next);
+    if (this.client.isConnected()) {
+      this.sendHello();
+    }
+  };
 
   constructor(scene: THREE.Scene, hooks: MultiplayerControllerHooks) {
     this.scene = scene;
@@ -80,18 +131,23 @@ export class MultiplayerController {
         this.clearRemotePlayers();
         this.currentRoom = null;
         this.loadedMapId = null;
+        this.resetLocalHp(false);
       }
       this.hooks.onConnectionStatus(status, detail);
     });
 
     this.unsubMsg = this.client.onMessage((msg) => this.handleServerMessage(msg));
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dove:mp-customization-changed', this.handleCustomizationChanged);
+    }
   }
 
   public connect(name: string, wardrobe: MpWardrobeSync): void {
     this.localName = name;
-    this.localWardrobe = { ...wardrobe };
+    this.localWardrobe = this.mergeStoredCustomization(wardrobe);
     this.client.connect();
-    if (this.client.getStatus() === 'connected') {
+    if (this.client.isConnected()) {
       this.sendHello();
       this.requestRoomList();
     }
@@ -101,15 +157,32 @@ export class MultiplayerController {
     this.clearRemotePlayers();
     this.currentRoom = null;
     this.loadedMapId = null;
+    this.resetLocalHp(false);
     this.client.disconnect();
   }
 
   public updateIdentity(name: string, wardrobe: MpWardrobeSync): void {
     this.localName = name;
-    this.localWardrobe = { ...wardrobe };
-    if (this.client.getStatus() === 'connected') {
+    this.localWardrobe = this.mergeStoredCustomization(wardrobe);
+    if (this.client.isConnected()) {
       this.sendHello();
     }
+  }
+
+  public getLocalHp(): { hp: number; maxHp: number; spawnProtected: boolean } {
+    return {
+      hp: this.localHp,
+      maxHp: this.localMaxHp,
+      spawnProtected: this.localSpawnProtected,
+    };
+  }
+
+  public isWeaponAllowedInMp(slot: MpWeaponSlot): boolean {
+    return MP_COMPETITIVE_WEAPONS.includes(slot);
+  }
+
+  public setLocalWeaponSlot(slot: MpWeaponSlot): void {
+    this.localWeaponSlot = this.sanitizeWeaponSlot(slot);
   }
 
   public getLocalPlayerId(): string | null {
@@ -216,10 +289,14 @@ export class MultiplayerController {
     isGrounded: boolean,
     isSliding: boolean,
     isRushing: boolean,
-    hasCork: boolean
+    hasCork: boolean,
+    weaponSlot?: MpWeaponSlot
   ): void {
     if (!this.currentRoom || this.currentRoom.state !== 'playing') return;
     if (!this.isLocalPlayerAlive()) return;
+    if (weaponSlot !== undefined) {
+      this.localWeaponSlot = this.sanitizeWeaponSlot(weaponSlot);
+    }
     this.sendAccumulator += dt;
     if (this.sendAccumulator < SEND_INTERVAL_SEC) return;
     this.sendAccumulator = 0;
@@ -238,11 +315,22 @@ export class MultiplayerController {
       isSliding,
       isRushing,
       hasCork,
+      weaponSlot: this.localWeaponSlot,
     });
   }
 
-  public sendFireCork(origin: THREE.Vector3, dir: THREE.Vector3): string {
+  public sendFireCork(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    weaponSlot?: MpWeaponSlot,
+    speed?: number
+  ): string {
     const projId = `p_${this.localPlayerId ?? 'loc'}_${++this.projSeq}`;
+    const slot = this.sanitizeWeaponSlot(weaponSlot ?? this.localWeaponSlot);
+    const resolvedSpeed =
+      speed !== undefined && Number.isFinite(speed) && speed > 0
+        ? speed
+        : MP_DEFAULT_CORK_SPEED;
     this.client.send({
       type: 'combat:fire',
       projId,
@@ -252,8 +340,70 @@ export class MultiplayerController {
       dx: dir.x,
       dy: dir.y,
       dz: dir.z,
+      weaponSlot: slot,
+      speed: resolvedSpeed,
     });
     return projId;
+  }
+
+  /**
+   * Aligns projectile fire direction from the viewmodel muzzle to the camera crosshair ray target.
+   */
+  public computeAimedDirection(
+    camera: THREE.Camera,
+    muzzlePos: THREE.Vector3,
+    outDir: THREE.Vector3,
+    maxRange = MP_DEFAULT_AIM_RANGE
+  ): THREE.Vector3 {
+    const range = maxRange > 0 ? maxRange : MP_DEFAULT_AIM_RANGE;
+    camera.updateMatrixWorld();
+    camera.getWorldPosition(_aimCamPos);
+    camera.getWorldDirection(_aimCamDir).normalize();
+
+    _aimTarget.copy(_aimCamPos).addScaledVector(_aimCamDir, range);
+    _aimRay.set(_aimCamPos, _aimCamDir);
+    _aimRay.near = 0.35;
+    _aimRay.far = range;
+    _aimRay.layers.set(0);
+
+    let closestDist = range;
+
+    // Prioritize alive remote player torso/head hitboxes along the crosshair ray.
+    for (const rp of this.remotePlayers.values()) {
+      if (!rp.isAlive()) continue;
+      _aimHits.length = 0;
+      _aimRay.intersectObject(rp.mesh, true, _aimHits);
+      for (let i = 0; i < _aimHits.length; i++) {
+        const hit = _aimHits[i];
+        if (hit.distance >= 0.35 && hit.distance < closestDist) {
+          closestDist = hit.distance;
+          _aimTarget.copy(hit.point);
+          break;
+        }
+      }
+    }
+
+    // Check visible world geometry on layer 0 (skipping player hitboxes, sprites, and camera children).
+    _aimHits.length = 0;
+    _aimRay.intersectObjects(this.scene.children, true, _aimHits);
+    for (let i = 0; i < _aimHits.length; i++) {
+      const hit = _aimHits[i];
+      if (hit.distance < 0.35 || hit.distance >= closestDist) break;
+      const obj = hit.object;
+      if (!(obj instanceof THREE.Mesh)) continue;
+      if (!isObjectVisibleInHierarchy(obj) || isMpPlayerObject(obj) || isDescendantOf(obj, camera)) {
+        continue;
+      }
+      closestDist = hit.distance;
+      _aimTarget.copy(hit.point);
+      break;
+    }
+
+    outDir.subVectors(_aimTarget, muzzlePos);
+    if (outDir.lengthSq() < 1e-6 || outDir.dot(_aimCamDir) <= 0.1) {
+      return outDir.copy(_aimCamDir);
+    }
+    return outDir.normalize();
   }
 
   public sendStab(origin: THREE.Vector3, dir: THREE.Vector3): void {
@@ -272,8 +422,11 @@ export class MultiplayerController {
     victimId: string,
     source: MpKillSource,
     bounceCount: number,
-    hitPoint: THREE.Vector3
+    hitPoint: THREE.Vector3,
+    isHeadshot?: boolean,
+    weaponSlot?: MpWeaponSlot
   ): void {
+    const slot = this.sanitizeWeaponSlot(weaponSlot ?? this.localWeaponSlot);
     this.client.send({
       type: 'combat:hit',
       victimId,
@@ -282,6 +435,8 @@ export class MultiplayerController {
       hitX: hitPoint.x,
       hitY: hitPoint.y,
       hitZ: hitPoint.z,
+      weaponSlot: slot,
+      isHeadshot: Boolean(isHeadshot),
     });
   }
 
@@ -292,12 +447,57 @@ export class MultiplayerController {
   }
 
   public dispose(): void {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dove:mp-customization-changed', this.handleCustomizationChanged);
+    }
     this.unsubMsg();
     this.unsubStatus();
     this.disconnect();
   }
 
   // ---------- Internal ----------
+
+  private sanitizeWeaponSlot(slot: MpWeaponSlot): MpWeaponSlot {
+    return this.isWeaponAllowedInMp(slot) ? slot : 'popgun';
+  }
+
+  private mergeStoredCustomization(wardrobe: MpWardrobeSync): MpWardrobeSync {
+    const merged: MpWardrobeSync = { ...wardrobe };
+    try {
+      if (!merged.plumage && typeof window !== 'undefined' && window.localStorage) {
+        const storedPlumage = window.localStorage.getItem(STORAGE_MP_PLUMAGE) as PlumageId | null;
+        if (storedPlumage && VALID_PLUMAGES.has(storedPlumage)) {
+          merged.plumage = storedPlumage;
+        }
+      }
+      if (!merged.headwear && typeof window !== 'undefined' && window.localStorage) {
+        const storedHeadwear = window.localStorage.getItem(STORAGE_MP_HEADWEAR) as HeadwearId | null;
+        if (storedHeadwear && VALID_HEADWEAR.has(storedHeadwear)) {
+          merged.headwear = storedHeadwear;
+        }
+      }
+    } catch {
+      // Ignore storage access failures in restricted environments
+    }
+    return merged;
+  }
+
+  private resetLocalHp(spawnProtected: boolean): void {
+    const changed =
+      this.localHp !== MP_MAX_HP ||
+      this.localMaxHp !== MP_MAX_HP ||
+      this.localSpawnProtected !== spawnProtected;
+    this.localHp = MP_MAX_HP;
+    this.localMaxHp = MP_MAX_HP;
+    this.localSpawnProtected = spawnProtected;
+    if (changed) {
+      this.hooks.onLocalHpChange?.(
+        this.localHp,
+        this.localMaxHp,
+        this.localSpawnProtected
+      );
+    }
+  }
 
   private sendHello(): void {
     this.client.send({
@@ -330,6 +530,7 @@ export class MultiplayerController {
         this.clearRemotePlayers();
         this.currentRoom = null;
         this.loadedMapId = null;
+        this.resetLocalHp(false);
         this.hooks.onKicked(msg.reason);
         break;
       }
@@ -342,6 +543,7 @@ export class MultiplayerController {
 
         if (msg.room.state === 'lobby' && prevState && prevState !== 'lobby') {
           this.loadedMapId = null;
+          this.resetLocalHp(false);
           this.hooks.onReturnToLobby(msg.room);
         } else if (msg.room.state === 'playing' && this.loadedMapId !== msg.room.config.mapId) {
           this.loadedMapId = msg.room.config.mapId;
@@ -368,6 +570,14 @@ export class MultiplayerController {
           this.loadedMapId = msg.room.config.mapId;
           this.hooks.onLoadMapAndStartMatch(msg.room.config.mapId, msg.room);
         }
+        this.localHp = MP_MAX_HP;
+        this.localMaxHp = MP_MAX_HP;
+        this.localSpawnProtected = true;
+        this.hooks.onLocalHpChange?.(
+          this.localHp,
+          this.localMaxHp,
+          this.localSpawnProtected
+        );
         let localSpawn: MpSpawnAssignment | null = null;
         for (const sp of msg.spawns) {
           if (sp.playerId === this.localPlayerId) {
@@ -403,6 +613,14 @@ export class MultiplayerController {
 
       case 'match:spawn': {
         if (msg.spawn.playerId === this.localPlayerId) {
+          this.localHp = MP_MAX_HP;
+          this.localMaxHp = MP_MAX_HP;
+          this.localSpawnProtected = true;
+          this.hooks.onLocalHpChange?.(
+            this.localHp,
+            this.localMaxHp,
+            this.localSpawnProtected
+          );
           this.hooks.onLocalSpawn(msg.spawn);
         }
         break;
@@ -414,7 +632,29 @@ export class MultiplayerController {
           this.currentRoom.teamScores = msg.teamScores;
         }
         for (const t of msg.transforms) {
-          if (t.id === this.localPlayerId) continue;
+          if (t.id === this.localPlayerId) {
+            const nextHp = t.hp !== undefined ? Math.max(0, t.hp) : this.localHp;
+            const nextMaxHp = t.maxHp !== undefined ? Math.max(1, t.maxHp) : this.localMaxHp;
+            const nextProtected =
+              t.spawnProtected !== undefined
+                ? Boolean(t.spawnProtected)
+                : this.localSpawnProtected;
+            if (
+              nextHp !== this.localHp ||
+              nextMaxHp !== this.localMaxHp ||
+              nextProtected !== this.localSpawnProtected
+            ) {
+              this.localHp = nextHp;
+              this.localMaxHp = nextMaxHp;
+              this.localSpawnProtected = nextProtected;
+              this.hooks.onLocalHpChange?.(
+                this.localHp,
+                this.localMaxHp,
+                this.localSpawnProtected
+              );
+            }
+            continue;
+          }
           const rp = this.remotePlayers.get(t.id);
           if (rp) {
             rp.applyTransform(t);
@@ -434,6 +674,25 @@ export class MultiplayerController {
         if (msg.event.ownerId !== this.localPlayerId) {
           this.hooks.onRemoteStab(msg.event);
         }
+        break;
+      }
+
+      case 'combat:damage': {
+        if (msg.event.victimId === this.localPlayerId) {
+          this.localHp = Math.max(0, msg.event.remainingHp);
+          this.localMaxHp = Math.max(1, msg.event.maxHp);
+          this.hooks.onLocalHpChange?.(
+            this.localHp,
+            this.localMaxHp,
+            this.localSpawnProtected
+          );
+        } else {
+          const rp = this.remotePlayers.get(msg.event.victimId);
+          if (rp) {
+            rp.applyDamageVisual(msg.event.remainingHp, msg.event.maxHp);
+          }
+        }
+        this.hooks.onDamageEvent?.(msg.event);
         break;
       }
 
@@ -474,8 +733,15 @@ export class MultiplayerController {
         const rp = new RemotePlayer(
           this.scene,
           p,
-          (victimId, source, bounceCount, hitPoint) => {
-            this.reportHit(victimId, source, bounceCount, hitPoint);
+          (victimId, source, bounceCount, hitPoint, isHeadshot) => {
+            this.reportHit(
+              victimId,
+              source,
+              bounceCount,
+              hitPoint,
+              isHeadshot,
+              this.localWeaponSlot
+            );
           },
           () => {
             if (!modeMeta.teamBased) return false;
@@ -501,4 +767,31 @@ export class MultiplayerController {
     }
     this.remotePlayers.clear();
   }
+}
+
+function isObjectVisibleInHierarchy(obj: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
+function isMpPlayerObject(obj: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur.name.startsWith('mp_player_')) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function isDescendantOf(obj: THREE.Object3D, ancestor: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parent;
+  }
+  return false;
 }

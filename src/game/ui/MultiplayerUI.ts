@@ -1,15 +1,22 @@
 import {
+  MP_MAX_HP,
   MP_MODE_META,
   getMapMeta,
   getMapsForMode,
+  type HeadwearId,
   type MpGameMode,
+  type MpKillEvent,
   type MpMapId,
   type MpPublicRoomSummary,
   type MpRoomConfig,
   type MpRoomSnapshot,
   type MpRoomVisibility,
+  type MpWardrobeSync,
+  type PlumageId,
 } from '../../shared/MultiplayerTypes.js';
+import type { PopgunVariantId, ShivVariantId } from '../types/CombatTypes.js';
 import type { MpConnectionStatus } from '../multiplayer/MultiplayerClient.js';
+import { isBrokenHaloUnlocked } from '../combat/BossDropAbilities.js';
 
 export interface MultiplayerUICallbacks {
   onCloseBrowser: () => void;
@@ -27,7 +34,62 @@ export interface MultiplayerUICallbacks {
   onStartMatch: () => void;
   onRematch: () => void;
   onReturnLobby: () => void;
+  onCustomizationChange?: (wardrobe: MpWardrobeSync) => void;
 }
+
+const STORAGE_PLUMAGE = 'dove_mp_plumage';
+const STORAGE_HEADWEAR = 'dove_mp_headwear';
+const STORAGE_POPGUN = 'dove_mp_popgun';
+const STORAGE_SHIV = 'dove_mp_shiv';
+const STORAGE_ARCHANGEL_DEFEATED = 'dove_archangel_defeated';
+
+const PLUMAGE_OPTIONS: ReadonlyArray<{
+  id: PlumageId;
+  label: string;
+  primary: string;
+  accent: string;
+}> = [
+  { id: 'street_grey', label: 'Street Grey', primary: '#7c8590', accent: '#3f7d6b' },
+  { id: 'ivory_dove', label: 'Ivory Dove', primary: '#f4eee4', accent: '#e6c87a' },
+  { id: 'paris_indigo', label: 'Paris Indigo', primary: '#1e2a4a', accent: '#2563eb' },
+  { id: 'nicobar_prism', label: 'Nicobar Prism', primary: '#125e57', accent: '#c026d3' },
+  { id: 'obsidian_crow', label: 'Obsidian Crow', primary: '#18181b', accent: '#991b1b' },
+];
+
+const HEADWEAR_OPTIONS: ReadonlyArray<{
+  id: HeadwearId;
+  label: string;
+  requiresArchangel?: boolean;
+}> = [
+  { id: 'none', label: 'None' },
+  { id: 'beret', label: 'Parisian Beret' },
+  { id: 'crown', label: 'Street Crown' },
+  { id: 'broken_halo', label: 'Broken Halo', requiresArchangel: true },
+];
+
+const POPGUN_OPTIONS: ReadonlyArray<{
+  id: PopgunVariantId;
+  label: string;
+  primary: string;
+  accent: string;
+}> = [
+  { id: 'classic_bottle', label: 'Classic Fizz', primary: '#8b2635', accent: '#e0b86b' },
+  { id: 'crushed_soda_can', label: 'Cola Can', primary: '#d62828', accent: '#cfd8dc' },
+  { id: 'taped_street_bottle', label: 'Street Glass', primary: '#2e7d4f', accent: '#9aa5b1' },
+  { id: 'champagne_cannon', label: 'Champagne', primary: '#d4a024', accent: '#fff3c4' },
+];
+
+const SHIV_OPTIONS: ReadonlyArray<{
+  id: ShivVariantId;
+  label: string;
+  primary: string;
+  accent: string;
+}> = [
+  { id: 'classic_toothpick', label: 'Olive Pick', primary: '#f5cd79', accent: '#7a9e3e' },
+  { id: 'rusty_tin_shiv', label: 'Tin-Can Shiv', primary: '#7b848c', accent: '#a6532e' },
+  { id: 'pretzel_stick', label: 'Pretzel Spike', primary: '#a6632b', accent: '#f2efe9' },
+  { id: 'bent_fork', label: 'Espresso Fork', primary: '#b8c2cc', accent: '#5c6773' },
+];
 
 export class MultiplayerUI {
   private callbacks: MultiplayerUICallbacks;
@@ -91,16 +153,96 @@ export class MultiplayerUI {
   private bannerHideTimer: number | null = null;
   private isMatchEndShown = false;
 
+  // Pigeon Customization state
+  private selectedPlumage: PlumageId = 'street_grey';
+  private selectedHeadwear: HeadwearId = 'none';
+  private selectedPopgun: PopgunVariantId = 'classic_bottle';
+  private selectedShiv: ShivVariantId = 'classic_toothpick';
+  private archangelUnlocked = false;
+  private customPanelEl: HTMLElement | null = null;
+  private damageToastEl: HTMLElement | null = null;
+  private damageToastTimer: number | null = null;
+
   constructor(callbacks: MultiplayerUICallbacks, initialNickname: string) {
     this.callbacks = callbacks;
     if (this.nicknameInput) {
       this.nicknameInput.value = initialNickname;
     }
+    this.loadStoredCustomization();
+    this.injectCustomStyles();
+    this.mountCustomizationPanel();
+    this.normalizeArenaCopy();
     this.populateCreateOptions('ffa');
     this.bindEvents();
   }
 
+  public getWardrobe(): MpWardrobeSync {
+    return {
+      popgun: this.selectedPopgun,
+      shiv: this.selectedShiv,
+      wingBling: 'none',
+      plumage: this.selectedPlumage,
+      headwear: this.selectedHeadwear,
+    };
+  }
+
+  public setArchangelUnlocked(unlocked: boolean): void {
+    this.archangelUnlocked = unlocked;
+    if (!unlocked && this.selectedHeadwear === 'broken_halo') {
+      this.selectedHeadwear = 'none';
+      safeStorageSet(STORAGE_HEADWEAR, this.selectedHeadwear);
+      this.emitCustomizationChange();
+    }
+    this.renderCustomizationSelections();
+  }
+
+  public showDamageToast(damage: number, isHeadshot: boolean, bounceCount: number): void {
+    const toast = this.ensureDamageToast();
+    const tags: string[] = [];
+    if (isHeadshot) tags.push('HEADSHOT');
+    if (bounceCount > 0) tags.push(`BANK x${bounceCount}`);
+    const tagStr = tags.length > 0 ? `<span class="mp-dmg-tags">${tags.join(' • ')}</span>` : '';
+    toast.innerHTML = `<strong>-${Math.max(1, Math.round(damage))} HP</strong>${tagStr}`;
+    toast.classList.toggle('is-headshot', isHeadshot);
+    toast.classList.toggle('is-bank', bounceCount > 0);
+    toast.hidden = false;
+    toast.classList.remove('is-pop');
+    // Force reflow so rapid consecutive hits replay pop animation
+    void toast.offsetWidth;
+    toast.classList.add('is-pop');
+
+    if (this.damageToastTimer !== null) {
+      window.clearTimeout(this.damageToastTimer);
+    }
+    this.damageToastTimer = window.setTimeout(() => {
+      if (this.damageToastEl) this.damageToastEl.hidden = true;
+      this.damageToastTimer = null;
+    }, 950);
+  }
+
+  public formatKillTags(ev: MpKillEvent): string {
+    const tags: string[] = [];
+    if (ev.isHeadshot) tags.push('HEADSHOT');
+    if (ev.bounceCount > 0) {
+      tags.push(`BANK x${ev.bounceCount}`);
+    } else if (ev.source === 'ricochet') {
+      tags.push('BANK');
+    }
+    if (ev.source === 'toothpick' || ev.weaponSlot === 'shiv') {
+      tags.push('SHIV');
+    } else if (ev.source === 'hazard') {
+      tags.push('HAZARD');
+    }
+    if (Array.isArray(ev.tags)) {
+      for (const extra of ev.tags) {
+        if (extra && !tags.includes(extra)) tags.push(extra);
+      }
+    }
+    return tags.join(' • ');
+  }
+
   public showBrowser(): void {
+    this.normalizeArenaCopy();
     if (this.browserOverlay) this.browserOverlay.hidden = false;
     if (this.lobbyOverlay) this.lobbyOverlay.hidden = true;
     this.hideMatchOverlays();
@@ -110,10 +252,12 @@ export class MultiplayerUI {
   public showLobby(room: MpRoomSnapshot, localPlayerId: string | null): void {
     this.currentRoom = room;
     this.localPlayerId = localPlayerId;
+    this.refreshArchangelUnlockFromStorage();
     if (this.browserOverlay) this.browserOverlay.hidden = true;
     if (this.lobbyOverlay) this.lobbyOverlay.hidden = false;
     this.hideMatchOverlays();
     this.renderLobby(room);
+    this.renderCustomizationSelections();
   }
 
   public hideAll(): void {
@@ -126,6 +270,7 @@ export class MultiplayerUI {
     if (this.matchHud) this.matchHud.hidden = true;
     if (this.banner) this.banner.hidden = true;
     if (this.scoreboard) this.scoreboard.hidden = true;
+    if (this.damageToastEl) this.damageToastEl.hidden = true;
     this.isMatchEndShown = false;
   }
 
@@ -299,9 +444,9 @@ export class MultiplayerUI {
       window.clearTimeout(this.bannerHideTimer);
       this.bannerHideTimer = null;
     }
-    if (this.bannerKicker) this.bannerKicker.textContent = kicker;
-    if (this.bannerTitle) this.bannerTitle.textContent = title;
-    if (this.bannerSub) this.bannerSub.textContent = sub;
+    if (this.bannerKicker) this.bannerKicker.textContent = replaceChamberCopy(kicker);
+    if (this.bannerTitle) this.bannerTitle.textContent = replaceChamberCopy(title);
+    if (this.bannerSub) this.bannerSub.textContent = replaceChamberCopy(sub);
     if (this.banner) this.banner.hidden = false;
 
     if (autoHideMs && autoHideMs > 0) {
@@ -384,12 +529,13 @@ export class MultiplayerUI {
       row.className = `mp-sb-row ${p.team === 'red' ? 'team-red' : p.team === 'blue' ? 'team-blue' : ''}`;
       const selfTag = p.id === this.localPlayerId ? ' (YOU)' : '';
       const botTag = p.isBot ? '[BOT] ' : '';
+      const hpLabel = p.alive ? `${Math.max(0, Math.round(p.hp ?? MP_MAX_HP))} HP` : 'OUT';
       row.innerHTML = `
         <span>${escapeHtml(botTag + p.name + selfTag)}</span>
         <span>${p.team === 'none' ? 'FFA' : p.team.toUpperCase()}</span>
         <strong>${p.kills}</strong>
         <span>${p.deaths}</span>
-        <span>${p.alive ? 'ALIVE' : 'OUT'}</span>
+        <span>${hpLabel}</span>
       `;
       this.sbTable.appendChild(row);
     }
@@ -608,6 +754,392 @@ export class MultiplayerUI {
     document.getElementById('mp-btn-end-leave')?.addEventListener('click', () => {
       this.callbacks.onLeaveRoom();
     });
+  }
+
+  // ---------- Pigeon Customization Panel ----------
+
+  private loadStoredCustomization(): void {
+    this.refreshArchangelUnlockFromStorage();
+
+    const storedPlumage = safeStorageGet(STORAGE_PLUMAGE);
+    if (storedPlumage && PLUMAGE_OPTIONS.some((o) => o.id === storedPlumage)) {
+      this.selectedPlumage = storedPlumage as PlumageId;
+    }
+
+    const storedHeadwear = safeStorageGet(STORAGE_HEADWEAR);
+    if (storedHeadwear && HEADWEAR_OPTIONS.some((o) => o.id === storedHeadwear)) {
+      if (storedHeadwear === 'broken_halo' && !this.archangelUnlocked) {
+        this.selectedHeadwear = 'none';
+      } else {
+        this.selectedHeadwear = storedHeadwear as HeadwearId;
+      }
+    }
+
+    const storedPopgun = safeStorageGet(STORAGE_POPGUN);
+    if (storedPopgun && POPGUN_OPTIONS.some((o) => o.id === storedPopgun)) {
+      this.selectedPopgun = storedPopgun as PopgunVariantId;
+    }
+
+    const storedShiv = safeStorageGet(STORAGE_SHIV);
+    if (storedShiv && SHIV_OPTIONS.some((o) => o.id === storedShiv)) {
+      this.selectedShiv = storedShiv as ShivVariantId;
+    }
+  }
+
+  private refreshArchangelUnlockFromStorage(): void {
+    this.archangelUnlocked =
+      safeStorageGet(STORAGE_ARCHANGEL_DEFEATED) === '1' || isBrokenHaloUnlocked();
+  }
+
+  private normalizeArenaCopy(): void {
+    const browserKicker = this.browserOverlay?.querySelector('.mp-kicker');
+    if (browserKicker && browserKicker.textContent) {
+      browserKicker.textContent = replaceChamberCopy(browserKicker.textContent);
+    }
+    if (this.sbKicker && this.sbKicker.textContent) {
+      this.sbKicker.textContent = replaceChamberCopy(this.sbKicker.textContent);
+    }
+  }
+
+  private injectCustomStyles(): void {
+    if (document.getElementById('mp-custom-style')) return;
+    const style = document.createElement('style');
+    style.id = 'mp-custom-style';
+    style.textContent = `
+      .mp-custom-panel {
+        background: rgba(253, 246, 233, 0.03);
+        border: 1px solid rgba(253, 246, 233, 0.14);
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .mp-custom-grid {
+        display: grid;
+        grid-template-columns: 1.1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 820px) {
+        .mp-custom-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .mp-custom-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .mp-custom-label {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        color: var(--stone);
+        text-transform: uppercase;
+      }
+      .mp-custom-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .mp-custom-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(10, 9, 8, 0.85);
+        border: 1px solid rgba(253, 246, 233, 0.22);
+        color: var(--cream);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        padding: 7px 10px;
+        cursor: pointer;
+        transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+      }
+      .mp-custom-chip:hover:not(:disabled) {
+        border-color: var(--gold);
+        color: var(--gold);
+      }
+      .mp-custom-chip.active {
+        border-color: var(--gold);
+        background: rgba(255, 211, 42, 0.14);
+        color: var(--gold);
+        box-shadow: 0 0 0 1px rgba(255, 211, 42, 0.35) inset;
+      }
+      .mp-custom-chip.is-locked,
+      .mp-custom-chip:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+        border-style: dashed;
+      }
+      .mp-swatch-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(253, 246, 233, 0.55);
+        flex-shrink: 0;
+      }
+      .mp-lock-hint {
+        font-size: 10px;
+        color: #fbbf24;
+        letter-spacing: 0.04em;
+        opacity: 0.9;
+      }
+      .mp-custom-arena-badge {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        color: var(--gold);
+        border: 1px solid rgba(255, 211, 42, 0.35);
+        background: rgba(255, 211, 42, 0.08);
+        padding: 3px 8px;
+      }
+      .mp-damage-toast {
+        position: fixed;
+        top: 56%;
+        left: 50%;
+        transform: translate(-50%, 0);
+        z-index: 60;
+        pointer-events: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px;
+        background: rgba(18, 15, 13, 0.88);
+        border: 1px solid rgba(253, 246, 233, 0.35);
+        color: var(--cream);
+        font-family: var(--font-mono);
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      }
+      .mp-damage-toast.is-headshot {
+        border-color: #f87171;
+        color: #fecaca;
+      }
+      .mp-damage-toast.is-bank {
+        border-color: var(--gold);
+        color: var(--gold);
+      }
+      .mp-damage-toast .mp-dmg-tags {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--gold);
+      }
+      .mp-damage-toast.is-pop {
+        animation: mpDmgPop 220ms ease-out;
+      }
+      @keyframes mpDmgPop {
+        from { transform: translate(-50%, 8px) scale(0.92); opacity: 0.4; }
+        to { transform: translate(-50%, 0) scale(1); opacity: 1; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  private mountCustomizationPanel(): void {
+    const shell = this.lobbyOverlay?.querySelector('.mp-shell');
+    if (!shell || shell.querySelector('#mp-pigeon-customization')) return;
+
+    const panel = document.createElement('section');
+    panel.id = 'mp-pigeon-customization';
+    panel.className = 'mp-custom-panel';
+    panel.innerHTML = `
+      <div class="mp-panel-head">
+        <h3>PIGEON CUSTOMIZATION</h3>
+        <span class="mp-custom-arena-badge">100 HP • REBOUND ARENA</span>
+      </div>
+      <div class="mp-custom-grid">
+        <div class="mp-custom-group">
+          <div class="mp-custom-label">PLUMAGE</div>
+          <div class="mp-custom-chips" data-custom-group="plumage"></div>
+          <div class="mp-custom-label">HEADWEAR</div>
+          <div class="mp-custom-chips" data-custom-group="headwear"></div>
+        </div>
+        <div class="mp-custom-group">
+          <div class="mp-custom-label">POPGUN FINISH</div>
+          <div class="mp-custom-chips" data-custom-group="popgun"></div>
+          <div class="mp-custom-label">SHIV FINISH</div>
+          <div class="mp-custom-chips" data-custom-group="shiv"></div>
+        </div>
+      </div>
+    `;
+
+    const plumageWrap = panel.querySelector('[data-custom-group="plumage"]');
+    if (plumageWrap) {
+      for (const opt of PLUMAGE_OPTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mp-custom-chip';
+        btn.dataset.plumage = opt.id;
+        btn.innerHTML = `
+          <span class="mp-swatch-dot" style="background: linear-gradient(135deg, ${opt.primary} 55%, ${opt.accent} 55%);"></span>
+          <span>${escapeHtml(opt.label)}</span>
+        `;
+        btn.addEventListener('click', () => {
+          this.selectedPlumage = opt.id;
+          safeStorageSet(STORAGE_PLUMAGE, opt.id);
+          this.renderCustomizationSelections();
+          this.emitCustomizationChange();
+        });
+        plumageWrap.appendChild(btn);
+      }
+    }
+
+    const headwearWrap = panel.querySelector('[data-custom-group="headwear"]');
+    if (headwearWrap) {
+      for (const opt of HEADWEAR_OPTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mp-custom-chip';
+        btn.dataset.headwear = opt.id;
+        btn.addEventListener('click', () => {
+          if (opt.requiresArchangel && !this.archangelUnlocked) return;
+          this.selectedHeadwear = opt.id;
+          safeStorageSet(STORAGE_HEADWEAR, opt.id);
+          this.renderCustomizationSelections();
+          this.emitCustomizationChange();
+        });
+        headwearWrap.appendChild(btn);
+      }
+    }
+
+    const popgunWrap = panel.querySelector('[data-custom-group="popgun"]');
+    if (popgunWrap) {
+      for (const opt of POPGUN_OPTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mp-custom-chip';
+        btn.dataset.popgun = opt.id;
+        btn.innerHTML = `
+          <span class="mp-swatch-dot" style="background: linear-gradient(135deg, ${opt.primary} 55%, ${opt.accent} 55%);"></span>
+          <span>${escapeHtml(opt.label)}</span>
+        `;
+        btn.addEventListener('click', () => {
+          this.selectedPopgun = opt.id;
+          safeStorageSet(STORAGE_POPGUN, opt.id);
+          this.renderCustomizationSelections();
+          this.emitCustomizationChange();
+        });
+        popgunWrap.appendChild(btn);
+      }
+    }
+
+    const shivWrap = panel.querySelector('[data-custom-group="shiv"]');
+    if (shivWrap) {
+      for (const opt of SHIV_OPTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mp-custom-chip';
+        btn.dataset.shiv = opt.id;
+        btn.innerHTML = `
+          <span class="mp-swatch-dot" style="background: linear-gradient(135deg, ${opt.primary} 55%, ${opt.accent} 55%);"></span>
+          <span>${escapeHtml(opt.label)}</span>
+        `;
+        btn.addEventListener('click', () => {
+          this.selectedShiv = opt.id;
+          safeStorageSet(STORAGE_SHIV, opt.id);
+          this.renderCustomizationSelections();
+          this.emitCustomizationChange();
+        });
+        shivWrap.appendChild(btn);
+      }
+    }
+
+    const lobbyGrid = shell.querySelector('.mp-lobby-grid');
+    if (lobbyGrid) {
+      lobbyGrid.insertAdjacentElement('afterend', panel);
+    } else {
+      shell.appendChild(panel);
+    }
+    this.customPanelEl = panel;
+    this.renderCustomizationSelections();
+  }
+
+  private renderCustomizationSelections(): void {
+    if (!this.customPanelEl) return;
+
+    this.customPanelEl
+      .querySelectorAll<HTMLButtonElement>('[data-plumage]')
+      .forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.plumage === this.selectedPlumage);
+      });
+
+    this.customPanelEl
+      .querySelectorAll<HTMLButtonElement>('[data-headwear]')
+      .forEach((btn) => {
+        const id = btn.dataset.headwear as HeadwearId;
+        const meta = HEADWEAR_OPTIONS.find((o) => o.id === id);
+        const locked = Boolean(meta?.requiresArchangel && !this.archangelUnlocked);
+        btn.disabled = locked;
+        btn.classList.toggle('is-locked', locked);
+        btn.classList.toggle('active', !locked && id === this.selectedHeadwear);
+        if (locked) {
+          btn.title = 'Defeat The Archangel to unlock';
+          btn.innerHTML = `<span>${escapeHtml(meta?.label ?? id)}</span><span class="mp-lock-hint">Defeat The Archangel</span>`;
+        } else {
+          btn.title = meta?.label ?? id;
+          btn.innerHTML = `<span>${escapeHtml(meta?.label ?? id)}</span>`;
+        }
+      });
+
+    this.customPanelEl
+      .querySelectorAll<HTMLButtonElement>('[data-popgun]')
+      .forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.popgun === this.selectedPopgun);
+      });
+
+    this.customPanelEl
+      .querySelectorAll<HTMLButtonElement>('[data-shiv]')
+      .forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.shiv === this.selectedShiv);
+      });
+  }
+
+  private emitCustomizationChange(): void {
+    const wardrobe = this.getWardrobe();
+    this.callbacks.onCustomizationChange?.(wardrobe);
+    window.dispatchEvent(
+      new CustomEvent('dove:mp-customization-changed', { detail: wardrobe })
+    );
+  }
+
+  private ensureDamageToast(): HTMLElement {
+    if (this.damageToastEl) return this.damageToastEl;
+    const existing = document.getElementById('mp-damage-toast');
+    if (existing) {
+      this.damageToastEl = existing;
+      return existing;
+    }
+    const el = document.createElement('div');
+    el.id = 'mp-damage-toast';
+    el.className = 'mp-damage-toast';
+    el.hidden = true;
+    document.body.appendChild(el);
+    this.damageToastEl = el;
+    return el;
+  }
+}
+
+function replaceChamberCopy(text: string): string {
+  return text
+    .replace(/CLASSIC\s+1-CHAMBER(\s+PVP)?/gi, '100 HP • REBOUND ARENA')
+    .replace(/1-CHAMBER/gi, '100 HP • REBOUND ARENA');
+}
+
+function safeStorageGet(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota / privacy mode failures
   }
 }
 

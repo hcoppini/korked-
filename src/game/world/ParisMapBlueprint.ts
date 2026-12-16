@@ -26,6 +26,12 @@ export type ParisFacadeTone =
   | 'terracotta'
   | 'slate_blue';
 
+export interface ParisLadderWallSpec {
+  side: 'n' | 's' | 'e' | 'w';
+  coord: number;
+  minY?: number;
+}
+
 export interface ParisBuildingSpec {
   id: string;
   gx0: number;
@@ -44,6 +50,7 @@ export interface ParisBuildingSpec {
   shopfrontSide?: 'n' | 's' | 'e' | 'w';
   shopfrontColor?: 'burgundy' | 'forest' | 'navy' | 'ochre';
   shopfrontLabel?: string;
+  ladderWall?: ParisLadderWallSpec;
   district: DistrictId;
 }
 
@@ -62,6 +69,7 @@ export interface ParisTerraceSpec {
   shopfrontSide?: 'n' | 's' | 'e' | 'w';
   shopfrontColor?: 'burgundy' | 'forest' | 'navy';
   bistroTables?: boolean;
+  ladderWall?: ParisLadderWallSpec;
   district: DistrictId;
 }
 
@@ -163,9 +171,9 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
     {
       id: 'paris_loggia_west',
       gx0: 9,
-      gz0: 13,
+      gz0: 14,
       gw: 2,
-      gd: 10,
+      gd: 8,
       topY: 6.0,
       openUnderneath: true,
       hasCoveredRoof: true,
@@ -176,9 +184,9 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
     {
       id: 'paris_loggia_east',
       gx0: 25,
-      gz0: 13,
+      gz0: 14,
       gw: 2,
-      gd: 10,
+      gd: 8,
       topY: 6.0,
       openUnderneath: true,
       hasCoveredRoof: true,
@@ -196,10 +204,11 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       topY: 6.0,
       openUnderneath: false,
       balustradeEdges: 'e',
-      tone: 'terracotta',
+      tone: 'ochre',
       shopfrontSide: 's',
       shopfrontColor: 'burgundy',
       bistroTables: true,
+      ladderWall: { side: 'w', coord: -36.0, minY: 0 },
       district: 'plaza',
     },
     // North-East +6.0m Bistro Terrace framing the 32m Grand Eiffel Avenue & leading up to +12m NE Rooftop
@@ -216,6 +225,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       shopfrontSide: 's',
       shopfrontColor: 'navy',
       bistroTables: true,
+      ladderWall: { side: 'e', coord: -36.0, minY: 0 },
       district: 'rooftops',
     },
     // South +6.0m Bistro Terrace + Flanking West/East +6.0m Stair-Bridge Landing Wings around Grand Hotel!
@@ -228,7 +238,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       topY: 6.0,
       openUnderneath: false,
       balustradeEdges: '',
-      tone: 'ochre',
+      tone: 'cream',
       shopfrontSide: 'n',
       shopfrontColor: 'forest',
       bistroTables: true,
@@ -243,7 +253,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       topY: 6.0,
       openUnderneath: false,
       balustradeEdges: 's',
-      tone: 'ochre',
+      tone: 'cream',
       district: 'rooftops',
     },
     {
@@ -255,16 +265,16 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       topY: 6.0,
       openUnderneath: false,
       balustradeEdges: 's',
-      tone: 'ochre',
+      tone: 'cream',
       district: 'rooftops',
     },
   ],
   stairs: [
-    // West Loggia twin stairs (0 -> +6.0m, tucked cleanly inline with the loggia)
+    // West Loggia twin stairs (0 -> +6.0m, 4.0m open cobblestone entry at gz = 10 & gz = 25)
     {
       id: 'paris_stair_loggia_w_n',
       gx0: 9,
-      gz0: 10,
+      gz0: 11,
       gw: 2,
       gd: 3,
       dir: 'S',
@@ -276,7 +286,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
     {
       id: 'paris_stair_loggia_w_s',
       gx0: 9,
-      gz0: 23,
+      gz0: 22,
       gw: 2,
       gd: 3,
       dir: 'N',
@@ -285,11 +295,11 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       balustrade: true,
       district: 'market',
     },
-    // East Loggia twin stairs (0 -> +6.0m, tucked cleanly inline with the loggia)
+    // East Loggia twin stairs (0 -> +6.0m, 4.0m open cobblestone entry at gz = 10 & gz = 25)
     {
       id: 'paris_stair_loggia_e_n',
       gx0: 25,
-      gz0: 10,
+      gz0: 11,
       gw: 2,
       gd: 3,
       dir: 'S',
@@ -301,7 +311,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
     {
       id: 'paris_stair_loggia_e_s',
       gx0: 25,
-      gz0: 23,
+      gz0: 22,
       gw: 2,
       gd: 3,
       dir: 'N',
@@ -336,29 +346,29 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       district: 'plaza',
     },
   ],
-  // 8 Realistic Parisian Wrought-Iron & Brass Rooftop Ladders (flush against exact wall faces!)
+  // 5 Parisian Wrought-Iron & Brass Service Ladders (max 1 per block, strictly on blank unrailed walls)
   ladders: [
-    // Climb onto NW +6.0m Bistro Terrace from the plaza side (south wall z = -32.0, clear of bounce awning & tables!)
+    // Climb onto NW +6.0m Bistro Terrace from blank west side wall (x = -40.0, zero shopfront, zero railing)
     {
       id: 'paris_ladder_nw_terrace',
-      x: -20.5,
-      z: -32.0,
+      x: -40.0,
+      z: -36.0,
       bottomY: 0,
       topY: 6.0,
-      facing: 's',
+      facing: 'w',
       district: 'plaza',
     },
-    // Climb onto NE +6.0m Bistro Terrace from the plaza side (south wall z = -32.0, clear of bounce awning & tables!)
+    // Climb onto NE +6.0m Bistro Terrace from blank east side wall (x = 40.0, zero shopfront, zero railing)
     {
       id: 'paris_ladder_ne_terrace',
-      x: 20.5,
-      z: -32.0,
+      x: 40.0,
+      z: -36.0,
       bottomY: 0,
       topY: 6.0,
-      facing: 's',
+      facing: 'e',
       district: 'rooftops',
     },
-    // Climb from NE +6.0m Bistro Terrace straight up onto +12.0m NE Walkable Rooftop (south wall z = -40.0)
+    // Climb from NE +6.0m Bistro Terrace onto unrailed south edge of +12.0m NE Walkable Rooftop (z = -40.0)
     {
       id: 'paris_ladder_ne_rooftop_upper',
       x: 34.0,
@@ -368,17 +378,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       facing: 's',
       district: 'rooftops',
     },
-    // Climb directly from street level onto +12.0m NE Walkable Rooftop (east wall x = 48.0)
-    {
-      id: 'paris_ladder_ne_rooftop_street',
-      x: 48.0,
-      z: -46.0,
-      bottomY: 0,
-      topY: 12.0,
-      facing: 'e',
-      district: 'rooftops',
-    },
-    // Climb from the south alley straight up onto +12.0m SW Walkable Rooftop (east wall x = -28.0)
+    // Climb from south alley onto unrailed east side wall of +12.0m SW Walkable Rooftop (x = -28.0)
     {
       id: 'paris_ladder_sw_rooftop_upper',
       x: -28.0,
@@ -388,17 +388,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       facing: 'e',
       district: 'rooftops',
     },
-    // Climb directly from plaza/street onto +12.0m SW Walkable Rooftop (north wall z = 40.0)
-    {
-      id: 'paris_ladder_sw_rooftop_street',
-      x: -38.0,
-      z: 40.0,
-      bottomY: 0,
-      topY: 12.0,
-      facing: 'n',
-      district: 'rooftops',
-    },
-    // Climb from the south alley straight up onto +12.0m SE Walkable Rooftop (west wall x = 28.0)
+    // Climb from south alley onto unrailed west side wall of +12.0m SE Walkable Rooftop (x = 28.0)
     {
       id: 'paris_ladder_se_rooftop_upper',
       x: 28.0,
@@ -406,16 +396,6 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       bottomY: 0,
       topY: 12.0,
       facing: 'w',
-      district: 'rooftops',
-    },
-    // Climb directly from plaza/street onto +12.0m SE Walkable Rooftop (north wall z = 40.0)
-    {
-      id: 'paris_ladder_se_rooftop_street',
-      x: 38.0,
-      z: 40.0,
-      bottomY: 0,
-      topY: 12.0,
-      facing: 'n',
       district: 'rooftops',
     },
   ],
@@ -541,6 +521,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       balustradeEdges: 'ne',
       shopfrontSide: 'n',
       shopfrontColor: 'forest',
+      ladderWall: { side: 's', coord: 34.0, minY: 6.0 },
       district: 'rooftops',
     },
     {
@@ -557,6 +538,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       balustradeEdges: 'sw',
       shopfrontSide: 'n',
       shopfrontColor: 'burgundy',
+      ladderWall: { side: 'e', coord: 46.0, minY: 0 },
       district: 'rooftops',
     },
     {
@@ -573,6 +555,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       balustradeEdges: 'se',
       shopfrontSide: 'n',
       shopfrontColor: 'forest',
+      ladderWall: { side: 'w', coord: 46.0, minY: 0 },
       district: 'rooftops',
     },
 
@@ -904,10 +887,10 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
 
   // 6 Striped Parisian Café Bounce Awnings providing vertical shortcuts to +6m terraces & +12m rooftops
   bounceAwnings: [
-    // Launch onto +6m NW Bistro Terrace
+    // Launch onto +6m NW Bistro Terrace (cleanly east of north-west loggia stair lane)
     {
       id: 'paris_awning_nw_bistro',
-      gx: 10.5,
+      gx: 12.2,
       gz: 10.45,
       y: 0,
       yaw: 0,
@@ -916,10 +899,10 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       depth: 2.8,
       bounceVelocity: 13.8,
     },
-    // High-power launch onto +6m NE Bistro Terrace / +12m NE Walkable Rooftop
+    // High-power launch onto +6m NE Bistro Terrace / +12m NE Walkable Rooftop (cleanly west of north-east stair lane)
     {
       id: 'paris_awning_ne_roof',
-      gx: 24.5,
+      gx: 23.2,
       gz: 10.45,
       y: 0,
       yaw: 0,
@@ -928,10 +911,10 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       depth: 2.9,
       bounceVelocity: 17.6,
     },
-    // West & East Loggia plaza-side bounce awnings (+0m -> +6m Loggia / roof link)
+    // West & East Loggia plaza-side bounce awnings (+0m -> +6m Loggia / roof link, 2.8m clear of colonnade)
     {
       id: 'paris_awning_loggia_w',
-      gx: 11.4,
+      gx: 11.55,
       gz: 17.5,
       y: 0,
       yaw: Math.PI * 0.5,
@@ -942,7 +925,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
     },
     {
       id: 'paris_awning_loggia_e',
-      gx: 23.6,
+      gx: 23.45,
       gz: 17.5,
       y: 0,
       yaw: -Math.PI * 0.5,
@@ -951,11 +934,11 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       depth: 2.8,
       bounceVelocity: 13.8,
     },
-    // High-power launches onto SW & SE +12m Walkable Rooftop Terraces
+    // High-power launches onto SW & SE +12m Walkable Rooftop Terraces (clear of north facades & canopies)
     {
       id: 'paris_awning_sw_roof',
       gx: 8.5,
-      gz: 27.35,
+      gz: 26.7,
       y: 0,
       yaw: Math.PI,
       color: 'burgundy',
@@ -966,7 +949,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
     {
       id: 'paris_awning_se_roof',
       gx: 26.5,
-      gz: 27.35,
+      gz: 26.7,
       y: 0,
       yaw: Math.PI,
       color: 'forest',
@@ -984,11 +967,11 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
 
   // Clustered Bistro Umbrella Tables ringing the Bistro Square edges & elevated +6m decks
   bistroClusters: [
-    // Ground-level café pockets tucked along the plaza buildings (clear of central kiting ring & ladders)
-    { id: 'bistro_nw_1', x: -24.5, y: 0, z: -25.0, umbrellaColor: 'burgundy' },
-    { id: 'bistro_nw_2', x: -16.5, y: 0, z: -25.0, umbrellaColor: 'cream' },
-    { id: 'bistro_ne_1', x: 16.5, y: 0, z: -25.0, umbrellaColor: 'navy' },
-    { id: 'bistro_ne_2', x: 24.5, y: 0, z: -25.0, umbrellaColor: 'cream' },
+    // Ground-level café pockets tucked along the plaza buildings (>= 3m clear of stairs, awnings, Morris columns & ladders)
+    { id: 'bistro_nw_1', x: -25.0, y: 0, z: -23.5, umbrellaColor: 'burgundy' },
+    { id: 'bistro_nw_2', x: -20.5, y: 0, z: -23.5, umbrellaColor: 'cream' },
+    { id: 'bistro_ne_1', x: 20.5, y: 0, z: -23.5, umbrellaColor: 'navy' },
+    { id: 'bistro_ne_2', x: 25.0, y: 0, z: -23.5, umbrellaColor: 'cream' },
     { id: 'bistro_sw_1', x: -24.5, y: 0, z: 25.5, umbrellaColor: 'forest' },
     { id: 'bistro_se_1', x: 24.5, y: 0, z: 25.5, umbrellaColor: 'burgundy' },
     { id: 'bistro_s_1', x: -10.5, y: 0, z: 33.0, umbrellaColor: 'cream' },
@@ -1070,19 +1053,19 @@ const PARIS_PROPS: readonly WorldPropPlacement[] = [
   { id: 'paris_chandelier_loggia_w', kind: 'chandelier', gx: 9.5, gz: 17.5, y: 10.5 },
   { id: 'paris_chandelier_loggia_e', kind: 'chandelier', gx: 25.5, gz: 17.5, y: 10.5 },
 
-  // 4 Knockback Bronze Bells mounted directly on Loggia piers & Terrace facade walls (zero floating!)
-  { id: 'paris_bell_loggia_wn', kind: 'bronze_bell', gx: 10.5, gz: 13.0, y: 4.5 },
-  { id: 'paris_bell_loggia_en', kind: 'bronze_bell', gx: 24.5, gz: 13.0, y: 4.5 },
-  { id: 'paris_bell_terrace_nw', kind: 'bronze_bell', gx: 12.5, gz: 10.0, y: 4.4 },
-  { id: 'paris_bell_terrace_s', kind: 'bronze_bell', gx: 17.5, gz: 26.8, y: 4.4 },
+  // 4 Knockback Bronze Bells grounded cleanly on cobblestones beside Loggia piers & Terrace overlooks (zero floating!)
+  { id: 'paris_bell_loggia_wn', kind: 'bronze_bell', gx: 11.1, gz: 14.0, y: 2.1 },
+  { id: 'paris_bell_loggia_en', kind: 'bronze_bell', gx: 23.9, gz: 14.0, y: 2.1 },
+  { id: 'paris_bell_terrace_nw', kind: 'bronze_bell', gx: 13.1, gz: 10.0, y: 2.1 },
+  { id: 'paris_bell_terrace_s', kind: 'bronze_bell', gx: 17.5, gz: 26.0, y: 2.1 },
 
-  // 6 Wall-Mounted Guild / Café Ricochet Mirrors flush against actual terrace/townhouse walls (zero floating!)
-  { id: 'paris_mirror_nw', kind: 'guild_sign', gx: 9.0, gz: 10.0, y: 2.35, yaw: 0 },
-  { id: 'paris_mirror_ne', kind: 'guild_sign', gx: 26.0, gz: 10.0, y: 2.35, yaw: 0 },
-  { id: 'paris_mirror_sw', kind: 'guild_sign', gx: 9.0, gz: 27.6, y: 2.35, yaw: Math.PI },
-  { id: 'paris_mirror_se', kind: 'guild_sign', gx: 26.0, gz: 27.6, y: 2.35, yaw: Math.PI },
-  { id: 'paris_mirror_blvd_w', kind: 'guild_sign', gx: 2.0, gz: 14.5, y: 2.35, yaw: Math.PI * 0.5 },
-  { id: 'paris_mirror_blvd_e', kind: 'guild_sign', gx: 33.0, gz: 20.5, y: 2.35, yaw: -Math.PI * 0.5 },
+  // 6 Wall-Mounted Guild / Café Ricochet Mirrors flush against actual MANSARD_WALL facades (zero floating, clear of stairs!)
+  { id: 'paris_mirror_nw', kind: 'guild_sign', gx: 7, gz: 12, y: 2.35, yaw: 0 },
+  { id: 'paris_mirror_ne', kind: 'guild_sign', gx: 28, gz: 12, y: 2.35, yaw: 0 },
+  { id: 'paris_mirror_sw', kind: 'guild_sign', gx: 7, gz: 23, y: 2.35, yaw: Math.PI },
+  { id: 'paris_mirror_se', kind: 'guild_sign', gx: 28, gz: 23, y: 2.35, yaw: Math.PI },
+  { id: 'paris_mirror_blvd_w', kind: 'guild_sign', gx: 2, gz: 20, y: 2.35, yaw: Math.PI * 0.5 },
+  { id: 'paris_mirror_blvd_e', kind: 'guild_sign', gx: 33, gz: 10, y: 2.35, yaw: -Math.PI * 0.5 },
 
   // 6 Tactical Prosecco Kegs placed in side streets & terrace flanks (never stacked in one lane)
   { id: 'paris_keg_street_w', kind: 'fizz_cooler', gx: 3.8, gz: 17.5, y: 0.0 },

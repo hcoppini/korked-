@@ -78,6 +78,7 @@ interface SharedBotAssets {
   sniperBarrelGeo: THREE.CylinderGeometry;
   sniperLaserGeo: THREE.CylinderGeometry;
   hitProxyGeo: THREE.CylinderGeometry;
+  headHitboxGeo: THREE.SphereGeometry;
   // Role-differentiated plumage palettes
   plumage: {
     basic: PlumageMaterials;
@@ -208,9 +209,10 @@ function getSharedAssets(): SharedBotAssets {
   const hitProxyGeo = new THREE.CylinderGeometry(
     GameConfig.combat.botRadius,
     GameConfig.combat.botRadius,
-    1.22,
+    0.80,
     8
   );
+  const headHitboxGeo = new THREE.SphereGeometry(0.32, 8, 7);
 
   // Authentic urban gray plaza pigeons (basic & runner flock)
   const basicPlumage = createPlumageMaterials({
@@ -305,6 +307,7 @@ function getSharedAssets(): SharedBotAssets {
     sniperBarrelGeo,
     sniperLaserGeo,
     hitProxyGeo,
+    headHitboxGeo,
     plumage: {
       basic: basicPlumage,
       runner: runnerPlumage,
@@ -444,11 +447,15 @@ export class Bot {
   public readonly isPassive: boolean;
   public mesh: THREE.Group;
   public isDead: boolean = false;
-  public feathers: number;
+  public hp: number;
+  public maxHp: number;
+  private readonly initialFeathers: number;
   public position: THREE.Vector3;
   public isRushing: boolean = false;
   private _isCarbonated: boolean = false;
   private decoyTarget: THREE.Vector3 | null = null;
+  private freezeTimer: number = 0;
+  private hpFlashTimer: number = 0;
 
   private velocity: THREE.Vector3 = new THREE.Vector3();
   private verticalVel: number = 0;
@@ -513,6 +520,17 @@ export class Bot {
 
   // Mesh hierarchy & per-instance telegraph material
   private visualRoot!: THREE.Group;
+  private headMesh!: THREE.Mesh;
+  private iceBlockGeo!: THREE.OctahedronGeometry;
+  private iceBlockMat!: THREE.MeshLambertMaterial;
+  private iceBlockMesh!: THREE.Mesh;
+  private hpBarGroup!: THREE.Group;
+  private hpBarBgGeo!: THREE.PlaneGeometry;
+  private hpBarFillGeo!: THREE.PlaneGeometry;
+  private hpBarBgMat!: THREE.MeshBasicMaterial;
+  private hpBarFillMat!: THREE.MeshBasicMaterial;
+  private hpBarBgMesh!: THREE.Mesh;
+  private hpBarFillMesh!: THREE.Mesh;
   private eyeMeshes: THREE.Mesh[] = [];
   private browMeshes: THREE.Mesh[] = [];
   private wingLeftPivot!: THREE.Group;
@@ -575,24 +593,34 @@ export class Bot {
     }
 
     if (this.isPassive) {
-      this.feathers = 1;
+      this.maxHp = 60;
+      this.initialFeathers = 1;
       this.hasHelmet = false;
       this.hasCork = false;
       this.isRushing = false;
     } else if (this.role === 'enforcer') {
-      this.feathers = this.isBoss ? 3 : 2;
+      this.maxHp = this.isBoss ? 240 : 160;
+      this.initialFeathers = this.isBoss ? 3 : 2;
       this.hasHelmet = true;
       this.hasCork = false;
       this.isRushing = true;
-    } else if (this.role === 'runner') {
-      this.feathers = 1;
-      this.hasCork = false;
-      this.isRushing = true;
-    } else {
-      this.feathers = 1;
+    } else if (this.role === 'sniper') {
+      this.maxHp = 75;
+      this.initialFeathers = 1;
       this.hasCork = true;
       this.isRushing = false;
+    } else if (this.role === 'lobber') {
+      this.maxHp = 90;
+      this.initialFeathers = 1;
+      this.hasCork = true;
+      this.isRushing = false;
+    } else {
+      this.maxHp = 60;
+      this.initialFeathers = 1;
+      this.hasCork = false;
+      this.isRushing = true;
     }
+    this.hp = this.maxHp;
 
     const seq = Bot.nextId;
     this.runnerTactic = RUNNER_TACTIC_CYCLE[seq % RUNNER_TACTIC_CYCLE.length];
@@ -624,6 +652,17 @@ export class Bot {
       }
     }
     this.updateWeaponVisuals();
+    const barScale =
+      !this.isPassive && this.role === 'enforcer'
+        ? this.isBoss
+          ? 1.35
+          : 1.18
+        : 1.0;
+    this.hpBarGroup.scale.set(
+      barScale / this.mesh.scale.x,
+      barScale / this.mesh.scale.y,
+      barScale / this.mesh.scale.z
+    );
     this.scene.add(this.mesh);
 
     this.cachedTarget = {
@@ -641,10 +680,17 @@ export class Bot {
         _bounceCount: number,
         meta?: BotHitMeta
       ): DamageResult => {
-        const damage = isRicochet
-          ? GameConfig.combat.ricochetDamage
-          : GameConfig.combat.directDamage;
-        return this.applyDamage(damage, isRicochet, meta);
+        // When meta?.damage is provided (e.g. CorkProjectile rebound + headshot calc),
+        // use it directly so multipliers are never double-applied.
+        let resolvedDamage: number;
+        if (meta?.damage !== undefined) {
+          resolvedDamage = meta.damage;
+        } else {
+          const baseDamage =
+            meta?.isParried || meta?.mode === 'railgun' ? 100 : 35;
+          resolvedDamage = meta?.isHeadshot ? baseDamage * 2.0 : baseDamage;
+        }
+        return this.applyDamage(resolvedDamage, isRicochet, meta);
       },
     };
   }
@@ -679,7 +725,7 @@ export class Bot {
 
     const hitProxy = new THREE.Mesh(assets.hitProxyGeo, assets.hitProxyMat);
     hitProxy.name = 'bot_hitbox';
-    hitProxy.position.set(0, 0.62, 0);
+    hitProxy.position.set(0, 0.41, 0);
     hitProxy.castShadow = false;
     hitProxy.receiveShadow = false;
     root.add(hitProxy);
@@ -728,6 +774,8 @@ export class Bot {
     const head = new THREE.Mesh(assets.headGeo, plumage.head);
     head.position.set(0, 0.94, 0.25);
     head.castShadow = true;
+    head.userData.isHeadshot = true;
+    this.headMesh = head;
     this.registerThermalMesh(head, plumage.head, 'body');
     const headRim = new THREE.Mesh(assets.headGeo, assets.thermalRimMat);
     headRim.scale.setScalar(1.1);
@@ -739,13 +787,23 @@ export class Bot {
     this.thermalRimMeshes.push(headRim);
     this.visualRoot.add(head);
 
+    const headHitbox = new THREE.Mesh(assets.headHitboxGeo, assets.hitProxyMat);
+    headHitbox.name = 'bot_head_hitbox';
+    headHitbox.position.set(0, 0.95, 0.26);
+    headHitbox.castShadow = false;
+    headHitbox.receiveShadow = false;
+    headHitbox.userData.isHeadshot = true;
+    this.visualRoot.add(headHitbox);
+
     const leftEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
     leftEye.position.set(-0.125, 0.98, 0.36);
+    leftEye.userData.isHeadshot = true;
     this.visualRoot.add(leftEye);
     this.eyeMeshes.push(leftEye);
 
     const leftPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
     leftPupil.position.set(-0.135, 0.98, 0.398);
+    leftPupil.userData.isHeadshot = true;
     this.visualRoot.add(leftPupil);
     this.eyeMeshes.push(leftPupil);
 
@@ -754,36 +812,43 @@ export class Bot {
     const leftBrow = new THREE.Mesh(browGeo, assets.pupilMat);
     leftBrow.position.set(-0.125, 1.035, 0.395);
     leftBrow.rotation.z = -0.28;
+    leftBrow.userData.isHeadshot = true;
     this.visualRoot.add(leftBrow);
     this.browMeshes.push(leftBrow);
 
     const beak = new THREE.Mesh(assets.beakGeo, plumage.beak);
     beak.position.set(0, 0.91, 0.47);
+    beak.userData.isHeadshot = true;
     this.visualRoot.add(beak);
 
     const beakCere = new THREE.Mesh(assets.cereGeo, assets.cereMat);
     beakCere.position.set(0, 0.935, 0.405);
+    beakCere.userData.isHeadshot = true;
     this.visualRoot.add(beakCere);
 
     if (activeRole === 'sniper') {
       // Crisp brass sniper monocle/ocular scope on the right eye + pulsing gold glint
       const lens = new THREE.Mesh(assets.plagueLensGeo, assets.plagueLensMat);
       lens.position.set(0.125, 0.98, 0.405);
+      lens.userData.isHeadshot = true;
       this.registerThermalMesh(lens, assets.plagueLensMat, 'wing');
       this.visualRoot.add(lens);
 
       const lensRim = new THREE.Mesh(assets.plagueLensRimGeo, assets.plagueBrassMat);
       lensRim.position.set(0.125, 0.98, 0.415);
+      lensRim.userData.isHeadshot = true;
       this.registerThermalMesh(lensRim, assets.plagueBrassMat, 'accent');
       this.visualRoot.add(lensRim);
 
       const scopeHousing = new THREE.Mesh(assets.sniperScopeHousingGeo, assets.plagueBrassMat);
       scopeHousing.position.set(0.125, 0.98, 0.455);
+      scopeHousing.userData.isHeadshot = true;
       this.registerThermalMesh(scopeHousing, assets.plagueBrassMat, 'accent');
       this.visualRoot.add(scopeHousing);
 
       this.sniperGlintMesh = new THREE.Mesh(assets.sniperScopeGlintGeo, assets.sniperGlintMat);
       this.sniperGlintMesh.position.set(0.125, 0.98, 0.545);
+      this.sniperGlintMesh.userData.isHeadshot = true;
       this.registerThermalMesh(this.sniperGlintMesh, assets.sniperGlintMat, 'accent');
       this.visualRoot.add(this.sniperGlintMesh);
 
@@ -804,17 +869,20 @@ export class Bot {
     } else {
       const rightEye = new THREE.Mesh(assets.eyeGeo, assets.eyeMat);
       rightEye.position.set(0.125, 0.98, 0.36);
+      rightEye.userData.isHeadshot = true;
       this.visualRoot.add(rightEye);
       this.eyeMeshes.push(rightEye);
 
       const rightPupil = new THREE.Mesh(assets.pupilGeo, assets.pupilMat);
       rightPupil.position.set(0.135, 0.98, 0.398);
+      rightPupil.userData.isHeadshot = true;
       this.visualRoot.add(rightPupil);
       this.eyeMeshes.push(rightPupil);
 
       const rightBrow = new THREE.Mesh(browGeo, assets.pupilMat);
       rightBrow.position.set(0.125, 1.035, 0.395);
       rightBrow.rotation.z = 0.28;
+      rightBrow.userData.isHeadshot = true;
       this.visualRoot.add(rightBrow);
       this.browMeshes.push(rightBrow);
     }
@@ -967,6 +1035,67 @@ export class Bot {
 
     this.visualRoot.add(this.toothpickGroup);
 
+    // 7. Glacier crystalline ice-block encasement (hidden by default)
+    this.iceBlockGeo = new THREE.OctahedronGeometry(0.74, 1);
+    this.iceBlockMat = new THREE.MeshLambertMaterial({
+      color: 0x67e8f9,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.45,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+    });
+    this.iceBlockMesh = new THREE.Mesh(this.iceBlockGeo, this.iceBlockMat);
+    this.iceBlockMesh.name = 'bot_ice_block';
+    this.iceBlockMesh.position.set(0, 0.62, 0.02);
+    this.iceBlockMesh.scale.set(0.88, 1.12, 1.02);
+    this.iceBlockMesh.visible = false;
+    this.iceBlockMesh.castShadow = false;
+    this.iceBlockMesh.receiveShadow = false;
+    this.iceBlockMesh.raycast = NOOP_RAYCAST;
+    root.add(this.iceBlockMesh);
+
+    // 8. World-space floating HP bar (hidden at full HP or when dead)
+    this.hpBarGroup = new THREE.Group();
+    this.hpBarGroup.position.set(0, 1.54, 0);
+    this.hpBarGroup.visible = false;
+
+    this.hpBarBgGeo = new THREE.PlaneGeometry(0.94, 0.11);
+    this.hpBarBgMat = new THREE.MeshBasicMaterial({
+      color: 0x090d16,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.hpBarBgMesh = new THREE.Mesh(this.hpBarBgGeo, this.hpBarBgMat);
+    this.hpBarBgMesh.castShadow = false;
+    this.hpBarBgMesh.receiveShadow = false;
+    this.hpBarBgMesh.raycast = NOOP_RAYCAST;
+    this.hpBarBgMesh.renderOrder = 12;
+    this.hpBarGroup.add(this.hpBarBgMesh);
+
+    this.hpBarFillGeo = new THREE.PlaneGeometry(0.88, 0.068);
+    this.hpBarFillGeo.translate(0.44, 0, 0);
+    this.hpBarFillMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.hpBarFillMesh = new THREE.Mesh(this.hpBarFillGeo, this.hpBarFillMat);
+    this.hpBarFillMesh.position.set(-0.44, 0, 0.004);
+    this.hpBarFillMesh.castShadow = false;
+    this.hpBarFillMesh.receiveShadow = false;
+    this.hpBarFillMesh.raycast = NOOP_RAYCAST;
+    this.hpBarFillMesh.renderOrder = 13;
+    this.hpBarGroup.add(this.hpBarFillMesh);
+
+    root.add(this.hpBarGroup);
+
     return root;
   }
 
@@ -1054,8 +1183,78 @@ export class Bot {
       (this.role !== 'lobber' && this.role !== 'sniper') || this.isRushing;
   }
 
+  public get feathers(): number {
+    if (this.isDead || this.hp <= 0) return 0;
+    return Math.max(1, Math.ceil((this.hp / Math.max(1, this.maxHp)) * this.initialFeathers));
+  }
+
+  public set feathers(value: number) {
+    if (!Number.isFinite(value) || value <= 0) {
+      this.hp = 0;
+      this.updateHpBarVisuals();
+      return;
+    }
+    const ratio = Math.min(1, value / Math.max(1, this.initialFeathers));
+    this.hp = Math.round(ratio * this.maxHp);
+    this.updateHpBarVisuals();
+  }
+
   public getProjectileTarget(): ProjectileTarget {
     return this.cachedTarget;
+  }
+
+  public getHeadCenter(out: THREE.Vector3): THREE.Vector3 {
+    this.mesh.updateMatrixWorld(true);
+    return this.headMesh.getWorldPosition(out);
+  }
+
+  public isFrozen(): boolean {
+    return this.freezeTimer > 0;
+  }
+
+  public applyFreeze(duration: number = 1.8): void {
+    if (this.isDead || duration <= 0) return;
+    this.freezeTimer = Math.max(this.freezeTimer, duration);
+    this.isWindingUp = false;
+    this.isMeleeWindingUp = false;
+    this.isPouncingWindup = false;
+    this.isSlamWindingUp = false;
+    this.sniperAimLocked = false;
+    this.muzzleRingMat.emissiveIntensity = 0;
+    if (this.sniperLaserMesh) {
+      this.sniperLaserMesh.visible = false;
+    }
+    this.releaseCurrentToken();
+    this.iceBlockMesh.visible = true;
+    this.updateHpBarVisuals();
+  }
+
+  private updateHpBarVisuals(): void {
+    const shouldShow = !this.isDead && (this.hp < this.maxHp || this.isFrozen());
+    this.hpBarGroup.visible = shouldShow;
+    if (!shouldShow) return;
+
+    const ratio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp)));
+    this.hpBarFillMesh.scale.x = Math.max(0.001, ratio);
+    this.hpBarFillMesh.visible = ratio > 0;
+
+    if (this.hpFlashTimer > 0) {
+      this.hpBarFillMat.color.setHex(0xffffff);
+    } else if (this.isFrozen()) {
+      this.hpBarFillMat.color.setHex(0x38bdf8);
+    } else {
+      this.hpBarFillMat.color.setHex(0xef4444);
+    }
+  }
+
+  private updateHpBar(dt: number, playerPos: THREE.Vector3): void {
+    if (this.hpFlashTimer > 0) {
+      this.hpFlashTimer = Math.max(0, this.hpFlashTimer - dt);
+    }
+    this.updateHpBarVisuals();
+    if (this.hpBarGroup.visible) {
+      this.hpBarGroup.lookAt(playerPos.x, playerPos.y, playerPos.z);
+    }
   }
 
   public isMidMeleeWindup(): boolean {
@@ -1117,13 +1316,23 @@ export class Bot {
 
   public applyDamage(damage: number, isRicochet: boolean, meta?: BotHitMeta): DamageResult {
     if (this.isDead) {
-      return { killed: false, armorBroken: false };
+      return {
+        killed: false,
+        armorBroken: false,
+        armorClanged: false,
+        damageDealt: 0,
+        remainingHp: 0,
+        maxHp: this.maxHp,
+        isHeadshot: Boolean(meta?.isHeadshot),
+        frozen: false,
+      };
     }
 
     const mode = meta?.mode;
     const isRailgun = mode === 'railgun';
     const isParry = Boolean(meta?.isParried);
     const pierceArmor = Boolean(meta?.pierceArmor);
+    const isHeadshot = Boolean(meta?.isHeadshot);
 
     // Armored Enforcer front tin-can helmet blocks direct Snap-Pop hipfire!
     if (
@@ -1144,47 +1353,75 @@ export class Bot {
         if (frontDot < -0.22) {
           this.flinchTimer = 0.16;
           audioSynth.playArmorClang();
-          return { killed: false, armorBroken: false, armorClanged: true };
+          return {
+            killed: false,
+            armorBroken: false,
+            armorClanged: true,
+            damageDealt: 0,
+            remainingHp: Math.max(0, this.hp),
+            maxHp: this.maxHp,
+            isHeadshot,
+            frozen: this.isFrozen(),
+          };
         }
       }
     }
 
-    if (isRicochet || isRailgun || isParry || damage >= GameConfig.combat.ricochetDamage) {
-      if (this.isBoss && this.feathers > 1) {
-        this.hasHelmet = false;
-        this.feathers -= 1;
-        this.flinchTimer = 0.25;
-        audioSynth.playFeatherBreak();
-        return { killed: false, armorBroken: true };
-      }
-      const prevFeathers = this.feathers;
-      this.feathers = 0;
+    if (meta?.statusEffect === 'freeze') {
+      this.applyFreeze(1.8);
+    }
+
+    const wasFrozen = this.isFrozen();
+
+    let armorBroken = false;
+    if (this.role === 'enforcer' && this.hasHelmet) {
       this.hasHelmet = false;
-      this.die(true);
-      return { killed: true, armorBroken: prevFeathers > 0 };
+      armorBroken = true;
     }
 
-    // Standard Enforcer dies to Toothpick Overdrive lunge or direct hit after guard shattered
-    if (this.role === 'enforcer' && !this.isBoss) {
-      this.feathers = 0;
-      this.hasHelmet = false;
-      this.die(false);
-      return { killed: true, armorBroken: true };
+    const prevHp = this.hp;
+    const targetDamage = Math.max(0, Math.round(damage));
+    this.hp = Math.max(0, prevHp - targetDamage);
+    const damageDealt = prevHp - this.hp;
+
+    if (this.hp <= 0) {
+      const isBankShot =
+        isRicochet ||
+        isRailgun ||
+        isParry ||
+        damage >= GameConfig.combat.ricochetDamage;
+      this.die(isBankShot);
+      return {
+        killed: true,
+        armorBroken,
+        armorClanged: false,
+        damageDealt,
+        remainingHp: 0,
+        maxHp: this.maxHp,
+        isHeadshot,
+        frozen: wasFrozen,
+      };
     }
 
-    this.feathers = Math.max(0, this.feathers - 1);
-    if (this.feathers <= 1) {
-      this.hasHelmet = false;
+    if (damageDealt > 0) {
+      this.hpFlashTimer = 0.12;
     }
-
-    if (this.feathers <= 0) {
-      this.die(false);
-      return { killed: true, armorBroken: true };
+    this.flinchTimer = armorBroken ? 0.25 : 0.20;
+    if (armorBroken) {
+      audioSynth.playFeatherBreak();
     }
+    this.updateHpBarVisuals();
 
-    this.flinchTimer = 0.22;
-    audioSynth.playFeatherBreak();
-    return { killed: false, armorBroken: true };
+    return {
+      killed: false,
+      armorBroken,
+      armorClanged: false,
+      damageDealt,
+      remainingHp: Math.max(0, this.hp),
+      maxHp: this.maxHp,
+      isHeadshot,
+      frozen: wasFrozen,
+    };
   }
 
   public takeDamage(damage: number, isRicochet: boolean): boolean {
@@ -1195,6 +1432,10 @@ export class Bot {
     if (this.isDead) return;
     this._isCarbonated = false;
     this.decoyTarget = null;
+    this.freezeTimer = 0;
+    this.hpFlashTimer = 0;
+    this.iceBlockMesh.visible = false;
+    this.hpBarGroup.visible = false;
     this.setThermalHighlight('none');
     this.isDead = true;
     this.isRushing = false;
@@ -1230,6 +1471,8 @@ export class Bot {
 
   public dispose(): void {
     this.isDead = true;
+    this.freezeTimer = 0;
+    this.hpFlashTimer = 0;
     this.isRushing = false;
     this.isWindingUp = false;
     this.isMeleeWindingUp = false;
@@ -1252,6 +1495,16 @@ export class Bot {
     this.sniperGlintMesh = null;
     this.releaseCurrentToken();
     this.legacyOnShoot = undefined;
+    this.iceBlockMesh.visible = false;
+    this.iceBlockMesh.removeFromParent();
+    this.iceBlockGeo.dispose();
+    this.iceBlockMat.dispose();
+    this.hpBarGroup.visible = false;
+    this.hpBarGroup.removeFromParent();
+    this.hpBarBgGeo.dispose();
+    this.hpBarFillGeo.dispose();
+    this.hpBarBgMat.dispose();
+    this.hpBarFillMat.dispose();
     this.mesh.removeFromParent();
     this.muzzleRingMat.dispose();
   }
@@ -1424,6 +1677,24 @@ export class Bot {
       this.position.y = supportY;
       this.verticalVel = 0;
       this.isPouncingAirborne = false;
+    }
+
+    if (this.freezeTimer > 0) {
+      this.freezeTimer = Math.max(0, this.freezeTimer - safeDt);
+      this.velocity.set(0, 0, 0);
+      this.pounceVelX = 0;
+      this.pounceVelZ = 0;
+      if (this.freezeTimer > 0) {
+        this.iceBlockMesh.visible = true;
+        const pulse = 1.0 + Math.sin(performance.now() * 0.012) * 0.045;
+        this.iceBlockMesh.scale.set(0.88 * pulse, 1.12 * pulse, 1.02 * pulse);
+        this.iceBlockMat.opacity = 0.42 + Math.sin(performance.now() * 0.01) * 0.08;
+        this.mesh.position.copy(this.position);
+        this.updateHpBar(safeDt, playerPos);
+        return;
+      }
+      this.iceBlockMesh.visible = false;
+      this.updateHpBarVisuals();
     }
 
     if (this.isPassive) {
@@ -1855,6 +2126,7 @@ export class Bot {
     }
 
     this.updateProceduralAnimation(safeDt);
+    this.updateHpBar(safeDt, playerPos);
   }
 
   private updateProceduralAnimation(dt: number): void {

@@ -134,6 +134,87 @@ export interface BossHudIndicator {
   distanceMeters: number;
 }
 
+export interface DamagePopupOptions {
+  isHeadshot?: boolean;
+  isWeakpoint?: boolean;
+  isRebound?: boolean;
+  bounceCount?: number;
+  isKill?: boolean;
+  isFreeze?: boolean;
+}
+
+interface WeaponWheelSlotMeta {
+  slot: WeaponSlot;
+  keyLabel: string;
+  name: string;
+  tagline: string;
+  lockHint: string;
+  accent: string;
+}
+
+const WEAPON_WHEEL_SLOTS: readonly WeaponWheelSlotMeta[] = [
+  {
+    slot: 'popgun',
+    keyLabel: '[1]',
+    name: 'POPGUN',
+    tagline: 'SNAP-POP & RAILGUN',
+    lockHint: 'STARTER',
+    accent: '#ffd24c',
+  },
+  {
+    slot: 'scatter',
+    keyLabel: '[2]',
+    name: 'FIZZ SCATTER',
+    tagline: '6-PELLET SHRAPNEL CONE',
+    lockHint: 'STARTER',
+    accent: '#f97316',
+  },
+  {
+    slot: 'seltzer',
+    keyLabel: '[3]',
+    name: 'BURST SELTZER',
+    tagline: '3-ROUND HIGH-VEL BOLT',
+    lockHint: 'STARTER',
+    accent: '#34d399',
+  },
+  {
+    slot: 'glacier',
+    keyLabel: '[4]',
+    name: 'GLACIER ICE',
+    tagline: 'CRYO FREEZE + SHATTER',
+    lockHint: 'DEFEAT ICE PIGEON',
+    accent: '#38bdf8',
+  },
+  {
+    slot: 'prism',
+    keyLabel: '[5]',
+    name: 'NICOBAR PRISM',
+    tagline: 'REBOUND PRISM SPLITTER',
+    lockHint: 'DEFEAT NICOBAR',
+    accent: '#e879f9',
+  },
+  {
+    slot: 'archangel',
+    keyLabel: '[6]',
+    name: 'ARCHANGEL HALO',
+    tagline: 'CHAINING DIVINE BEAM',
+    lockHint: 'DEFEAT ARCHANGEL',
+    accent: '#fde047',
+  },
+  {
+    slot: 'shiv',
+    keyLabel: '[7]',
+    name: 'TOOTHPICK SHIV',
+    tagline: '+20% SPD • PARRY & LUNGE',
+    lockHint: 'ALWAYS EQUIPPED',
+    accent: '#fb7185',
+  },
+] as const;
+
+const MAX_DAMAGE_POPUPS = 28;
+const WHEEL_CENTER_DEADZONE_PX = 18;
+const WHEEL_CURSOR_CLAMP_PX = 145;
+
 const MAX_STRAGGLER_PIPS = 3;
 
 const PIGEONS_HUD_STYLE = `
@@ -906,6 +987,390 @@ svg.reticle-arcs > path,
   background: linear-gradient(90deg, #ffd32a, #f97316);
   transform-origin: left center;
 }
+
+/* Upgraded Punchy Hitmarkers */
+.hitmarker.kind-normal line {
+  stroke: #ffffff;
+  stroke-width: 2.5;
+}
+
+.hitmarker.kind-headshot.show,
+.hitmarker.kind-weakpoint.show {
+  transform: scale(1.42);
+  filter: drop-shadow(0 0 7px rgba(255, 210, 76, 0.9));
+}
+
+.hitmarker.kind-headshot line,
+.hitmarker.kind-weakpoint line {
+  stroke: #ffd24c;
+  stroke-width: 3.4;
+}
+
+.hitmarker.kind-rebound.show {
+  transform: scale(1.18);
+  filter: drop-shadow(0 0 6px rgba(56, 232, 255, 0.85));
+}
+
+.hitmarker.kind-rebound line {
+  stroke: #38e8ff;
+  stroke-width: 3;
+}
+
+.hitmarker.kind-kill.show,
+.hitmarker.kind-bank_kill.show {
+  transform: scale(1.3);
+  filter: drop-shadow(0 0 8px rgba(255, 59, 92, 0.9));
+}
+
+.hitmarker.kind-kill line,
+.hitmarker.kind-bank_kill line {
+  stroke: #ff3b5c;
+  stroke-width: 3.3;
+}
+
+.hitmarker.kind-freeze.show {
+  transform: scale(1.18);
+  filter: drop-shadow(0 0 6px rgba(142, 243, 255, 0.85));
+}
+
+.hitmarker.kind-freeze line {
+  stroke: #8ef3ff;
+  stroke-width: 3;
+}
+
+.hitmarker.kind-parry line {
+  stroke: #ffd24c;
+  stroke-width: 3.2;
+}
+
+.hitmarker.kind-armor_break line {
+  stroke: #f97316;
+  stroke-width: 3;
+}
+
+/* Floating Damage Popups */
+.damage-popup-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+  overflow: hidden;
+}
+
+.damage-popup {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display, 'Impact', sans-serif);
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: #fdf6e9;
+  text-shadow:
+    -1.5px -1.5px 0 #0f0d0c,
+    1.5px -1.5px 0 #0f0d0c,
+    -1.5px 1.5px 0 #0f0d0c,
+    1.5px 1.5px 0 #0f0d0c,
+    0 3px 6px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+  will-change: transform, opacity;
+  animation: damage-popup-float 0.65s cubic-bezier(0.18, 0.92, 0.32, 1) forwards;
+}
+
+.damage-popup.is-rebound {
+  color: #38e8ff;
+  font-size: 20px;
+}
+
+.damage-popup.is-freeze {
+  color: #8ef3ff;
+  font-size: 19px;
+}
+
+.damage-popup.is-kill {
+  color: #ff3b5c;
+  font-size: 22px;
+}
+
+.damage-popup.is-headshot,
+.damage-popup.is-weakpoint {
+  color: #ffd24c;
+  font-size: 23px;
+  text-shadow:
+    -1.5px -1.5px 0 #0f0d0c,
+    1.5px -1.5px 0 #0f0d0c,
+    -1.5px 1.5px 0 #0f0d0c,
+    1.5px 1.5px 0 #0f0d0c,
+    0 0 12px rgba(255, 210, 76, 0.72);
+}
+
+@keyframes damage-popup-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40%) scale(0.72);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -62%) scale(1.16);
+  }
+  38% {
+    opacity: 1;
+    transform: translate(-50%, -82%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -148%) scale(0.92);
+  }
+}
+
+/* Radial Weapon Wheel & Slow-Mo Vignette */
+.weapon-wheel-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 27;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(15, 13, 12, 0.12) 28%, rgba(8, 10, 14, 0.62) 100%);
+  transition: opacity 0.14s ease;
+}
+
+.weapon-wheel-vignette.is-open {
+  opacity: 1;
+}
+
+.weapon-wheel-vignette.is-slowmo {
+  backdrop-filter: saturate(0.55) contrast(1.06);
+  -webkit-backdrop-filter: saturate(0.55) contrast(1.06);
+  animation: wheel-slowmo-pulse 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes wheel-slowmo-pulse {
+  from {
+    box-shadow: inset 0 0 70px rgba(56, 232, 255, 0.16), inset 0 0 120px rgba(255, 210, 76, 0.12);
+  }
+  to {
+    box-shadow: inset 0 0 110px rgba(56, 232, 255, 0.32), inset 0 0 160px rgba(255, 210, 76, 0.22);
+  }
+}
+
+.weapon-wheel-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.weapon-wheel-overlay[hidden],
+.weapon-wheel-vignette[hidden] {
+  display: none !important;
+}
+
+.weapon-wheel-container {
+  position: relative;
+  width: min(74vmin, 430px);
+  height: min(74vmin, 430px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: weapon-wheel-pop 0.14s cubic-bezier(0.2, 1.15, 0.35, 1) forwards;
+}
+
+@keyframes weapon-wheel-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.weapon-wheel-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.6));
+}
+
+.ww-wedge {
+  transition: transform 0.08s ease, opacity 0.1s ease;
+  transform-origin: 215px 215px;
+}
+
+.ww-wedge-path {
+  fill: rgba(16, 14, 13, 0.86);
+  stroke: rgba(253, 246, 233, 0.22);
+  stroke-width: 1.5;
+  transition: fill 0.08s ease, stroke 0.08s ease, stroke-width 0.08s ease;
+}
+
+.ww-wedge.is-active .ww-wedge-path {
+  fill: rgba(34, 28, 20, 0.92);
+  stroke: var(--ww-accent, #ffd24c);
+  stroke-width: 2.2;
+}
+
+.ww-wedge.is-hovered {
+  transform: scale(1.045);
+}
+
+.ww-wedge.is-hovered .ww-wedge-path {
+  fill: rgba(28, 25, 22, 0.96);
+  stroke: var(--ww-accent, #ffd24c);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 10px var(--ww-accent, #ffd24c));
+}
+
+.ww-wedge.is-locked .ww-wedge-path {
+  fill: rgba(12, 11, 11, 0.62);
+  stroke: rgba(148, 163, 184, 0.18);
+  stroke-dasharray: 4 3;
+}
+
+.ww-wedge.is-locked.is-hovered {
+  transform: scale(1.015);
+}
+
+.ww-wedge.is-locked.is-hovered .ww-wedge-path {
+  fill: rgba(20, 18, 18, 0.78);
+  stroke: rgba(148, 163, 184, 0.5);
+  stroke-width: 2;
+  filter: none;
+}
+
+.ww-wedge-key {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  fill: rgba(253, 246, 233, 0.65);
+  text-anchor: middle;
+}
+
+.ww-wedge-label {
+  font-family: var(--font-display, sans-serif);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  fill: #fdf6e9;
+  text-anchor: middle;
+}
+
+.ww-wedge.is-hovered .ww-wedge-label,
+.ww-wedge.is-active .ww-wedge-label {
+  fill: var(--ww-accent, #ffd24c);
+}
+
+.ww-wedge.is-locked .ww-wedge-key,
+.ww-wedge.is-locked .ww-wedge-label {
+  fill: rgba(148, 163, 184, 0.45);
+}
+
+.ww-wedge-lock {
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  fill: rgba(148, 163, 184, 0.65);
+  text-anchor: middle;
+}
+
+.ww-center-hub {
+  position: absolute;
+  width: 146px;
+  height: 146px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(22, 18, 15, 0.96), rgba(11, 10, 9, 0.98));
+  border: 2px solid var(--ww-hub-accent, #ffd24c);
+  box-shadow:
+    0 0 24px rgba(0, 0, 0, 0.75),
+    inset 0 0 18px rgba(255, 210, 76, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 12px;
+  gap: 3px;
+}
+
+.ww-hub-key {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--ww-hub-accent, #ffd24c);
+}
+
+.ww-hub-name {
+  font-family: var(--font-display, sans-serif);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  color: #fdf6e9;
+  text-transform: uppercase;
+}
+
+.ww-hub-tagline {
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: rgba(253, 246, 233, 0.76);
+  text-transform: uppercase;
+}
+
+.ww-hub-slowmo {
+  margin-top: 2px;
+  padding: 1px 6px;
+  background: rgba(56, 232, 255, 0.16);
+  border: 1px solid rgba(56, 232, 255, 0.55);
+  color: #38e8ff;
+  font-family: var(--font-mono, monospace);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.ww-cursor-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fdf6e9;
+  border: 2px solid #0f0d0c;
+  box-shadow: 0 0 10px rgba(255, 210, 76, 0.9);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.stance-active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  padding: 1px 6px;
+  background: rgba(255, 211, 42, 0.16);
+  border: 1px solid rgba(255, 211, 42, 0.65);
+  color: #ffd32a;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stance-active-badge[hidden] {
+  display: none !important;
+}
 `;
 
 export interface WaveMutatorHudInfo {
@@ -1059,6 +1524,30 @@ export class HUD {
   private staminaFillEl: HTMLElement | null = null;
   private corkPipEls: HTMLElement[] = [];
   private corkTagEl: HTMLElement | null = null;
+  private stanceActiveBadgeEl: HTMLElement | null = null;
+
+  private weaponWheelVignetteEl: HTMLElement | null = null;
+  private weaponWheelOverlayEl: HTMLElement | null = null;
+  private weaponWheelWedgeEls: SVGGElement[] = [];
+  private weaponWheelHubEl: HTMLElement | null = null;
+  private weaponWheelHubKeyEl: HTMLElement | null = null;
+  private weaponWheelHubNameEl: HTMLElement | null = null;
+  private weaponWheelHubTaglineEl: HTMLElement | null = null;
+  private weaponWheelSlowMoTagEl: HTMLElement | null = null;
+  private weaponWheelCursorDotEl: HTMLElement | null = null;
+
+  private weaponWheelOpen: boolean = false;
+  private weaponWheelIsSlowMo: boolean = false;
+  private weaponWheelUnlocked: Set<WeaponSlot> = new Set();
+  private weaponWheelActiveSlot: WeaponSlot = 'popgun';
+  private weaponWheelHoveredSlot: WeaponSlot | null = null;
+  private weaponWheelHoveredIndex: number = -1;
+  private weaponWheelCursorX: number = 0;
+  private weaponWheelCursorY: number = 0;
+
+  private damagePopupLayerEl: HTMLElement | null = null;
+  private damagePopupPool: HTMLElement[] = [];
+  private damagePopupTimers = new Map<HTMLElement, number>();
 
   private muteBtn: HTMLButtonElement | null;
   private fovSlider: HTMLInputElement | null;
@@ -1458,6 +1947,174 @@ export class HUD {
       this.bossRewardNextEl = nextEl;
       this.bossRewardProgressFillEl = progressFill;
     }
+
+    // Floating Damage Popup Layer
+    const existingPopupLayer = document.getElementById('damage-popup-layer');
+    if (existingPopupLayer) {
+      this.damagePopupLayerEl = existingPopupLayer;
+    } else {
+      const popupLayer = document.createElement('div');
+      popupLayer.id = 'damage-popup-layer';
+      popupLayer.className = 'damage-popup-layer';
+      popupLayer.setAttribute('aria-hidden', 'true');
+      this.hudOverlay.appendChild(popupLayer);
+      this.damagePopupLayerEl = popupLayer;
+    }
+
+    // Active weapon pill inside bottom-right weapon stance bar
+    if (this.weaponStanceHudEl && !document.getElementById('stance-active-badge')) {
+      const stanceRow = this.weaponStanceHudEl.querySelector('.stance-row');
+      if (stanceRow) {
+        const badge = document.createElement('span');
+        badge.id = 'stance-active-badge';
+        badge.className = 'stance-active-badge';
+        badge.hidden = true;
+        stanceRow.appendChild(badge);
+        this.stanceActiveBadgeEl = badge;
+      }
+    }
+
+    this.mountWeaponWheelElements();
+  }
+
+  private mountWeaponWheelElements(): void {
+    if (typeof document === 'undefined' || !this.hudOverlay) return;
+
+    if (!document.getElementById('weapon-wheel-vignette')) {
+      const vignette = document.createElement('div');
+      vignette.id = 'weapon-wheel-vignette';
+      vignette.className = 'weapon-wheel-vignette';
+      vignette.hidden = true;
+      vignette.setAttribute('aria-hidden', 'true');
+      this.hudOverlay.appendChild(vignette);
+      this.weaponWheelVignetteEl = vignette;
+    } else {
+      this.weaponWheelVignetteEl = document.getElementById('weapon-wheel-vignette');
+    }
+
+    const existingWheel = document.getElementById('weapon-wheel-overlay');
+    if (existingWheel) {
+      this.weaponWheelOverlayEl = existingWheel;
+      return;
+    }
+
+    const overlay = document.createElement('div');
+    overlay.id = 'weapon-wheel-overlay';
+    overlay.className = 'weapon-wheel-overlay';
+    overlay.hidden = true;
+    overlay.setAttribute('aria-hidden', 'true');
+
+    const container = document.createElement('div');
+    container.className = 'weapon-wheel-container';
+
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 430 430');
+    svg.setAttribute('class', 'weapon-wheel-svg');
+
+    const cx = 215;
+    const cy = 215;
+    const rIn = 82;
+    const rOut = 194;
+    const rText = 139;
+    const count = WEAPON_WHEEL_SLOTS.length;
+    const sector = (Math.PI * 2) / count;
+    const gap = 0.036;
+
+    this.weaponWheelWedgeEls = [];
+
+    for (let i = 0; i < count; i++) {
+      const meta = WEAPON_WHEEL_SLOTS[i];
+      const centerAngle = -Math.PI / 2 + i * sector;
+      const a0 = centerAngle - sector * 0.5 + gap * 0.5;
+      const a1 = centerAngle + sector * 0.5 - gap * 0.5;
+
+      const x0Out = cx + rOut * Math.cos(a0);
+      const y0Out = cy + rOut * Math.sin(a0);
+      const x1Out = cx + rOut * Math.cos(a1);
+      const y1Out = cy + rOut * Math.sin(a1);
+      const x1In = cx + rIn * Math.cos(a1);
+      const y1In = cy + rIn * Math.sin(a1);
+      const x0In = cx + rIn * Math.cos(a0);
+      const y0In = cy + rIn * Math.sin(a0);
+
+      const d = [
+        `M ${x0Out.toFixed(2)} ${y0Out.toFixed(2)}`,
+        `A ${rOut} ${rOut} 0 0 1 ${x1Out.toFixed(2)} ${y1Out.toFixed(2)}`,
+        `L ${x1In.toFixed(2)} ${y1In.toFixed(2)}`,
+        `A ${rIn} ${rIn} 0 0 0 ${x0In.toFixed(2)} ${y0In.toFixed(2)}`,
+        'Z',
+      ].join(' ');
+
+      const g = document.createElementNS(svgNs, 'g');
+      g.setAttribute('class', 'ww-wedge');
+      g.dataset.slot = meta.slot;
+      g.style.setProperty('--ww-accent', meta.accent);
+
+      const path = document.createElementNS(svgNs, 'path');
+      path.setAttribute('class', 'ww-wedge-path');
+      path.setAttribute('d', d);
+
+      const tx = cx + rText * Math.cos(centerAngle);
+      const ty = cy + rText * Math.sin(centerAngle);
+
+      const keyText = document.createElementNS(svgNs, 'text');
+      keyText.setAttribute('class', 'ww-wedge-key');
+      keyText.setAttribute('x', tx.toFixed(1));
+      keyText.setAttribute('y', (ty - 10).toFixed(1));
+      keyText.textContent = meta.keyLabel;
+
+      const labelText = document.createElementNS(svgNs, 'text');
+      labelText.setAttribute('class', 'ww-wedge-label');
+      labelText.setAttribute('x', tx.toFixed(1));
+      labelText.setAttribute('y', (ty + 5).toFixed(1));
+      labelText.textContent = meta.name.split(' ').slice(-1)[0];
+
+      const lockText = document.createElementNS(svgNs, 'text');
+      lockText.setAttribute('class', 'ww-wedge-lock');
+      lockText.setAttribute('x', tx.toFixed(1));
+      lockText.setAttribute('y', (ty + 19).toFixed(1));
+      lockText.textContent = 'LOCKED';
+      lockText.setAttribute('visibility', 'hidden');
+
+      g.append(path, keyText, labelText, lockText);
+      svg.appendChild(g);
+      this.weaponWheelWedgeEls.push(g);
+    }
+
+    const hub = document.createElement('div');
+    hub.className = 'ww-center-hub';
+
+    const hubKey = document.createElement('div');
+    hubKey.className = 'ww-hub-key';
+
+    const hubName = document.createElement('div');
+    hubName.className = 'ww-hub-name';
+
+    const hubTagline = document.createElement('div');
+    hubTagline.className = 'ww-hub-tagline';
+
+    const slowMoTag = document.createElement('div');
+    slowMoTag.className = 'ww-hub-slowmo';
+    slowMoTag.textContent = '0.22x SLOW-MO';
+    slowMoTag.hidden = true;
+
+    hub.append(hubKey, hubName, hubTagline, slowMoTag);
+
+    const cursorDot = document.createElement('div');
+    cursorDot.className = 'ww-cursor-dot';
+
+    container.append(svg, hub, cursorDot);
+    overlay.appendChild(container);
+    this.hudOverlay.appendChild(overlay);
+
+    this.weaponWheelOverlayEl = overlay;
+    this.weaponWheelHubEl = hub;
+    this.weaponWheelHubKeyEl = hubKey;
+    this.weaponWheelHubNameEl = hubName;
+    this.weaponWheelHubTaglineEl = hubTagline;
+    this.weaponWheelSlowMoTagEl = slowMoTag;
+    this.weaponWheelCursorDotEl = cursorDot;
   }
 
   private detectTouchDevice(): boolean {
@@ -1549,6 +2206,7 @@ export class HUD {
       this.updateStragglerIndicators([], 0);
       this.showBossIntroOverlay(false);
       this.showBossRewardOverlay(false);
+      this.closeWeaponWheel();
       if (this.bossOffscreenIndicatorEl) {
         this.bossOffscreenIndicatorEl.hidden = true;
       }
@@ -2276,7 +2934,12 @@ export class HUD {
   }
 
   public showHitmarker(kind: HitFeedbackKind = 'normal'): void {
-    const isBig = kind === 'kill' || kind === 'bank_kill' || kind === 'parry';
+    const isBig =
+      kind === 'kill' ||
+      kind === 'bank_kill' ||
+      kind === 'parry' ||
+      kind === 'headshot' ||
+      kind === 'weakpoint';
     this.pulseCrosshairBloom(isBig ? 9 : 6, isBig ? 'kill' : 'hit');
     if (this.hitmarkerTimeoutId !== null) {
       window.clearTimeout(this.hitmarkerTimeoutId);
@@ -2290,7 +2953,102 @@ export class HUD {
     this.hitmarkerTimeoutId = window.setTimeout(() => {
       this.hitmarker.classList.remove('show');
       this.hitmarkerTimeoutId = null;
-    }, 150);
+    }, 160);
+  }
+
+  public spawnDamagePopup(
+    screenX: number,
+    screenY: number,
+    damage: number,
+    opts?: DamagePopupOptions
+  ): void {
+    if (!this.damagePopupLayerEl || typeof document === 'undefined') return;
+
+    const isHeadshot = Boolean(opts?.isHeadshot);
+    const isWeakpoint = Boolean(opts?.isWeakpoint);
+    const isRebound = Boolean(opts?.isRebound);
+    const bounceCount = opts?.bounceCount ?? 0;
+    const isKill = Boolean(opts?.isKill);
+    const isFreeze = Boolean(opts?.isFreeze);
+    const roundedDamage = Math.max(0, Math.round(damage));
+
+    let label: string;
+    if (isFreeze && roundedDamage <= 0) {
+      label = 'FROZEN!';
+    } else if (isHeadshot) {
+      label = roundedDamage > 0 ? `${roundedDamage} HEADSHOT!` : 'HEADSHOT!';
+    } else if (isWeakpoint) {
+      label = roundedDamage > 0 ? `${roundedDamage} WEAKPOINT!` : '2.0x WEAKPOINT!';
+    } else if (isRebound) {
+      label =
+        bounceCount > 1
+          ? `${roundedDamage} BANK x${bounceCount}!`
+          : `${roundedDamage} BANK!`;
+    } else if (isFreeze) {
+      label = `${roundedDamage} FROZEN!`;
+    } else {
+      label = `${roundedDamage}`;
+    }
+
+    let popup = this.damagePopupPool.find((el) => el.hidden);
+    if (!popup) {
+      if (this.damagePopupPool.length >= MAX_DAMAGE_POPUPS) {
+        popup = this.damagePopupPool.shift()!;
+        const oldTimer = this.damagePopupTimers.get(popup);
+        if (oldTimer !== undefined) {
+          window.clearTimeout(oldTimer);
+          this.damagePopupTimers.delete(popup);
+        }
+        this.damagePopupPool.push(popup);
+      } else {
+        popup = document.createElement('div');
+        this.damagePopupLayerEl.appendChild(popup);
+        this.damagePopupPool.push(popup);
+      }
+    }
+
+    const jitterX = (Math.random() - 0.5) * 26;
+    const jitterY = (Math.random() - 0.5) * 12;
+    const useNormalized =
+      screenX >= 0 && screenX <= 1 && screenY >= 0 && screenY <= 1;
+
+    if (useNormalized) {
+      const clampedX = Math.max(0.06, Math.min(0.94, screenX));
+      const clampedY = Math.max(0.08, Math.min(0.88, screenY));
+      popup.style.left = `calc(${(clampedX * 100).toFixed(2)}% + ${jitterX.toFixed(1)}px)`;
+      popup.style.top = `calc(${(clampedY * 100).toFixed(2)}% + ${jitterY.toFixed(1)}px)`;
+    } else {
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+      const px = Math.max(36, Math.min(vw - 36, screenX + jitterX));
+      const py = Math.max(36, Math.min(vh - 36, screenY + jitterY));
+      popup.style.left = `${px.toFixed(1)}px`;
+      popup.style.top = `${py.toFixed(1)}px`;
+    }
+
+    popup.textContent = label;
+    popup.hidden = false;
+    popup.className = 'damage-popup';
+    if (isHeadshot) popup.classList.add('is-headshot');
+    if (isWeakpoint) popup.classList.add('is-weakpoint');
+    if (isRebound) popup.classList.add('is-rebound');
+    if (isFreeze) popup.classList.add('is-freeze');
+    if (isKill) popup.classList.add('is-kill');
+
+    // Force animation restart for pooled element reuse
+    void popup.offsetWidth;
+
+    const prevTimer = this.damagePopupTimers.get(popup);
+    if (prevTimer !== undefined) {
+      window.clearTimeout(prevTimer);
+    }
+    const targetPopup = popup;
+    const timerId = window.setTimeout(() => {
+      targetPopup.hidden = true;
+      targetPopup.className = 'damage-popup';
+      this.damagePopupTimers.delete(targetPopup);
+    }, 650);
+    this.damagePopupTimers.set(targetPopup, timerId);
   }
 
   public flashDamage(isRushDamage: boolean = false): void {
@@ -2811,6 +3569,163 @@ export class HUD {
     }
     this.stanceShivEl?.classList.toggle('active', slot === 'shiv');
     this.quickShivPillEl?.classList.toggle('ready', quickShivReady);
+
+    if (this.stanceActiveBadgeEl) {
+      const meta = WEAPON_WHEEL_SLOTS.find((w) => w.slot === slot);
+      const showExtendedBadge =
+        slot === 'scatter' || slot === 'seltzer' || slot === 'archangel';
+      if (showExtendedBadge && meta) {
+        this.stanceActiveBadgeEl.hidden = false;
+        this.stanceActiveBadgeEl.textContent = `${meta.keyLabel} ${meta.name}`;
+        this.stanceActiveBadgeEl.style.borderColor = meta.accent;
+        this.stanceActiveBadgeEl.style.color = meta.accent;
+      } else {
+        this.stanceActiveBadgeEl.hidden = true;
+      }
+    }
+  }
+
+  public isWeaponWheelOpen(): boolean {
+    return this.weaponWheelOpen;
+  }
+
+  public openWeaponWheel(
+    unlockedSlots: Set<WeaponSlot>,
+    activeSlot: WeaponSlot,
+    isSlowMo: boolean
+  ): void {
+    this.mountWeaponWheelElements();
+    this.weaponWheelOpen = true;
+    this.weaponWheelIsSlowMo = Boolean(isSlowMo);
+    this.weaponWheelUnlocked = new Set(unlockedSlots);
+    this.weaponWheelActiveSlot = activeSlot;
+    this.weaponWheelHoveredSlot = null;
+    this.weaponWheelHoveredIndex = -1;
+    this.weaponWheelCursorX = 0;
+    this.weaponWheelCursorY = 0;
+
+    if (this.weaponWheelOverlayEl) {
+      this.weaponWheelOverlayEl.hidden = false;
+      this.weaponWheelOverlayEl.setAttribute('aria-hidden', 'false');
+    }
+    if (this.weaponWheelVignetteEl) {
+      this.weaponWheelVignetteEl.hidden = false;
+      this.weaponWheelVignetteEl.classList.add('is-open');
+      this.weaponWheelVignetteEl.classList.toggle('is-slowmo', this.weaponWheelIsSlowMo);
+    }
+    if (this.weaponWheelSlowMoTagEl) {
+      this.weaponWheelSlowMoTagEl.hidden = !this.weaponWheelIsSlowMo;
+    }
+
+    this.refreshWeaponWheelVisuals();
+  }
+
+  public updateWeaponWheelCursor(dx: number, dy: number): WeaponSlot | null {
+    if (!this.weaponWheelOpen) return null;
+    if (Number.isFinite(dx)) {
+      this.weaponWheelCursorX += dx;
+    }
+    if (Number.isFinite(dy)) {
+      this.weaponWheelCursorY += dy;
+    }
+
+    const dist = Math.hypot(this.weaponWheelCursorX, this.weaponWheelCursorY);
+    if (dist > WHEEL_CURSOR_CLAMP_PX) {
+      const scale = WHEEL_CURSOR_CLAMP_PX / dist;
+      this.weaponWheelCursorX *= scale;
+      this.weaponWheelCursorY *= scale;
+    }
+
+    if (dist < WHEEL_CENTER_DEADZONE_PX) {
+      this.weaponWheelHoveredIndex = -1;
+      this.weaponWheelHoveredSlot = null;
+    } else {
+      const angle = Math.atan2(this.weaponWheelCursorY, this.weaponWheelCursorX);
+      const count = WEAPON_WHEEL_SLOTS.length;
+      const sector = (Math.PI * 2) / count;
+      const rel =
+        (((angle - (-Math.PI / 2) + sector * 0.5) % (Math.PI * 2)) + Math.PI * 2) %
+        (Math.PI * 2);
+      const idx = Math.floor(rel / sector) % count;
+      this.weaponWheelHoveredIndex = idx;
+      const candidate = WEAPON_WHEEL_SLOTS[idx].slot;
+      this.weaponWheelHoveredSlot = this.weaponWheelUnlocked.has(candidate)
+        ? candidate
+        : null;
+    }
+
+    this.refreshWeaponWheelVisuals();
+    return this.weaponWheelHoveredSlot;
+  }
+
+  public closeWeaponWheel(): WeaponSlot | null {
+    if (!this.weaponWheelOpen) return null;
+    const selected = this.weaponWheelHoveredSlot;
+    this.weaponWheelOpen = false;
+    this.weaponWheelIsSlowMo = false;
+    this.weaponWheelHoveredSlot = null;
+    this.weaponWheelHoveredIndex = -1;
+    this.weaponWheelCursorX = 0;
+    this.weaponWheelCursorY = 0;
+
+    if (this.weaponWheelOverlayEl) {
+      this.weaponWheelOverlayEl.hidden = true;
+      this.weaponWheelOverlayEl.setAttribute('aria-hidden', 'true');
+    }
+    if (this.weaponWheelVignetteEl) {
+      this.weaponWheelVignetteEl.hidden = true;
+      this.weaponWheelVignetteEl.classList.remove('is-open', 'is-slowmo');
+    }
+    return selected;
+  }
+
+  private refreshWeaponWheelVisuals(): void {
+    for (let i = 0; i < this.weaponWheelWedgeEls.length; i++) {
+      const wedge = this.weaponWheelWedgeEls[i];
+      const meta = WEAPON_WHEEL_SLOTS[i];
+      const unlocked = this.weaponWheelUnlocked.has(meta.slot);
+      const isHovered = i === this.weaponWheelHoveredIndex;
+      const isActive = meta.slot === this.weaponWheelActiveSlot;
+
+      wedge.classList.toggle('is-locked', !unlocked);
+      wedge.classList.toggle('is-hovered', isHovered);
+      wedge.classList.toggle('is-active', isActive);
+
+      const lockEl = wedge.querySelector('.ww-wedge-lock');
+      if (lockEl) {
+        lockEl.setAttribute('visibility', unlocked ? 'hidden' : 'visible');
+      }
+    }
+
+    const displayIdx =
+      this.weaponWheelHoveredIndex >= 0
+        ? this.weaponWheelHoveredIndex
+        : WEAPON_WHEEL_SLOTS.findIndex((w) => w.slot === this.weaponWheelActiveSlot);
+    const meta = WEAPON_WHEEL_SLOTS[displayIdx >= 0 ? displayIdx : 0];
+    const displayUnlocked = this.weaponWheelUnlocked.has(meta.slot);
+
+    if (this.weaponWheelHubEl) {
+      this.weaponWheelHubEl.style.setProperty(
+        '--ww-hub-accent',
+        displayUnlocked ? meta.accent : '#64748b'
+      );
+    }
+    if (this.weaponWheelHubKeyEl) {
+      this.weaponWheelHubKeyEl.textContent = displayUnlocked
+        ? `${meta.keyLabel} ${meta.slot === this.weaponWheelActiveSlot && this.weaponWheelHoveredIndex < 0 ? 'EQUIPPED' : 'UNLOCKED'}`
+        : `${meta.keyLabel} LOCKED`;
+    }
+    if (this.weaponWheelHubNameEl) {
+      this.weaponWheelHubNameEl.textContent = meta.name;
+    }
+    if (this.weaponWheelHubTaglineEl) {
+      this.weaponWheelHubTaglineEl.textContent = displayUnlocked
+        ? meta.tagline
+        : meta.lockHint;
+    }
+    if (this.weaponWheelCursorDotEl) {
+      this.weaponWheelCursorDotEl.style.transform = `translate(calc(-50% + ${this.weaponWheelCursorX.toFixed(1)}px), calc(-50% + ${this.weaponWheelCursorY.toFixed(1)}px))`;
+    }
   }
 
   public updateMetaShortcuts(

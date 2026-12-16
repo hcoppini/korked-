@@ -26,9 +26,12 @@ import { MultiplayerController } from './multiplayer/MultiplayerController.js';
 import { MultiplayerUI } from './ui/MultiplayerUI.js';
 import {
   MP_MODE_META,
+  type HeadwearId,
   type MpMapId,
   type MpRoomSnapshot,
   type MpSpawnAssignment,
+  type MpWardrobeSync,
+  type PlumageId,
 } from '../shared/MultiplayerTypes.js';
 import { Player } from './entities/Player.js';
 import { Bot, type ThermalHighlightState } from './entities/Bot.js';
@@ -45,6 +48,13 @@ import {
   createPlayerWorldModel,
   type PlayerWorldModelHandle,
 } from './combat/WeaponViewmodel.js';
+import { BossArenaEffects } from './world/BossArenaEffects.js';
+import {
+  isBrokenHaloUnlocked,
+  triggerArchangelKillShockwave,
+  triggerGlacierShatter as triggerBossGlacierShatter,
+  unlockBrokenHalo,
+} from './combat/BossDropAbilities.js';
 import {
   HUD,
   type BossHudIndicator,
@@ -69,6 +79,8 @@ import {
   type FizzPerkId,
   type GameMode,
   type GameScreen,
+  type HitFeedbackKind,
+  type HitMeta,
   type KillSource,
   type PopgunVariantId,
   type ProjectileTarget,
@@ -491,6 +503,9 @@ export class GameApp {
   private botSerial = 0;
   private hitStopTimer = 0;
   private lastFocusTimeScale = 1.0;
+  private weaponWheelTimeScale = 1.0;
+  private weaponWheelTriggerKey: 'KeyQ' | 'Tab' | null = null;
+  private readonly bossArenaEffects = new BossArenaEffects();
   private lastTime = 0;
   private dioramaAngle = 0.4;
   private canalWadeSplashTimer = 0;
@@ -721,7 +736,9 @@ export class GameApp {
       viewmodel: this.viewmodel,
       callbacks: {
         onFireCork: (origin, dir, mode) => {
-          this.hud.pulseCrosshairBloom(mode === 'railgun' ? 12 : 7);
+          this.hud.pulseCrosshairBloom(
+            mode === 'railgun' || mode === 'archangel' ? 12 : 7
+          );
           this.spawnPlayerCork(origin, dir, mode);
         },
         onToothpickStab: (origin, dir, isWhirlwind) => {
@@ -1249,7 +1266,7 @@ export class GameApp {
         onNicknameChange: (name) => {
           this.mpNickname = name;
           this.writeStorage(MP_NICKNAME_STORAGE_KEY, name);
-          this.mpController.updateIdentity(name, this.wardrobeLoadout);
+          this.mpController.updateIdentity(name, this.getMpWardrobeSync());
         },
         onRefreshRooms: () => this.mpController.requestRoomList(),
         onJoinByCode: (code) => this.mpController.joinRoomByCode(code),
@@ -1271,9 +1288,35 @@ export class GameApp {
         onStartMatch: () => this.mpController.startMatch(),
         onRematch: () => this.mpController.rematch(),
         onReturnLobby: () => this.mpController.returnToLobby(),
+        onCustomizationChange: (mpWardrobe) => {
+          const mergedLoadout: WardrobeLoadout = {
+            ...this.wardrobeLoadout,
+            popgun: (mpWardrobe.popgun || this.wardrobeLoadout.popgun) as PopgunVariantId,
+            shiv: (mpWardrobe.shiv || this.wardrobeLoadout.shiv) as ShivVariantId,
+            plumage: mpWardrobe.plumage ?? this.wardrobeLoadout.plumage,
+            headwear: mpWardrobe.headwear ?? this.wardrobeLoadout.headwear,
+          };
+          this.applyWardrobeLoadout(mergedLoadout, true);
+          this.mpController.updateIdentity(this.mpNickname, this.getMpWardrobeSync());
+        },
       },
       this.mpNickname
     );
+
+    this.mpUI.setArchangelUnlocked(this.archangelBeaten || isBrokenHaloUnlocked());
+    {
+      const mpSaved = this.mpUI.getWardrobe();
+      if (mpSaved.plumage || mpSaved.headwear) {
+        this.applyWardrobeLoadout(
+          {
+            ...this.wardrobeLoadout,
+            plumage: mpSaved.plumage ?? this.wardrobeLoadout.plumage,
+            headwear: mpSaved.headwear ?? this.wardrobeLoadout.headwear,
+          },
+          false
+        );
+      }
+    }
 
     this.mpController = new MultiplayerController(this.renderer.scene, {
       onConnectionStatus: (status, detail) => {
@@ -1346,6 +1389,23 @@ export class GameApp {
         audioSynth.playToothpickStab();
         this.particles.emitFeatherBurst(new THREE.Vector3(ev.x, ev.y, ev.z), 6, 0xf5cd79);
       },
+      onDamageEvent: (ev) => {
+        const localId = this.mpController.getLocalPlayerId();
+        if (ev.attackerId === localId) {
+          this.mpUI.showDamageToast(ev.damage, ev.isHeadshot, ev.bounceCount);
+          this.hud.showHitmarker(ev.isHeadshot || ev.bounceCount > 0 ? 'bank_kill' : 'normal');
+        } else if (ev.victimId === localId) {
+          audioSynth.playPlayerHurt();
+          this.hud.flashDamage();
+        }
+      },
+      onLocalHpChange: (hp, maxHp) => {
+        if (!this.isMultiplayerSession) return;
+        const maxDisplay = 3;
+        const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
+        this.player.feathers = hp > 0 ? Math.max(1, Math.ceil(ratio * maxDisplay)) : 0;
+        this.hud.updateFeathers(this.player.feathers, maxDisplay);
+      },
       onKillEvent: (ev, room) => {
         this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
         const hitPos = new THREE.Vector3(ev.hitX, ev.hitY, ev.hitZ);
@@ -1353,11 +1413,12 @@ export class GameApp {
 
         const localId = this.mpController.getLocalPlayerId();
         const tag =
-          ev.source === 'ricochet'
+          this.mpUI.formatKillTags(ev) ||
+          (ev.source === 'ricochet'
             ? `BANK SHOT (${ev.bounceCount}x)`
             : ev.source === 'toothpick'
               ? 'SHIV'
-              : 'CORK';
+              : 'CORK');
         this.hud.showKillNotification(
           `${ev.killerName} [${tag}] ${ev.victimName}`,
           ev.source === 'ricochet' ? 'ricochet' : ev.source === 'toothpick' ? 'toothpick' : 'direct'
@@ -1401,18 +1462,96 @@ export class GameApp {
       },
     });
 
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'Tab' && this.isMultiplayerSession && this.screen === 'playing') {
-        e.preventDefault();
-        this.mpUI.setScoreboardVisible(true, this.mpController.getRoom());
-      }
-    });
-    window.addEventListener('keyup', (e) => {
-      if (e.code === 'Tab' && this.isMultiplayerSession) {
-        this.mpUI.setScoreboardVisible(false, this.mpController.getRoom());
-      }
-    });
+    window.addEventListener('keydown', this.handleWeaponWheelKeyDown);
+    window.addEventListener('keyup', this.handleWeaponWheelKeyUp);
+    window.addEventListener('blur', this.handleWeaponWheelBlur);
   }
+
+  private canOpenWeaponWheel(): boolean {
+    return (
+      this.screen === 'playing' &&
+      !this.isGameOver &&
+      !this.isAwaitingPerkPick &&
+      !this.introFlyInActive &&
+      !this.worldTransitionActive &&
+      !this.bossIntroActive &&
+      !this.bossRewardActive
+    );
+  }
+
+  private openWeaponWheelForKey(key: 'KeyQ' | 'Tab'): void {
+    if (!this.canOpenWeaponWheel()) return;
+    if (key === 'KeyQ') {
+      this.input.consumeKeyPress('KeyQ');
+    }
+    if (this.hud.isWeaponWheelOpen()) return;
+    this.weaponWheelTriggerKey = key;
+    const unlocked = new Set<WeaponSlot>(this.player.unlockedBottles);
+    unlocked.add('shiv');
+    this.hud.openWeaponWheel(
+      unlocked,
+      this.player.weaponSlot,
+      !this.isMultiplayerSession
+    );
+  }
+
+  private closeAndEquipWeaponWheel(): void {
+    this.weaponWheelTriggerKey = null;
+    const selected = this.hud.closeWeaponWheel();
+    if (selected !== null && this.player.selectWeaponSlot(selected)) {
+      this.hud.updateWeaponStance(
+        this.player.weaponSlot,
+        this.player.quickShivReady,
+        this.player.unlockedBottles
+      );
+      audioSynth.playPerkSelect();
+    }
+  }
+
+  private readonly handleWeaponWheelKeyDown = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLElement && e.target.isContentEditable)
+    ) {
+      return;
+    }
+
+    if (e.code === 'Tab' && this.screen === 'playing') {
+      e.preventDefault();
+      if (this.isMultiplayerSession) {
+        this.mpUI.setScoreboardVisible(true, this.mpController.getRoom());
+      } else if (!e.repeat) {
+        this.openWeaponWheelForKey('Tab');
+      }
+      return;
+    }
+
+    if (e.code === 'KeyQ' && !e.repeat && this.screen === 'playing') {
+      this.openWeaponWheelForKey('KeyQ');
+    }
+  };
+
+  private readonly handleWeaponWheelKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === 'Tab' && this.isMultiplayerSession) {
+      this.mpUI.setScoreboardVisible(false, this.mpController.getRoom());
+    }
+    if (
+      (e.code === 'KeyQ' || e.code === 'Tab') &&
+      this.hud.isWeaponWheelOpen() &&
+      (e.code === this.weaponWheelTriggerKey ||
+        (!this.input.isKeyDown('KeyQ') && !this.input.isKeyDown('Tab')))
+    ) {
+      this.closeAndEquipWeaponWheel();
+    }
+  };
+
+  private readonly handleWeaponWheelBlur = (): void => {
+    if (this.hud.isWeaponWheelOpen()) {
+      this.closeAndEquipWeaponWheel();
+    }
+  };
 
   private syncPlayerModelVisibility(): void {
     const isArchangelCutscene =
@@ -1445,6 +1584,11 @@ export class GameApp {
     this.screen = next;
     this.syncPlayerModelVisibility();
     if (next !== 'playing') {
+      if (this.hud.isWeaponWheelOpen()) {
+        this.weaponWheelTriggerKey = null;
+        this.hud.closeWeaponWheel();
+      }
+      this.weaponWheelTimeScale = 1.0;
       if (this.input.isTouchDevice()) {
         this.input.setTouchGameplayActive(false);
       }
@@ -1459,6 +1603,8 @@ export class GameApp {
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.clearArenaEntities();
+    this.bossArenaEffects.setMode('none', this.renderer.scene);
+    this.player.setGroundFrictionMultiplier(1.0);
     this.resetEnvironmentFreezeEffects();
     this.equippedPerks = [];
     this.activePerks = [];
@@ -1539,12 +1685,28 @@ export class GameApp {
     }
   }
 
+  private getMpWardrobeSync(): MpWardrobeSync {
+    const mpSaved = this.mpUI?.getWardrobe();
+    const archangelUnlocked = this.archangelBeaten || isBrokenHaloUnlocked();
+    const rawHeadwear = mpSaved?.headwear ?? this.wardrobeLoadout.headwear ?? 'none';
+    const headwear: HeadwearId =
+      rawHeadwear === 'broken_halo' && !archangelUnlocked ? 'none' : rawHeadwear;
+    return {
+      popgun: mpSaved?.popgun || this.wardrobeLoadout.popgun,
+      shiv: mpSaved?.shiv || this.wardrobeLoadout.shiv,
+      wingBling: this.wardrobeLoadout.wingBling,
+      plumage: mpSaved?.plumage ?? this.wardrobeLoadout.plumage ?? 'street_grey',
+      headwear,
+    };
+  }
+
   private openMultiplayerBrowser(): void {
     audioSynth.unlock();
     this.releasePointerLockSafe();
+    this.mpUI.setArchangelUnlocked(this.archangelBeaten || isBrokenHaloUnlocked());
     this.mpUI.showBrowser();
     this.setScreen('mp_browser');
-    this.mpController.connect(this.mpNickname, this.wardrobeLoadout);
+    this.mpController.connect(this.mpNickname, this.getMpWardrobeSync());
   }
 
   private closeMultiplayerBrowser(): void {
@@ -1719,14 +1881,33 @@ export class GameApp {
     const isValidWingBling = (id: unknown): id is WingBlingId =>
       typeof id === 'string' &&
       WARDROBE_CATALOG.some((item) => item.category === 'wingBling' && item.id === id);
+    const validPlumages: readonly PlumageId[] = [
+      'street_grey',
+      'ivory_dove',
+      'paris_indigo',
+      'nicobar_prism',
+      'obsidian_crow',
+    ];
+    const validHeadwears: readonly HeadwearId[] = ['none', 'beret', 'crown', 'broken_halo'];
+    const isValidPlumage = (id: unknown): id is PlumageId =>
+      typeof id === 'string' && (validPlumages as readonly string[]).includes(id);
+    const isValidHeadwear = (id: unknown): id is HeadwearId =>
+      typeof id === 'string' && (validHeadwears as readonly string[]).includes(id);
 
-    return {
+    const validated: WardrobeLoadout = {
       popgun: isValidPopgun(raw?.popgun) ? raw.popgun : DEFAULT_WARDROBE_LOADOUT.popgun,
       shiv: isValidShiv(raw?.shiv) ? raw.shiv : DEFAULT_WARDROBE_LOADOUT.shiv,
       wingBling: isValidWingBling(raw?.wingBling)
         ? raw.wingBling
         : DEFAULT_WARDROBE_LOADOUT.wingBling,
     };
+    if (isValidPlumage(raw?.plumage)) {
+      validated.plumage = raw.plumage;
+    }
+    if (isValidHeadwear(raw?.headwear)) {
+      validated.headwear = raw.headwear;
+    }
+    return validated;
   }
 
   private loadWardrobeLoadout(): { loadout: WardrobeLoadout; migratedFromLegacy: boolean } {
@@ -2261,13 +2442,13 @@ export class GameApp {
     this.prismUnlocked = prismUnlocked;
     this.archangelBeaten = archangelBeaten;
     if (this.glacierUnlocked) {
-      this.player.unlockedBottles.add('glacier');
-    }
-    if (this.glacierUnlocked) {
-      this.player.unlockedBottles.add('glacier');
+      this.player.unlockWeapon('glacier');
     }
     if (this.prismUnlocked) {
-      this.player.unlockedBottles.add('prism');
+      this.player.unlockWeapon('prism');
+    }
+    if (this.archangelBeaten || isBrokenHaloUnlocked()) {
+      this.player.unlockWeapon('archangel');
     }
     this.unlockedWorlds = Array.from(unlocked);
     if (!this.unlockedWorlds.includes(this.selectedStartWorld)) {
@@ -3021,6 +3202,8 @@ export class GameApp {
 
     this.warmupBankMarker.visible = false;
     this.resetWaveMutator();
+    this.bossArenaEffects.setMode('none', this.renderer.scene);
+    this.player.setGroundFrictionMultiplier(1.0);
     for (const boss of this.activeBosses) boss.dispose();
     this.activeBosses.length = 0;
     this.handledDeadBossIds.clear();
@@ -3419,6 +3602,15 @@ export class GameApp {
     this.activeBosses.push(boss);
     this.waveBossInitialCount += 1;
     this.waveBossTotalMaxHp += boss.maxHp;
+
+    if (breed === 'ice_pigeon') {
+      this.bossArenaEffects.setMode('ice_freeze', this.renderer.scene);
+    } else if (breed === 'nicobar_prism') {
+      this.bossArenaEffects.setMode('nicobar_prism', this.renderer.scene);
+    } else if (breed === 'archangel') {
+      this.bossArenaEffects.setMode('archangel_divine', this.renderer.scene);
+    }
+
     return boss;
   }
 
@@ -3566,6 +3758,10 @@ export class GameApp {
         this.activeBosses.splice(i, 1);
       }
     }
+    if (this.activeBosses.length === 0) {
+      this.bossArenaEffects.setMode('none', this.renderer.scene);
+      this.player.setGroundFrictionMultiplier(1.0);
+    }
   }
 
   private onBossKilledEffects(boss: BossBot, at: THREE.Vector3): void {
@@ -3576,12 +3772,17 @@ export class GameApp {
     this.particles.emitFeatherBurst(at, 28, 0xffd32a);
     this.particles.emitBreadcrumbBurst(at, 18);
 
+    if (this.getAliveBossCount() === 0) {
+      this.bossArenaEffects.setMode('none', this.renderer.scene);
+      this.player.setGroundFrictionMultiplier(1.0);
+    }
+
     if (boss.breed === 'ice_pigeon') {
       if (!this.glacierUnlocked) {
         this.glacierUnlocked = true;
         this.saveMetaProgress();
       }
-      this.player.unlockedBottles.add('glacier');
+      this.player.unlockWeapon('glacier');
       this.player.selectWeaponSlot('glacier');
       this.hud.updateWeaponStance(
         this.player.weaponSlot,
@@ -3589,13 +3790,13 @@ export class GameApp {
         this.player.unlockedBottles
       );
       audioSynth.playSignJackpotDing();
-      this.showStatusBanner('[2] GLACIER CUVÉE UNLOCKED!', 2600);
+      this.showStatusBanner('[4] GLACIER ICE UNLOCKED!', 2600);
     } else if (boss.breed === 'nicobar_prism') {
       if (!this.prismUnlocked) {
         this.prismUnlocked = true;
         this.saveMetaProgress();
       }
-      this.player.unlockedBottles.add('prism');
+      this.player.unlockWeapon('prism');
       this.player.selectWeaponSlot('prism');
       this.hud.updateWeaponStance(
         this.player.weaponSlot,
@@ -3603,8 +3804,24 @@ export class GameApp {
         this.player.unlockedBottles
       );
       audioSynth.playSignJackpotDing();
-      this.showStatusBanner('[3] PRISM ROYALE CUVÉE UNLOCKED!', 2600);
+      this.showStatusBanner('[5] NICOBAR PRISM UNLOCKED!', 2600);
     } else if (boss.breed === 'archangel') {
+      this.archangelBeaten = true;
+      this.player.unlockWeapon('archangel');
+      this.player.selectWeaponSlot('archangel');
+      this.hud.updateWeaponStance(
+        this.player.weaponSlot,
+        this.player.quickShivReady,
+        this.player.unlockedBottles
+      );
+      unlockBrokenHalo(() => {
+        this.showStatusBanner(
+          '[6] ARCHANGEL HALO + BROKEN HALO COSMETIC UNLOCKED!',
+          3200
+        );
+      });
+      this.mpUI?.setArchangelUnlocked(true);
+      this.saveMetaProgress();
       // Massive golden feather celebration fountain
       this.particles.emitFeatherBurst(at, 64, 0xffd32a);
       this.particles.emitBreadcrumbBurst(at, 36);
@@ -3708,7 +3925,15 @@ export class GameApp {
   private spawnPlayerCork(
     origin: THREE.Vector3,
     direction: THREE.Vector3,
-    mode: 'snap' | 'railgun' | 'classic'
+    mode:
+      | 'snap'
+      | 'railgun'
+      | 'classic'
+      | 'scatter'
+      | 'seltzer'
+      | 'glacier'
+      | 'prism'
+      | 'archangel'
   ): void {
     if (this.isMultiplayerSession) {
       const room = this.mpController.getRoom();
@@ -3735,12 +3960,22 @@ export class GameApp {
       this.restorePlayerAmmoAfterBossIntro();
       return;
     }
-    if (mode === 'railgun') {
+    if (mode === 'railgun' || mode === 'archangel') {
       audioSynth.playRailgunFire();
     }
 
-    if (this.player.weaponSlot === 'glacier') {
-      if (mode === 'snap') {
+    if (mode === 'scatter') {
+      this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'scatter_pellet', false);
+      return;
+    }
+
+    if (mode === 'seltzer') {
+      this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'seltzer_burst', false);
+      return;
+    }
+
+    if (mode === 'glacier' || this.player.weaponSlot === 'glacier') {
+      if (mode === 'glacier' || mode === 'snap') {
         this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'glacier_cryo', false);
         return;
       }
@@ -3759,8 +3994,8 @@ export class GameApp {
       }
     }
 
-    if (this.player.weaponSlot === 'prism') {
-      if (mode === 'snap') {
+    if (mode === 'prism' || this.player.weaponSlot === 'prism') {
+      if (mode === 'prism' || mode === 'snap') {
         const fanAnglesDeg = [-5.5, 0, 5.5];
         for (let i = 0; i < fanAnglesDeg.length; i++) {
           const fanDir = direction.clone();
@@ -3788,24 +4023,43 @@ export class GameApp {
       }
     }
 
+    if (mode === 'archangel' || this.player.weaponSlot === 'archangel') {
+      this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'archangel_beam', false);
+      return;
+    }
+
     this.spawnSinglePlayerCork(origin, direction, mode, false);
   }
 
   private spawnSinglePlayerCork(
     origin: THREE.Vector3,
     direction: THREE.Vector3,
-    mode: 'snap' | 'railgun' | 'classic' | 'glacier_cryo' | 'prism_beam',
+    mode:
+      | 'snap'
+      | 'railgun'
+      | 'classic'
+      | 'scatter_pellet'
+      | 'seltzer_burst'
+      | 'glacier_cryo'
+      | 'prism_beam'
+      | 'archangel_beam',
     isHoming: boolean
   ): void {
     // Player.tryShoot already fans snapPopSpreadCount calls to onFireCork without extra Fizz cost.
     const snapMaxBounces =
       mode === 'snap'
         ? GameConfig.combat.snapPopMaxBounces + this.player.weaponUpgrades.snapPopBonusBounces
-        : mode === 'glacier_cryo' || mode === 'prism_beam'
+        : mode === 'glacier_cryo' || mode === 'prism_beam' || mode === 'archangel_beam'
           ? (this.hasPerk('pinball_wizard') ? 8 : 3 + this.player.weaponUpgrades.snapPopBonusBounces)
-          : undefined;
+          : mode === 'scatter_pellet'
+            ? 2 + this.player.weaponUpgrades.snapPopBonusBounces
+            : mode === 'seltzer_burst'
+              ? 1 + this.player.weaponUpgrades.snapPopBonusBounces
+              : undefined;
     const hasPinball = this.hasPerk('pinball_wizard');
-    const hasDrill = mode === 'railgun' && this.hasPerk('corkscrew_drill');
+    const hasDrill =
+      (mode === 'railgun' || mode === 'archangel_beam') &&
+      this.hasPerk('corkscrew_drill');
 
     let cork!: CorkProjectile;
     cork = new CorkProjectile(
@@ -3818,12 +4072,17 @@ export class GameApp {
         mode,
         maxBounces: snapMaxBounces,
         pinballGrowth: hasPinball,
-        pierceArmor: hasDrill,
+        pierceArmor: hasDrill || mode === 'archangel_beam',
         onDrillShockwave: hasDrill
           ? (hitPoint, dir) => this.handleDrillShockwave(hitPoint, dir)
           : undefined,
         boreMult:
-          mode === 'railgun' ? this.player.weaponUpgrades.railgunBoreMult : 1.0,
+          mode === 'railgun' || mode === 'archangel_beam'
+            ? this.player.weaponUpgrades.railgunBoreMult
+            : 1.0,
+        onSpawnProjectile: (child) => {
+          this.playerCorks.push(child);
+        },
         onMiss: () => {
           if (this.gameMode === 'classic') {
             this.player.onCorkMissed();
@@ -3837,7 +4096,8 @@ export class GameApp {
             meta?.mode,
             bounceCount,
             cork,
-            targetObj
+            targetObj,
+            meta
           ),
         onTavernSignHit: (hitPoint, signId) => {
           const outcome = this.level.triggerTargetPropHit(signId);
@@ -3927,7 +4187,11 @@ export class GameApp {
           this.addStyleHeat(28 * this.getStyleHeatMultiplier(true));
         },
         enableMagnetism:
-          mode === 'prism_beam' ? true : mode !== 'snap' || (snapMaxBounces ?? 0) > 0,
+          mode === 'prism_beam' || mode === 'archangel_beam'
+            ? true
+            : mode !== 'snap' && mode !== 'seltzer_burst'
+              ? true
+              : (snapMaxBounces ?? 0) > 0,
         enemyOrbs: mode === 'railgun' ? this.botCorks : undefined,
         onOrbNuke:
           mode === 'railgun'
@@ -5184,6 +5448,87 @@ export class GameApp {
     }
   }
 
+  private projectWorldToScreen(worldPos: THREE.Vector3): {
+    x: number;
+    y: number;
+    visible: boolean;
+  } {
+    const cam = this.renderer.camera;
+    cam.updateMatrixWorld();
+    _stragglerCam.copy(worldPos).applyMatrix4(cam.matrixWorldInverse);
+    if (_stragglerCam.z >= -0.05) {
+      return { x: 0.5, y: 0.5, visible: false };
+    }
+    _stragglerNdc.copy(worldPos).project(cam);
+    return {
+      x: THREE.MathUtils.clamp(0.5 + _stragglerNdc.x * 0.5, 0.06, 0.94),
+      y: THREE.MathUtils.clamp(0.5 - _stragglerNdc.y * 0.5, 0.08, 0.88),
+      visible: true,
+    };
+  }
+
+  private collectCombatTargets(): ProjectileTarget[] {
+    _combinedTargets.length = 0;
+    for (let i = 0; i < this.botTargets.length; i++) {
+      if (this.botTargets[i].isAlive()) {
+        _combinedTargets.push(this.botTargets[i]);
+      }
+    }
+    for (let i = 0; i < this.activeBosses.length; i++) {
+      if (this.activeBosses[i].isAlive()) {
+        _combinedTargets.push(this.activeBosses[i]);
+      }
+    }
+    return _combinedTargets;
+  }
+
+  private processAbilitySplashHits(
+    hits: ReadonlyArray<{ targetId: string; result: DamageResult; center: THREE.Vector3 }>,
+    killSource: KillSource,
+    isFreeze: boolean
+  ): void {
+    for (let i = 0; i < hits.length; i++) {
+      const { targetId, result, center } = hits[i];
+      const dmg = result.damageDealt ?? 0;
+      const screen = this.projectWorldToScreen(center);
+      if (screen.visible && (dmg > 0 || isFreeze || result.killed)) {
+        this.hud.spawnDamagePopup(screen.x, screen.y, dmg, {
+          isKill: result.killed,
+          isFreeze,
+        });
+      }
+
+      const bot = this.bots.find((b) => b.id === targetId);
+      const boss = !bot ? this.activeBosses.find((b) => b.id === targetId) : undefined;
+      if (bot) {
+        this.recordPlayerHitOnBot(bot.id);
+        if (isFreeze && !bot.isDead) {
+          this.frozenBots.set(bot.id, 2.2);
+          this.stunBot(bot, 1.8);
+        }
+      }
+
+      if (result.killed) {
+        if (boss) {
+          this.registerKill(
+            killSource,
+            center,
+            false,
+            (pts) => `BOSS DEFEATED // ${boss.title} +${pts}`
+          );
+          this.onBossKilledEffects(boss, center);
+        } else {
+          this.registerKill(killSource, center, false);
+          if (bot && this.hasPerk('contagious_carbonation')) {
+            this.triggerChainPop(center, bot.id);
+          }
+        }
+      } else if (result.armorBroken) {
+        this.registerArmorBreak(center);
+      }
+    }
+  }
+
   private handlePlayerCorkHit(
     isRicochet: boolean,
     hitPoint: THREE.Vector3,
@@ -5191,7 +5536,8 @@ export class GameApp {
     mode?: string,
     bounceCount: number = 0,
     cork?: CorkProjectile,
-    targetObj?: THREE.Object3D
+    targetObj?: THREE.Object3D,
+    meta?: HitMeta
   ): void {
     const hitBot = targetObj ? this.findBotByMesh(targetObj) : null;
     const hitBoss = !hitBot && targetObj ? this.findBossByMesh(targetObj) : null;
@@ -5204,6 +5550,34 @@ export class GameApp {
       this.particles.emitBounceSpark(hitPoint, _wallNormal.set(0, 1, 0), 1);
       return;
     }
+
+    const isHeadshot = Boolean(result.isHeadshot ?? meta?.isHeadshot);
+    const isWeakpoint = Boolean(result.isWeakpoint ?? meta?.isWeakpoint);
+    const isRebound = isRicochet || bounceCount > 0;
+    const isFreeze = Boolean(
+      result.frozen || meta?.statusEffect === 'freeze' || mode === 'glacier_cryo'
+    );
+    const damageDealt = result.damageDealt ?? meta?.damage ?? 0;
+
+    if (isHeadshot || isWeakpoint) {
+      this.particles.spawnWeakpointCritBurst(hitPoint, isHeadshot);
+    }
+
+    const screenPos = this.projectWorldToScreen(hitPoint);
+    if (
+      screenPos.visible &&
+      (damageDealt > 0 || isFreeze || isHeadshot || isWeakpoint || result.killed)
+    ) {
+      this.hud.spawnDamagePopup(screenPos.x, screenPos.y, damageDealt, {
+        isHeadshot,
+        isWeakpoint,
+        isRebound,
+        bounceCount,
+        isKill: result.killed,
+        isFreeze,
+      });
+    }
+
     if (
       hitBot &&
       !hitBot.isDead &&
@@ -5237,7 +5611,7 @@ export class GameApp {
           ? 'parry'
           : mode === 'thrown_shiv'
             ? 'toothpick'
-            : mode === 'railgun'
+            : mode === 'railgun' || mode === 'archangel_beam'
               ? 'railgun'
               : isRicochet
                 ? 'ricochet'
@@ -5248,7 +5622,7 @@ export class GameApp {
       const isBankRefund =
         !isCollateral &&
         !isSignOrBumper &&
-        (bounceCount >= 1 || (isRicochet && mode === 'railgun'));
+        (bounceCount >= 1 || (isRicochet && (mode === 'railgun' || mode === 'archangel_beam')));
 
       if (hitBoss) {
         if (isBankRefund) {
@@ -5290,6 +5664,32 @@ export class GameApp {
         this.registerKill(src, hitPoint, this.gameMode === 'classic');
       }
 
+      if (result.frozen || (hitBot && this.frozenBots.has(hitBot.id))) {
+        if (hitBot) {
+          this.frozenBots.delete(hitBot.id);
+          this.stunnedBots.delete(hitBot.id);
+        }
+        const shatterHits = triggerBossGlacierShatter(
+          hitPoint,
+          hitBot?.id ?? hitBoss?.id ?? '',
+          this.collectCombatTargets(),
+          this.particles
+        );
+        audioSynth.playIceShatter();
+        this.processAbilitySplashHits(shatterHits, 'ricochet', true);
+      }
+
+      if (mode === 'archangel_beam') {
+        const shockwaveHits = triggerArchangelKillShockwave(
+          hitPoint,
+          hitBot?.id ?? hitBoss?.id ?? '',
+          this.collectCombatTargets(),
+          this.particles
+        );
+        audioSynth.playCoolerBurst();
+        this.processAbilitySplashHits(shockwaveHits, 'railgun', false);
+      }
+
       if (
         this.hasPerk('shrapnel_vintage') &&
         mode !== 'shrapnel' &&
@@ -5303,16 +5703,31 @@ export class GameApp {
       }
     } else if (result.armorBroken) {
       this.registerArmorBreak(hitPoint);
-      if (cork?.isParried) {
+      if (isHeadshot) {
+        this.hud.showHitmarker('headshot');
+      } else if (isWeakpoint) {
+        this.hud.showHitmarker('weakpoint');
+      } else if (cork?.isParried) {
         this.hud.showHitmarker('parry');
         audioSynth.playParryTing();
       }
       if (this.gameMode === 'classic') {
         this.player.onCorkMissed();
       }
-    } else if (hitBoss) {
-      this.hud.showHitmarker(cork?.isParried ? 'parry' : 'normal');
-      audioSynth.playHitmarker(false);
+    } else if (hitBoss || hitBot) {
+      const hitKind: HitFeedbackKind = cork?.isParried
+        ? 'parry'
+        : isHeadshot
+          ? 'headshot'
+          : isWeakpoint
+            ? 'weakpoint'
+            : isFreeze
+              ? 'freeze'
+              : isRebound
+                ? 'rebound'
+                : 'normal';
+      this.hud.showHitmarker(hitKind);
+      audioSynth.playHitmarker(isHeadshot || isWeakpoint);
       this.addStyleHeat(
         (isRicochet ? 10 : 5) * this.getStyleHeatMultiplier(isRicochet || bounceCount > 0)
       );
@@ -5836,6 +6251,13 @@ export class GameApp {
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
+    this.bossArenaEffects.setMode('none', this.renderer.scene);
+    this.player.setGroundFrictionMultiplier(1.0);
+    if (this.hud.isWeaponWheelOpen()) {
+      this.weaponWheelTriggerKey = null;
+      this.hud.closeWeaponWheel();
+    }
+    this.weaponWheelTimeScale = 1.0;
     this.isGameOver = true;
 
     const deathFeetY = Math.max(0, this.player.position.y - GameConfig.player.cameraHeight);
@@ -5978,11 +6400,15 @@ export class GameApp {
 
   public dispose(): void {
     window.removeEventListener('keydown', this.handleAdminCodeKeyDown);
+    window.removeEventListener('keydown', this.handleWeaponWheelKeyDown);
+    window.removeEventListener('keyup', this.handleWeaponWheelKeyUp);
+    window.removeEventListener('blur', this.handleWeaponWheelBlur);
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
     this.cancelBossRewardOverlay();
     this.clearArenaEntities();
+    this.bossArenaEffects.dispose();
     this.unmountParisLandmark();
     this.unmountNewYorkLandmark();
     this.unmountArchangelSkyArena();
@@ -6006,6 +6432,8 @@ export class GameApp {
     this.cancelBossIntroCutscene();
     this.cancelBossRewardOverlay();
     this.unmountArchangelSkyArena();
+    this.bossArenaEffects.setMode('none', this.renderer.scene);
+    this.player.setGroundFrictionMultiplier(1.0);
     this.minorAngelBotIds.clear();
     for (const c of this.playerCorks) c.destroy(false);
     this.playerCorks.length = 0;
@@ -6107,16 +6535,22 @@ export class GameApp {
     this.maxStyleReached = 1;
     this.hitStopTimer = 0;
     this.lastFocusTimeScale = 1.0;
+    this.weaponWheelTimeScale = 1.0;
+    this.weaponWheelTriggerKey = null;
+    this.hud.closeWeaponWheel();
     this.canalWadeSplashTimer = 0;
     this.isGameOver = false;
     this.lastFeathersShown = -1;
 
     this.player.resetForRespawn(this.getPlayerSafeSpawnPos());
     if (this.glacierUnlocked) {
-      this.player.unlockedBottles.add('glacier');
+      this.player.unlockWeapon('glacier');
     }
     if (this.prismUnlocked) {
-      this.player.unlockedBottles.add('prism');
+      this.player.unlockWeapon('prism');
+    }
+    if (this.archangelBeaten || isBrokenHaloUnlocked()) {
+      this.player.unlockWeapon('archangel');
     }
     this.player.yaw = this.currentWorldId === 'venice' ? 0.92 : 0;
     this.player.pitch = 0;
@@ -7596,8 +8030,20 @@ export class GameApp {
       this.player.setMobileAssistTargets(this.collectLiveBotPositions());
     }
 
+    // Route mouse deltas to weapon wheel instead of rotating camera when wheel is open
+    if (this.hud.isWeaponWheelOpen()) {
+      this.input.consumeKeyPress('KeyQ');
+      const { dx, dy } = this.input.consumeDeltas();
+      this.hud.updateWeaponWheelCursor(dx, dy);
+      if (!this.canOpenWeaponWheel()) {
+        this.closeAndEquipWeaponWheel();
+      }
+    }
+
     // 1. Player Movement, Wing-Glide & Focus Slow-Mo (unscaled dt keeps look & input snappy)
     if (this.isMultiplayerSession) {
+      this.weaponWheelTimeScale = 1.0;
+      this.lastFocusTimeScale = 1.0;
       const mpRoom = this.mpController.getRoom();
       const canMove =
         mpRoom?.state === 'playing' && this.mpController.isLocalPlayerAlive();
@@ -7649,7 +8095,17 @@ export class GameApp {
       this.updateRicochetPreview();
       return;
     }
-    this.player.update(dt, colliders);
+
+    const targetWheelScale = this.hud.isWeaponWheelOpen() ? 0.22 : 1.0;
+    const wheelLerpRate = targetWheelScale < this.weaponWheelTimeScale ? 18.0 : 12.0;
+    this.weaponWheelTimeScale +=
+      (targetWheelScale - this.weaponWheelTimeScale) *
+      (1 - Math.exp(-wheelLerpRate * dt));
+    if (Math.abs(targetWheelScale - this.weaponWheelTimeScale) < 0.002) {
+      this.weaponWheelTimeScale = targetWheelScale;
+    }
+
+    this.player.update(dt * this.weaponWheelTimeScale, colliders);
     const spMoveRatio =
       Math.hypot(this.player.velocity.x, this.player.velocity.z) /
       Math.max(1, GameConfig.player.baseSpeed);
@@ -7736,7 +8192,10 @@ export class GameApp {
       }
     }
 
-    const focusTimeScale = this.player.getWorldTimeScale();
+    const focusTimeScale = Math.min(
+      this.player.getWorldTimeScale(),
+      this.weaponWheelTimeScale
+    );
     this.lastFocusTimeScale = focusTimeScale;
     let timeScale = focusTimeScale;
     if (this.hitStopTimer > 0) {
@@ -7745,6 +8204,12 @@ export class GameApp {
     }
     const worldDt = dt * timeScale;
     this.elapsedRunSec += Math.max(worldDt, 0.0001);
+
+    const arenaState = this.bossArenaEffects.update(worldDt, this.player.position);
+    this.player.setGroundFrictionMultiplier(arenaState.groundFrictionMult);
+    if (arenaState.hazardDamage > 0) {
+      this.damagePlayer(arenaState.hazardDamage, false, false);
+    }
 
     this.level.update(worldDt);
     if (this.activeMutator?.id === 'keg_overload') {
@@ -8095,8 +8560,16 @@ export class GameApp {
             snapPopSpreadCount: Math.max(this.player.weaponUpgrades.snapPopSpreadCount, 3),
             snapPopBonusBounces: Math.max(this.player.weaponUpgrades.snapPopBonusBounces, 2),
           });
-          this.player.unlockedBottles.add('prism');
-          this.player.selectWeaponSlot('prism');
+          if (this.wave === 12) {
+            this.player.unlockWeapon('glacier');
+            this.player.selectWeaponSlot('glacier');
+          } else if (this.wave === 24) {
+            this.player.unlockWeapon('prism');
+            this.player.selectWeaponSlot('prism');
+          } else if (this.wave === 36) {
+            this.player.unlockWeapon('archangel');
+            this.player.selectWeaponSlot('archangel');
+          }
           this.hud.updateWeaponStance(
             this.player.weaponSlot,
             this.player.quickShivReady,
@@ -8112,7 +8585,7 @@ export class GameApp {
             }
             if (!this.glacierUnlocked) {
               this.glacierUnlocked = true;
-              this.player.unlockedBottles.add('glacier');
+              this.player.unlockWeapon('glacier');
               this.player.selectWeaponSlot('glacier');
               this.hud.updateWeaponStance(
                 this.player.weaponSlot,
@@ -8124,7 +8597,7 @@ export class GameApp {
             this.saveMetaProgress();
             this.syncMetaHud();
             this.showStatusBanner(
-              'PARIS + [2] GLACIER CUVÉE UNLOCKED! // +1 CROWN',
+              'PARIS + [4] GLACIER ICE UNLOCKED! // +1 CROWN',
               2600
             );
           } else if (this.wave === 24) {
@@ -8133,7 +8606,7 @@ export class GameApp {
             }
             if (!this.prismUnlocked) {
               this.prismUnlocked = true;
-              this.player.unlockedBottles.add('prism');
+              this.player.unlockWeapon('prism');
               this.player.selectWeaponSlot('prism');
               this.hud.updateWeaponStance(
                 this.player.weaponSlot,
@@ -8145,7 +8618,7 @@ export class GameApp {
             this.saveMetaProgress();
             this.syncMetaHud();
             this.showStatusBanner(
-              'NEW YORK + [3] PRISM ROYALE CUVÉE UNLOCKED! // +1 CROWN',
+              'NEW YORK + [5] NICOBAR PRISM UNLOCKED! // +1 CROWN',
               2800
             );
           } else if (this.wave === 36) {
@@ -8160,6 +8633,15 @@ export class GameApp {
             }
             const firstArchangelClear = !this.archangelBeaten;
             this.archangelBeaten = true;
+            this.player.unlockWeapon('archangel');
+            this.player.selectWeaponSlot('archangel');
+            this.hud.updateWeaponStance(
+              this.player.weaponSlot,
+              this.player.quickShivReady,
+              this.player.unlockedBottles
+            );
+            unlockBrokenHalo();
+            this.mpUI?.setArchangelUnlocked(true);
             this.metaCrowns += 3;
             this.metaBreadcrumbs += 250;
             if (firstArchangelClear) {
@@ -8167,6 +8649,7 @@ export class GameApp {
                 {
                   ...this.wardrobeLoadout,
                   popgun: 'champagne_cannon',
+                  headwear: 'broken_halo',
                 },
                 true
               );
@@ -8175,7 +8658,7 @@ export class GameApp {
             this.saveMetaProgress();
             this.syncMetaHud();
             this.showStatusBanner(
-              'EUROPA UNCORKED! // ARCHANGEL DEFEATED — ENDLESS HEAT UNLOCKED',
+              'EUROPA UNCORKED! // ARCHANGEL HALO + BROKEN HALO UNLOCKED',
               3200
             );
           }
@@ -8211,7 +8694,7 @@ export class GameApp {
               bossTitle: 'THE ICE PIGEON',
               breadcrumbs: 150,
               crowns: 1,
-              unlocks: ['GLACIER BOTTLE [2]', 'PARIS UNLOCKED'],
+              unlocks: ['GLACIER ICE [4]', 'PARIS UNLOCKED'],
               nextLabel: 'NEXT: PARIS ROOFTOPS (WAVE 13)',
             };
           } else if (this.wave === 18) {
@@ -8229,7 +8712,7 @@ export class GameApp {
               bossTitle: 'THE NICOBAR — PRISM SOVEREIGN',
               breadcrumbs: 200,
               crowns: 1,
-              unlocks: ['PRISM BOTTLE [3]', 'NEW YORK ROOFTOPS UNLOCKED'],
+              unlocks: ['NICOBAR PRISM [5]', 'NEW YORK ROOFTOPS UNLOCKED'],
               nextLabel: 'NEXT: NEW YORK ROOFTOPS (WAVE 25)',
             };
           } else if (this.wave === 30) {
@@ -8246,7 +8729,12 @@ export class GameApp {
               bossTitle: 'THE ARCHANGEL',
               breadcrumbs: 250,
               crowns: 3,
-              unlocks: ['CORKED CHAMPION', 'CHAMPAGNE CORK-CANNON', 'ENDLESS HEAT UNLOCKED'],
+              unlocks: [
+                'ARCHANGEL HALO [6]',
+                'BROKEN HALO COSMETIC',
+                'CHAMPAGNE CORK-CANNON',
+                'ENDLESS HEAT UNLOCKED',
+              ],
               nextLabel: 'NEXT: ENDLESS HEAT (WAVE 37)',
             };
           }
@@ -8492,7 +8980,7 @@ export class GameApp {
       return;
     }
 
-    const previewMode: 'railgun' | 'classic' | 'snap' | 'glacier_cryo' | 'prism_beam' =
+    const previewMode: CorkMode =
       this.gameMode === 'classic'
         ? 'classic'
         : this.player.isChargingRailgun
@@ -8501,19 +8989,29 @@ export class GameApp {
             ? 'glacier_cryo'
             : this.player.weaponSlot === 'prism'
               ? 'prism_beam'
-              : 'snap';
+              : this.player.weaponSlot === 'archangel'
+                ? 'archangel_beam'
+                : this.player.weaponSlot === 'scatter'
+                  ? 'scatter_pellet'
+                  : this.player.weaponSlot === 'seltzer'
+                    ? 'seltzer_burst'
+                    : 'snap';
     const maxWallBounces =
       previewMode === 'railgun'
         ? this.hasPerk('pinball_wizard')
           ? 8
           : GameConfig.combat.railgunMaxBounces
-        : previewMode === 'glacier_cryo' || previewMode === 'prism_beam'
+        : previewMode === 'glacier_cryo' ||
+            previewMode === 'prism_beam' ||
+            previewMode === 'archangel_beam'
           ? this.hasPerk('pinball_wizard')
             ? 8
             : 3
-          : previewMode === 'classic'
+          : previewMode === 'classic' || previewMode === 'scatter_pellet'
             ? 2
-            : 0;
+            : previewMode === 'seltzer_burst'
+              ? 1
+              : 0;
 
     _combinedTargets.length = 0;
     if (this.isMultiplayerSession) {

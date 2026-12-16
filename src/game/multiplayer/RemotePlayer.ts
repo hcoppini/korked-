@@ -16,20 +16,29 @@ import {
   createPlayerWorldModel,
   type PlayerWorldModelHandle,
 } from '../combat/WeaponViewmodel.js';
-import type {
-  MpKillSource,
-  MpPlayerInfo,
-  MpPlayerTransform,
-  MpTeam,
-  MpWardrobeSync,
+import {
+  MP_MAX_HP,
+  type HeadwearId,
+  type MpKillSource,
+  type MpPlayerInfo,
+  type MpPlayerTransform,
+  type MpTeam,
+  type MpWardrobeSync,
+  type PlumageId,
 } from '../../shared/MultiplayerTypes.js';
 
 export type RemotePlayerHitCallback = (
   victimId: string,
   source: MpKillSource,
   bounceCount: number,
-  hitPoint: THREE.Vector3
+  hitPoint: THREE.Vector3,
+  isHeadshot?: boolean
 ) => void;
+
+const _headWorldPos = new THREE.Vector3();
+const _shieldColor = new THREE.Color();
+const _shieldCyan = new THREE.Color(0x38bdf8);
+const _shieldGold = new THREE.Color(0xfacc15);
 
 const TEAM_COLORS: Record<MpTeam, number> = {
   red: 0xef4444,
@@ -49,16 +58,22 @@ export class RemotePlayer implements ProjectileTarget {
   public team: MpTeam;
   public isBot: boolean;
   public readonly group: THREE.Group;
-  /** Raycastable hitbox mesh used by CorkProjectile and melee cones */
+  /** Raycastable torso hitbox mesh used by CorkProjectile and melee cones */
   public readonly mesh: THREE.Mesh;
+  /** Raycastable head hitbox sphere attached as child of torso mesh */
+  public readonly headMesh: THREE.Mesh;
 
   private scene: THREE.Scene;
   private worldModel: PlayerWorldModelHandle;
   private hitboxGeo: THREE.CylinderGeometry;
+  private headHitboxGeo: THREE.SphereGeometry;
   private hitboxMat: THREE.MeshBasicMaterial;
   private teamRingGeo: THREE.RingGeometry;
   private teamRingMat: THREE.MeshBasicMaterial;
   private teamRingMesh: THREE.Mesh;
+  private shieldRingGeo: THREE.RingGeometry;
+  private shieldRingMat: THREE.MeshBasicMaterial;
+  private shieldRingMesh: THREE.Mesh;
   private nameplateSprite: THREE.Sprite;
   private nameplateTexture: THREE.CanvasTexture | null = null;
   private nameplateMat: THREE.SpriteMaterial;
@@ -70,6 +85,10 @@ export class RemotePlayer implements ProjectileTarget {
   private currentYaw = 0;
   private targetYaw = 0;
   private alive = true;
+  private hp = MP_MAX_HP;
+  private maxHp = MP_MAX_HP;
+  private spawnProtected = false;
+  private hitFlashTimer = 0;
   private isGrounded = true;
   private isSliding = false;
   private isRushing = false;
@@ -90,28 +109,46 @@ export class RemotePlayer implements ProjectileTarget {
     this.team = info.team;
     this.isBot = info.isBot;
     this.alive = info.alive;
+    this.hp = info.hp ?? MP_MAX_HP;
+    this.maxHp = Math.max(1, info.maxHp ?? MP_MAX_HP);
+    this.spawnProtected = Boolean(info.spawnProtected);
     this.onLocalHit = onLocalHit;
     this.isTeammateCheck = isTeammateCheck;
 
     this.group = new THREE.Group();
     this.group.name = `mp_player_${info.id}`;
 
+    const plumage: PlumageId = info.wardrobe.plumage ?? 'street_grey';
+    const headwear: HeadwearId = info.wardrobe.headwear ?? 'none';
     const loadout = toWardrobeLoadout(info.wardrobe);
-    this.worldModel = createPlayerWorldModel(loadout, resolveDioramaFinish(loadout));
+    this.worldModel = createPlayerWorldModel(
+      loadout,
+      resolveDioramaFinish(loadout),
+      plumage,
+      headwear
+    );
+    this.worldModel.setPlumage(plumage);
+    this.worldModel.setHeadwear(headwear);
     this.worldModel.setLayer(0);
     this.group.add(this.worldModel.group);
 
-    // Invisible generous hitbox cylinder for clean 1-chamber raycasts
-    this.hitboxGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.55, 8);
+    // Fair torso cylinder + dedicated head sphere hitbox (recursive raycast via this.mesh)
+    this.hitboxGeo = new THREE.CylinderGeometry(0.48, 0.48, 1.12, 8);
     this.hitboxMat = new THREE.MeshBasicMaterial({
       visible: false,
       transparent: true,
       opacity: 0,
     });
     this.mesh = new THREE.Mesh(this.hitboxGeo, this.hitboxMat);
-    this.mesh.position.set(0, 0.78, 0);
+    this.mesh.position.set(0, 0.58, 0);
     this.mesh.name = `mp_hitbox_${info.id}`;
     this.group.add(this.mesh);
+
+    this.headHitboxGeo = new THREE.SphereGeometry(0.29, 8, 6);
+    this.headMesh = new THREE.Mesh(this.headHitboxGeo, this.hitboxMat);
+    this.headMesh.position.set(0, 0.72, 0.14);
+    this.headMesh.name = `mp_head_hitbox_${info.id}`;
+    this.mesh.add(this.headMesh);
 
     // Subtle ground ring in team/FFA color for instant silhouette clarity
     this.teamRingGeo = new THREE.RingGeometry(0.42, 0.56, 20);
@@ -126,6 +163,20 @@ export class RemotePlayer implements ProjectileTarget {
     this.teamRingMesh.position.set(0, 0.04, 0);
     this.group.add(this.teamRingMesh);
 
+    // Translucent cyan-gold aura ring around feet when spawnProtected
+    this.shieldRingGeo = new THREE.RingGeometry(0.6, 0.76, 24);
+    this.shieldRingGeo.rotateX(-Math.PI / 2);
+    this.shieldRingMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this.shieldRingMesh = new THREE.Mesh(this.shieldRingGeo, this.shieldRingMat);
+    this.shieldRingMesh.position.set(0, 0.05, 0);
+    this.shieldRingMesh.visible = this.spawnProtected;
+    this.group.add(this.shieldRingMesh);
+
     // Overhead nameplate sprite
     this.nameplateMat = new THREE.SpriteMaterial({
       transparent: true,
@@ -133,8 +184,8 @@ export class RemotePlayer implements ProjectileTarget {
       depthWrite: false,
     });
     this.nameplateSprite = new THREE.Sprite(this.nameplateMat);
-    this.nameplateSprite.position.set(0, 1.95, 0);
-    this.nameplateSprite.scale.set(2.3, 0.55, 1);
+    this.nameplateSprite.position.set(0, 1.98, 0);
+    this.nameplateSprite.scale.set(2.3, 0.66, 1);
     this.group.add(this.nameplateSprite);
     this.rebuildNameplate();
 
@@ -143,19 +194,52 @@ export class RemotePlayer implements ProjectileTarget {
   }
 
   public syncInfo(info: MpPlayerInfo): void {
-    const needsPlate = this.name !== info.name || this.team !== info.team;
+    const nextHp = info.hp ?? this.hp;
+    const nextMaxHp = Math.max(1, info.maxHp ?? this.maxHp);
+    const nextShield = Boolean(info.spawnProtected);
+    const needsPlate =
+      this.name !== info.name ||
+      this.team !== info.team ||
+      this.hp !== nextHp ||
+      this.maxHp !== nextMaxHp ||
+      this.spawnProtected !== nextShield;
+
     this.name = info.name;
     this.team = info.team;
     this.isBot = info.isBot;
+    this.hp = nextHp;
+    this.maxHp = nextMaxHp;
+    this.spawnProtected = nextShield;
+    this.shieldRingMesh.visible = this.spawnProtected;
     this.setAlive(info.alive);
 
+    const plumage: PlumageId = info.wardrobe.plumage ?? 'street_grey';
+    const headwear: HeadwearId = info.wardrobe.headwear ?? 'none';
     const loadout = toWardrobeLoadout(info.wardrobe);
-    this.worldModel.applyWardrobeLoadout(loadout, resolveDioramaFinish(loadout));
-    this.teamRingMat.color.setHex(TEAM_COLORS[info.team]);
+    this.worldModel.applyWardrobeLoadout(
+      { ...loadout, plumage, headwear },
+      resolveDioramaFinish(loadout)
+    );
+    this.worldModel.setPlumage(plumage);
+    this.worldModel.setHeadwear(headwear);
+
+    if (this.hitFlashTimer <= 0) {
+      this.teamRingMat.color.setHex(TEAM_COLORS[info.team]);
+    }
 
     if (needsPlate) {
       this.rebuildNameplate();
     }
+  }
+
+  public applyDamageVisual(remainingHp: number, maxHp: number): void {
+    this.hp = Math.max(0, remainingHp);
+    this.maxHp = Math.max(1, maxHp);
+    this.hitFlashTimer = 0.2;
+    this.teamRingMat.color.setHex(0xffffff);
+    this.teamRingMat.opacity = 0.96;
+    this.nameplateMat.color.setHex(0xffb4b4);
+    this.rebuildNameplate();
   }
 
   public applyTransform(t: MpPlayerTransform, snap = false): void {
@@ -166,11 +250,27 @@ export class RemotePlayer implements ProjectileTarget {
     this.isRushing = t.isRushing;
     this.setAlive(t.alive);
 
+    const nextHp = t.hp ?? this.hp;
+    const nextMaxHp = Math.max(1, t.maxHp ?? this.maxHp);
+    const nextShield =
+      t.spawnProtected !== undefined ? Boolean(t.spawnProtected) : this.spawnProtected;
+    const needsPlate =
+      this.hp !== nextHp ||
+      this.maxHp !== nextMaxHp ||
+      this.spawnProtected !== nextShield;
+    this.hp = nextHp;
+    this.maxHp = nextMaxHp;
+    this.spawnProtected = nextShield;
+    this.shieldRingMesh.visible = this.spawnProtected;
+    if (needsPlate) {
+      this.rebuildNameplate();
+    }
+
     if (snap || this.currentPos.distanceToSquared(this.targetPos) > 100) {
       this.currentPos.copy(this.targetPos);
       this.currentYaw = this.targetYaw;
       this.group.position.copy(this.currentPos);
-      this.group.rotation.y = this.currentYaw;
+      this.group.rotation.y = this.currentYaw + Math.PI;
     }
   }
 
@@ -188,7 +288,7 @@ export class RemotePlayer implements ProjectileTarget {
   }
 
   public getTargetCenter(out: THREE.Vector3): THREE.Vector3 {
-    return out.set(this.currentPos.x, this.currentPos.y + 0.85, this.currentPos.z);
+    return out.set(this.currentPos.x, this.currentPos.y + 0.72, this.currentPos.z);
   }
 
   public onHit(
@@ -200,19 +300,45 @@ export class RemotePlayer implements ProjectileTarget {
     if (!this.alive || this.isTeammateCheck()) {
       return { killed: false, armorBroken: false };
     }
+    this.headMesh.getWorldPosition(_headWorldPos);
+    const isHeadshot =
+      hitPoint.y - this.currentPos.y >= 1.04 ||
+      hitPoint.distanceTo(_headWorldPos) <= 0.36;
     const source: MpKillSource =
       meta?.mode === 'thrown_shiv'
         ? 'toothpick'
         : isRicochet || bounceCount > 0
           ? 'ricochet'
           : 'direct';
-    this.onLocalHit(this.id, source, bounceCount, hitPoint);
-    return { killed: true, armorBroken: false };
+    this.onLocalHit(this.id, source, bounceCount, hitPoint, isHeadshot);
+    return { killed: false, armorBroken: false };
   }
 
   public update(dt: number): void {
     if (this.disposed || !this.alive) return;
     this.animTime += dt;
+
+    if (this.hitFlashTimer > 0) {
+      this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+      if (this.hitFlashTimer > 0) {
+        const whitePhase = this.hitFlashTimer > 0.1;
+        this.teamRingMat.color.setHex(whitePhase ? 0xffffff : 0xff4d4d);
+        this.teamRingMat.opacity = 0.96;
+        this.nameplateMat.color.setHex(whitePhase ? 0xffffff : 0xff9494);
+      } else {
+        this.teamRingMat.color.setHex(TEAM_COLORS[this.team]);
+        this.teamRingMat.opacity = 0.75;
+        this.nameplateMat.color.setHex(0xffffff);
+      }
+    }
+
+    this.shieldRingMesh.visible = this.spawnProtected;
+    if (this.spawnProtected) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 6.5);
+      _shieldColor.copy(_shieldCyan).lerp(_shieldGold, pulse * 0.65);
+      this.shieldRingMat.color.copy(_shieldColor);
+      this.shieldRingMat.opacity = 0.28 + pulse * 0.24;
+    }
 
     this.prevPos.copy(this.currentPos);
     const alpha = Math.min(1, dt * 16);
@@ -249,9 +375,12 @@ export class RemotePlayer implements ProjectileTarget {
     this.scene.remove(this.group);
     this.worldModel.dispose();
     this.hitboxGeo.dispose();
+    this.headHitboxGeo.dispose();
     this.hitboxMat.dispose();
     this.teamRingGeo.dispose();
     this.teamRingMat.dispose();
+    this.shieldRingGeo.dispose();
+    this.shieldRingMat.dispose();
     this.nameplateTexture?.dispose();
     this.nameplateMat.dispose();
   }
@@ -259,27 +388,70 @@ export class RemotePlayer implements ProjectileTarget {
   private rebuildNameplate(): void {
     const canvas = document.createElement('canvas');
     canvas.width = 320;
-    canvas.height = 76;
+    canvas.height = 92;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       // Pill background
-      ctx.fillStyle = 'rgba(18, 16, 14, 0.78)';
-      roundRect(ctx, 12, 12, 296, 52, 10);
+      ctx.fillStyle = 'rgba(18, 16, 14, 0.84)';
+      roundRect(ctx, 12, 8, 296, 76, 10);
       ctx.fill();
 
       // Team color left accent bar
       ctx.fillStyle = TEAM_CSS[this.team];
-      roundRect(ctx, 12, 12, 12, 52, 6);
+      roundRect(ctx, 12, 8, 12, 76, 6);
       ctx.fill();
 
-      // Label text
-      ctx.fillStyle = '#fdf6e9';
-      ctx.font = '700 26px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      // Header row: player name + optional [SHIELD] badge
       const prefix = this.isBot ? '[BOT] ' : '';
-      ctx.fillText(`${prefix}${this.name}`.slice(0, 18), 166, 39);
+      const displayName = `${prefix}${this.name}`.slice(0, 18);
+      ctx.fillStyle = '#fdf6e9';
+      ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(displayName, 34, 30, this.spawnProtected ? 176 : 258);
+
+      if (this.spawnProtected) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        roundRect(ctx, 214, 17, 82, 24, 5);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, 214, 17, 82, 24, 5);
+        ctx.stroke();
+
+        ctx.fillStyle = '#67e8f9';
+        ctx.font = '700 13px ui-monospace, SFMono-Regular, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('[SHIELD]', 255, 30);
+      }
+
+      // HP bar track & fill
+      const hpRatio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp)));
+      const barX = 34;
+      const barY = 52;
+      const barW = 212;
+      const barH = 14;
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      roundRect(ctx, barX, barY, barW, barH, 5);
+      ctx.fill();
+
+      if (hpRatio > 0) {
+        const fillColor =
+          hpRatio > 0.5 ? '#22c55e' : hpRatio >= 0.25 ? '#f59e0b' : '#ef4444';
+        const fillW = Math.max(8, Math.round(barW * hpRatio));
+        ctx.fillStyle = fillColor;
+        roundRect(ctx, barX, barY, fillW, barH, 5);
+        ctx.fill();
+      }
+
+      // Numeric HP readout
+      ctx.fillStyle = '#e6d5b8';
+      ctx.font = '700 15px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${Math.ceil(this.hp)}`, 294, barY + barH / 2 + 1);
     }
 
     this.nameplateTexture?.dispose();

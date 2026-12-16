@@ -4042,10 +4042,20 @@ export class AlleyLevel {
           });
           for (const sx of [-1, 1]) {
             for (const sz of [-1, 1]) {
+              const footplate = new THREE.Mesh(this.getBoxGeo(0.38, 0.06, 0.38), mat.nyChrome);
+              footplate.position.set(cx + sx * 1.15, 0.03, cz + sz * 1.15);
               const leg = new THREE.Mesh(this.getBoxGeo(0.22, 2.8, 0.22), mat.iron);
               leg.position.set(cx + sx * 1.15, 1.4, cz + sz * 1.15);
-              this.rootGroup.add(leg);
+              this.rootGroup.add(footplate, leg);
             }
+          }
+          // Mid-height perimeter steel tie-beams bracing all 4 water tower legs
+          for (const s of [-1, 1]) {
+            const tieX = new THREE.Mesh(this.getBoxGeo(2.3, 0.12, 0.12), mat.steelGirder);
+            tieX.position.set(cx, 1.4, cz + s * 1.15);
+            const tieZ = new THREE.Mesh(this.getBoxGeo(0.12, 0.12, 2.3), mat.steelGirder);
+            tieZ.position.set(cx + s * 1.15, 1.4, cz);
+            this.rootGroup.add(tieX, tieZ);
           }
           const platform = new THREE.Mesh(this.getBoxGeo(3.0, 0.24, 3.0), mat.nyChrome);
           platform.position.set(cx, 2.85, cz);
@@ -4150,7 +4160,10 @@ export class AlleyLevel {
     const rialtoRects = this.mergeRects(bp, (c) => c === 'RIALTO_BRIDGE' || c === 'ARCH_CHANDELIER');
     for (let i = 0; i < rialtoRects.length; i++) {
       const r = rialtoRects[i];
-      const alongX = r.gw >= r.gd;
+      const connectsNS =
+        LAND_FLOOR_TILES.has(this.getTile(bp, r.gx0, r.gz0 - 1)) ||
+        LAND_FLOOR_TILES.has(this.getTile(bp, r.gx0, r.gz0 + 1));
+      const alongX = r.gw !== r.gd ? r.gw > r.gd : !connectsNS;
       const spanTiles = alongX ? r.gw : r.gd;
       const spanLen = spanTiles * ts;
       const crossLen = (alongX ? r.gd : r.gw) * ts;
@@ -4348,7 +4361,10 @@ export class AlleyLevel {
       const d = r.gd * ts;
       const cx = origin + (r.gx0 + r.gw * 0.5) * ts;
       const cz = origin + (r.gz0 + r.gd * 0.5) * ts;
-      const alongX = r.gw >= r.gd;
+      const connectsNS =
+        LAND_FLOOR_TILES.has(this.getTile(bp, r.gx0, r.gz0 - 1)) ||
+        LAND_FLOOR_TILES.has(this.getTile(bp, r.gx0, r.gz0 + 1));
+      const alongX = r.gw !== r.gd ? r.gw > r.gd : !connectsNS;
 
       this.addBoxCollider(`skybridge_deck_${i}`, cx, -0.4, cz, w, 0.4, d, mat.nySkybridgeDeck, {
         isBankWall: true,
@@ -4379,12 +4395,16 @@ export class AlleyLevel {
       tubeB.position.set(alongX ? cx : cx + railOff, 0.26, alongX ? cz + railOff : cz);
 
       const underTruss = new THREE.Mesh(
-        this.getBoxGeo(Math.max(1, w - 0.4), 0.58, Math.max(1, d - 0.4)),
+        this.getBoxGeo(
+          alongX ? w + 0.16 : Math.max(1, w - 0.4),
+          0.58,
+          alongX ? Math.max(1, d - 0.4) : d + 0.16
+        ),
         mat.iron
       );
       underTruss.position.set(cx, -0.68, cz);
       const chromeRib = new THREE.Mesh(
-        this.getBoxGeo(alongX ? w - 0.2 : 0.16, 0.16, alongX ? 0.16 : d - 0.2),
+        this.getBoxGeo(alongX ? w + 0.12 : 0.16, 0.16, alongX ? 0.16 : d + 0.12),
         mat.nyChrome
       );
       chromeRib.position.set(cx, -0.96, cz);
@@ -4763,7 +4783,7 @@ export class AlleyLevel {
     const centerY = Math.max(1.95, p.y);
     const ts = bp?.tileSize ?? 4;
 
-    if (bp?.id === 'newyork') {
+    if (bp?.id === 'newyork' || bp?.id === 'newyork_duel') {
       const label = p.label ?? 'METROPOLIS';
 
       let mirrorTex: THREE.CanvasTexture | null = null;
@@ -4879,21 +4899,58 @@ export class AlleyLevel {
       const stand = new THREE.Group();
       stand.position.set(wx, 0, wz);
       stand.rotation.y = yaw;
-      for (const sx of [-1.1, 1.1]) {
-        const plinth = new THREE.Mesh(this.getBoxGeo(0.28, 0.24, 0.28), mat.nyChrome);
-        plinth.position.set(sx, 0.12, 0);
+      const postX = 1.28;
+      const upVec = new THREE.Vector3(0, 1, 0);
+      for (const sx of [-postX, postX]) {
+        // Heavy bolted steel baseplate flush at y = 0
+        const baseplate = new THREE.Mesh(this.getBoxGeo(0.38, 0.06, 0.46), mat.nyChrome);
+        baseplate.position.set(sx, 0.03, 0);
+        const plinth = new THREE.Mesh(this.getBoxGeo(0.26, 0.2, 0.28), mat.steelGirder);
+        plinth.position.set(sx, 0.13, 0);
+        for (const bx of [-0.12, 0.12]) {
+          for (const bz of [-0.16, 0.16]) {
+            const bolt = new THREE.Mesh(this.getBoxGeo(0.05, 0.04, 0.05), mat.iron);
+            bolt.position.set(sx + bx, 0.08, bz);
+            stand.add(bolt);
+          }
+        }
         const post = new THREE.Mesh(this.getBoxGeo(0.14, centerY + 0.96, 0.14), mat.steelGirder);
         post.position.set(sx, (centerY + 0.96) * 0.5, 0);
         post.castShadow = true;
+
+        // Diagonal steel back-strut + rear bolted anchor footplate grounding post to rooftop slab (y = 0)
+        const rearFoot = new THREE.Mesh(this.getBoxGeo(0.24, 0.06, 0.26), mat.nyChrome);
+        rearFoot.position.set(sx, 0.03, -0.58);
+        const strutStart = new THREE.Vector3(sx, 0.05, -0.58);
+        const strutEnd = new THREE.Vector3(sx, centerY * 0.62, -0.04);
+        const strutDir = new THREE.Vector3().subVectors(strutEnd, strutStart);
+        const backStrut = new THREE.Mesh(
+          this.getBoxGeo(0.09, strutDir.length(), 0.09),
+          mat.steelGirder
+        );
+        backStrut.position.copy(strutStart).addScaledVector(strutDir, 0.5);
+        backStrut.quaternion.setFromUnitVectors(upVec, strutDir.normalize());
+        backStrut.castShadow = true;
+
+        // Upper corner gusset bracket tying post cleanly into overhead gantry beam
+        const topGusset = new THREE.Mesh(this.getBoxGeo(0.16, 0.12, 0.16), mat.nyChrome);
+        topGusset.position.set(sx - Math.sign(sx) * 0.08, centerY + 0.79, 0);
+
         const capOrb = new THREE.Mesh(
           this.trackGeo(new THREE.SphereGeometry(0.11, 8, 6)),
           whiteRimMat
         );
         capOrb.position.set(sx, centerY + 1.04, 0);
-        stand.add(plinth, post, capOrb);
+        stand.add(baseplate, plinth, post, rearFoot, backStrut, topGusset, capOrb);
       }
-      const crossTop = new THREE.Mesh(this.getBoxGeo(2.46, 0.14, 0.18), mat.nyChrome);
+      const crossTop = new THREE.Mesh(this.getBoxGeo(2.78, 0.14, 0.18), mat.nyChrome);
       crossTop.position.set(0, centerY + 0.86, 0);
+      // Steel mounting clevis brackets connecting gantry beam down to top of sign frame
+      for (const mx of [-0.78, 0.78]) {
+        const mountBracket = new THREE.Mesh(this.getBoxGeo(0.16, 0.16, 0.22), mat.nyChrome);
+        mountBracket.position.set(mx, centerY + 0.78, 0);
+        stand.add(mountBracket);
+      }
       const decoCrest = new THREE.Mesh(this.getBoxGeo(0.84, 0.22, 0.16), mat.nyChrome);
       decoCrest.position.set(0, centerY + 1.04, 0);
       const decoFinial = new THREE.Mesh(this.getBoxGeo(0.32, 0.18, 0.14), whiteRimMat);
@@ -4906,6 +4963,11 @@ export class AlleyLevel {
       anchor.rotation.y = yaw;
 
       const pivot = new THREE.Group();
+      for (const mx of [-0.78, 0.78]) {
+        const hangerStrap = new THREE.Mesh(this.getBoxGeo(0.1, 0.14, 0.2), mat.iron);
+        hangerStrap.position.set(mx, 0.02, 0);
+        pivot.add(hangerStrap);
+      }
       const frame = new THREE.Mesh(this.getBoxGeo(2.3, 1.42, 0.14), mat.iron);
       frame.position.set(0, -0.72, 0);
       const chromeTrim = new THREE.Mesh(this.getBoxGeo(2.38, 1.5, 0.08), mat.nyChrome);
@@ -5146,40 +5208,123 @@ export class AlleyLevel {
     mat: WorldMaterials,
     bp?: WorldGridBlueprint
   ): void {
-    const isNewYork = bp?.id === 'newyork';
+    const isNewYork = bp?.id === 'newyork' || bp?.id === 'newyork_duel';
+    const isParis = bp?.id === 'paris' || bp?.id === 'paris_duel';
     const frameTimberMat = isNewYork ? mat.steelGirder : mat.woodDark;
     const bellMat = isNewYork ? mat.nyChrome : mat.bellPatina;
     const clapperMat = isNewYork ? mat.nyWhiteLight : mat.gold;
-    const bellBaseY = p.y > 2.5 ? p.y - 1.8 : 0;
+
+    let bellBaseY = 0;
+    if (isNewYork) {
+      bellBaseY = 0;
+    } else if (isParis) {
+      const tileAtBell = bp ? this.getTile(bp, Math.round(p.gx), Math.round(p.gz)) : 'CAMPO_FLOOR';
+      if (tileAtBell === 'ROOF_TERRACE') {
+        bellBaseY = 12.0;
+      } else if (tileAtBell === 'MONTMARTRE_TERRACE' || tileAtBell === 'LOGGIA_BALCONY') {
+        bellBaseY = 6.0;
+      } else {
+        bellBaseY = 0;
+      }
+    } else {
+      bellBaseY = p.y > 2.5 ? p.y - 1.8 : 0;
+    }
+
     const bellY = Math.max(1.55, p.y);
     const frameTopY = bellY + 0.95;
     const frameH = Math.max(2.2, frameTopY - bellBaseY);
 
-    // Sturdy iron & dark-oak (or brushed-iron in NY) belfry frame grounded cleanly to bellBaseY
+    // Sturdy belfry frame grounded cleanly to bellBaseY
     const gallows = new THREE.Group();
     gallows.position.set(wx, bellBaseY, wz);
-    for (const sx of [-1, 1]) {
-      const px = sx * 0.78;
-      const sillFoot = new THREE.Mesh(this.getBoxGeo(0.22, 0.16, 0.96), frameTimberMat);
-      sillFoot.position.set(px, 0.08, 0);
-      const ironBase = new THREE.Mesh(this.getBoxGeo(0.26, 0.06, 1.0), isNewYork ? mat.nyChrome : mat.iron);
-      ironBase.position.set(px, 0.03, 0);
-      const post = new THREE.Mesh(this.getBoxGeo(0.14, frameH, 0.14), frameTimberMat);
-      post.position.set(px, frameH * 0.5, 0);
-      post.castShadow = true;
-      const brace = new THREE.Mesh(this.getBoxGeo(0.1, 0.54, 0.1), frameTimberMat);
-      brace.position.set(sx * 0.56, frameH - 0.32, 0);
-      brace.rotation.z = sx * 0.72;
-      const bracket = new THREE.Mesh(this.getBoxGeo(0.18, 0.16, 0.18), isNewYork ? mat.nyChrome : mat.iron);
-      bracket.position.set(px, frameH - 0.08, 0);
-      gallows.add(sillFoot, ironBase, post, brace, bracket);
+
+    if (isNewYork) {
+      // Heavy bolted steel A-frame belfry tower + I-beam top gantry grounded flush on y = 0
+      const upVec = new THREE.Vector3(0, 1, 0);
+      const postX = 0.84;
+      for (const sx of [-1, 1]) {
+        const px = sx * postX;
+        const baseplate = new THREE.Mesh(this.getBoxGeo(0.38, 0.06, 1.18), mat.nyChrome);
+        baseplate.position.set(px, 0.03, 0);
+        const plinth = new THREE.Mesh(this.getBoxGeo(0.26, 0.12, 1.04), mat.steelGirder);
+        plinth.position.set(px, 0.12, 0);
+        for (const bx of [-0.11, 0.11]) {
+          for (const bz of [-0.46, 0.46]) {
+            const bolt = new THREE.Mesh(this.getBoxGeo(0.05, 0.04, 0.05), mat.iron);
+            bolt.position.set(px + bx, 0.08, bz);
+            gallows.add(bolt);
+          }
+        }
+        // Twin angled steel A-frame legs per side meeting at top gantry gusset
+        for (const sz of [-1, 1]) {
+          const legStart = new THREE.Vector3(px, 0.14, sz * 0.44);
+          const legEnd = new THREE.Vector3(px, frameH - 0.08, 0);
+          const legDir = new THREE.Vector3().subVectors(legEnd, legStart);
+          const leg = new THREE.Mesh(
+            this.getBoxGeo(0.12, legDir.length(), 0.12),
+            mat.steelGirder
+          );
+          leg.position.copy(legStart).addScaledVector(legDir, 0.5);
+          leg.quaternion.setFromUnitVectors(upVec, legDir.normalize());
+          leg.castShadow = true;
+          gallows.add(leg);
+        }
+        const sideTie = new THREE.Mesh(this.getBoxGeo(0.1, 0.1, 0.58), mat.steelGirder);
+        sideTie.position.set(px, frameH * 0.44, 0);
+        const kneeBrace = new THREE.Mesh(this.getBoxGeo(0.1, 0.58, 0.1), mat.steelGirder);
+        kneeBrace.position.set(sx * (postX - 0.22), frameH - 0.34, 0);
+        kneeBrace.rotation.z = sx * 0.72;
+        const gusset = new THREE.Mesh(this.getBoxGeo(0.24, 0.18, 0.26), mat.nyChrome);
+        gusset.position.set(px, frameH - 0.08, 0);
+        const endPlate = new THREE.Mesh(this.getBoxGeo(0.08, 0.22, 0.3), mat.nyChrome);
+        endPlate.position.set(sx * (postX + 0.12), frameH, 0);
+        gallows.add(baseplate, plinth, sideTie, kneeBrace, gusset, endPlate);
+      }
+      // Top steel I-beam gantry
+      const iBeamLower = new THREE.Mesh(this.getBoxGeo(1.94, 0.05, 0.28), mat.steelGirder);
+      iBeamLower.position.set(0, frameH - 0.07, 0);
+      const iBeamWeb = new THREE.Mesh(this.getBoxGeo(1.92, 0.14, 0.12), mat.steelGirder);
+      iBeamWeb.position.set(0, frameH, 0);
+      iBeamWeb.castShadow = true;
+      const iBeamCap = new THREE.Mesh(this.getBoxGeo(2.02, 0.06, 0.3), mat.nyChrome);
+      iBeamCap.position.set(0, frameH + 0.09, 0);
+      gallows.add(iBeamLower, iBeamWeb, iBeamCap);
+    } else {
+      for (const sx of [-1, 1]) {
+        const px = sx * 0.78;
+        const sillFoot = new THREE.Mesh(this.getBoxGeo(0.22, 0.16, 0.96), frameTimberMat);
+        sillFoot.position.set(px, 0.08, 0);
+        const ironBase = new THREE.Mesh(this.getBoxGeo(0.26, 0.06, 1.0), mat.iron);
+        ironBase.position.set(px, 0.03, 0);
+        const post = new THREE.Mesh(this.getBoxGeo(0.14, frameH, 0.14), frameTimberMat);
+        post.position.set(px, frameH * 0.5, 0);
+        post.castShadow = true;
+        const brace = new THREE.Mesh(this.getBoxGeo(0.1, 0.54, 0.1), frameTimberMat);
+        brace.position.set(sx * 0.56, frameH - 0.32, 0);
+        brace.rotation.z = sx * 0.72;
+        const bracket = new THREE.Mesh(this.getBoxGeo(0.18, 0.16, 0.18), mat.iron);
+        bracket.position.set(px, frameH - 0.08, 0);
+        gallows.add(sillFoot, ironBase, post, brace, bracket);
+
+        if (isParis && frameH > 3.2) {
+          for (const sz of [-1, 1]) {
+            const buttress = new THREE.Mesh(this.getBoxGeo(0.08, 0.78, 0.08), mat.iron);
+            buttress.position.set(px, 0.44, sz * 0.24);
+            buttress.rotation.x = -sz * 0.62;
+            gallows.add(buttress);
+          }
+          const collar = new THREE.Mesh(this.getBoxGeo(0.18, 0.12, 0.18), mat.iron);
+          collar.position.set(px, frameH * 0.52, 0);
+          gallows.add(collar);
+        }
+      }
+      const crossBeam = new THREE.Mesh(this.getBoxGeo(1.82, 0.16, 0.22), frameTimberMat);
+      crossBeam.position.set(0, frameH, 0);
+      crossBeam.castShadow = true;
+      const ironCap = new THREE.Mesh(this.getBoxGeo(1.86, 0.06, 0.24), mat.iron);
+      ironCap.position.set(0, frameH + 0.09, 0);
+      gallows.add(crossBeam, ironCap);
     }
-    const crossBeam = new THREE.Mesh(this.getBoxGeo(1.82, 0.16, 0.22), frameTimberMat);
-    crossBeam.position.set(0, frameH, 0);
-    crossBeam.castShadow = true;
-    const ironCap = new THREE.Mesh(this.getBoxGeo(1.86, 0.06, 0.24), isNewYork ? mat.nyChrome : mat.iron);
-    ironCap.position.set(0, frameH + 0.09, 0);
-    gallows.add(crossBeam, ironCap);
     this.rootGroup.add(gallows);
 
     const pivot = new THREE.Group();

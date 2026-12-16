@@ -17,8 +17,15 @@ export type CorkMode =
   | 'glacier_cryo'
   | 'prism_beam'
   | 'boss_spear'
-  | 'boss_chakram';
-export type WeaponSlot = 'popgun' | 'glacier' | 'prism' | 'shiv';
+  | 'boss_chakram'
+  | 'scatter_pellet'
+  | 'seltzer_burst'
+  | 'prism_shard'
+  | 'archangel_beam'
+  | 'boss_ice_shard'
+  | 'boss_prism_bolt'
+  | 'boss_divine_lance';
+export type WeaponSlot = 'popgun' | 'scatter' | 'seltzer' | 'glacier' | 'prism' | 'archangel' | 'shiv';
 export type WardrobeFinish = 'rosso' | 'oro' | 'verde';
 export type WardrobeCategory = 'popgun' | 'shiv' | 'wingBling';
 export type PopgunVariantId =
@@ -40,10 +47,28 @@ export type WingBlingId =
   | 'golden_halo';
 export type WardrobeItemId = PopgunVariantId | ShivVariantId | WingBlingId;
 
+export type PlumageId =
+  | 'street_grey'
+  | 'ivory_dove'
+  | 'paris_indigo'
+  | 'nicobar_prism'
+  | 'obsidian_crow';
+export type HeadwearId = 'none' | 'beret' | 'crown' | 'broken_halo';
+
+export interface MpWardrobeSync {
+  popgun: string;
+  shiv: string;
+  wingBling: string;
+  plumage?: PlumageId;
+  headwear?: HeadwearId;
+}
+
 export interface WardrobeLoadout {
   popgun: PopgunVariantId;
   shiv: ShivVariantId;
   wingBling: WingBlingId;
+  plumage?: PlumageId;
+  headwear?: HeadwearId;
 }
 
 export interface WardrobeItemMeta {
@@ -300,18 +325,40 @@ export type HitFeedbackKind =
   | 'armor_clang'
   | 'bank_kill'
   | 'kill'
-  | 'parry';
+  | 'parry'
+  | 'headshot'
+  | 'weakpoint'
+  | 'rebound'
+  | 'freeze';
 
 export interface DamageResult {
   killed: boolean;
   armorBroken: boolean;
   armorClanged?: boolean;
+  damageDealt?: number;
+  remainingHp?: number;
+  maxHp?: number;
+  isHeadshot?: boolean;
+  isWeakpoint?: boolean;
+  frozen?: boolean;
 }
 
 export interface HitMeta {
   mode?: CorkMode;
   direction?: THREE.Vector3;
   isParried?: boolean;
+  damage?: number;
+  isHeadshot?: boolean;
+  isWeakpoint?: boolean;
+  statusEffect?: 'freeze' | 'prism_mark' | 'divine_burn';
+  bounceCount?: number;
+}
+
+export function getReboundDamageMultiplier(bounceCount: number): number {
+  if (bounceCount <= 0) return 1.0;
+  if (bounceCount === 1) return 1.75;
+  if (bounceCount === 2) return 2.5;
+  return 3.5;
 }
 
 export interface ProjectileTarget {
@@ -345,7 +392,7 @@ export interface WeaponActionCallbacks {
   onFireCork: (
     origin: THREE.Vector3,
     direction: THREE.Vector3,
-    mode: 'snap' | 'railgun' | 'classic'
+    mode: 'snap' | 'railgun' | 'classic' | 'scatter' | 'seltzer' | 'glacier' | 'prism' | 'archangel'
   ) => void;
   onToothpickStab: (
     origin: THREE.Vector3,

@@ -64,6 +64,28 @@ interface MaterialRecord {
   baseColor: number;
   baseEmissive: number;
   baseEmissiveIntensity: number;
+  isWeakpointMat?: boolean;
+}
+
+interface WeakpointRecord {
+  mesh: THREE.Object3D;
+  name: string;
+  mat: THREE.MeshLambertMaterial | null;
+  hitRadiusLocal: number;
+  ringRadiusLocal?: number;
+  baseColor: number;
+  baseEmissive: number;
+  baseEmissiveIntensity: number;
+  pulseBaseScale: number;
+}
+
+interface HackleRecord {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshLambertMaterial;
+  baseRotX: number;
+  baseRotZ: number;
+  phase: number;
+  baseEmissiveIntensity: number;
 }
 
 const BOSS_CONFIGS: Record<BossBreedId, BossConfig> = {
@@ -159,15 +181,20 @@ const _tmpAimDir = new THREE.Vector3();
 const _tmpRotatedDir = new THREE.Vector3();
 const _tmpOrigin = new THREE.Vector3();
 const _tmpYAxis = new THREE.Vector3(0, 1, 0);
+const _tmpWeakpointWorld = new THREE.Vector3();
+const _tmpWeakpointLocal = new THREE.Vector3();
+const _tmpFacetColor = new THREE.Color();
+const _tmpTriA = new THREE.Vector3();
+const _tmpTriB = new THREE.Vector3();
+const _tmpTriC = new THREE.Vector3();
 
 function getBaseHitDamage(
   isRicochet: boolean,
   bounceCount: number,
   meta?: HitMeta
 ): number {
-  const extDamage = (meta as (HitMeta & { damage?: number }) | undefined)
-    ?.damage;
-  if (typeof extDamage === 'number' && Number.isFinite(extDamage)) {
+  const extDamage = meta?.damage;
+  if (typeof extDamage === 'number' && Number.isFinite(extDamage) && extDamage > 0) {
     return extDamage;
   }
 
@@ -236,15 +263,21 @@ export class BossBot implements ProjectileTarget {
   private prismAttackFlare: number = 0;
   private prismShieldMesh: THREE.Mesh | null = null;
   private prismShieldMat: THREE.MeshBasicMaterial | null = null;
-  private haloMesh: THREE.Mesh | null = null;
+  private haloMesh: THREE.Object3D | null = null;
   private haloMat: THREE.MeshLambertMaterial | null = null;
-  private readonly archangelHaloRings: THREE.Mesh[] = [];
+  private readonly archangelHaloRings: THREE.Object3D[] = [];
   private swordPivotGroup: THREE.Group | null = null;
   private swordBladeMat: THREE.MeshLambertMaterial | null = null;
   private readonly leftWings: THREE.Group[] = [];
   private readonly rightWings: THREE.Group[] = [];
   private readonly ribbonStreamers: THREE.Mesh[] = [];
   private readonly jetTrails: THREE.Mesh[] = [];
+  private readonly weakpoints: WeakpointRecord[] = [];
+  private readonly nicobarHackles: HackleRecord[] = [];
+  private iceAuraMesh: THREE.Mesh | null = null;
+  private iceAuraMat: THREE.MeshBasicMaterial | null = null;
+  private frostNovaTelegraphMesh: THREE.Mesh | null = null;
+  private frostNovaTelegraphMat: THREE.MeshBasicMaterial | null = null;
 
   // Runtime combat timers
   private animTime: number = 0;
@@ -253,6 +286,7 @@ export class BossBot implements ProjectileTarget {
   private staggerTimer: number = 0;
   private phaseTransitionTimer: number = 0;
   private hitFlashTimer: number = 0;
+  private weakpointFlashTimer: number = 0;
   private wingFlareTimer: number = 0;
   private landingSquashTimer: number = 0;
   private thermalState: 'none' | 'infrared' | 'locked' = 'none';
@@ -272,6 +306,9 @@ export class BossBot implements ProjectileTarget {
   private iceWindupTimer: number = 0;
   private iceSwoopTimer: number = 0;
   private iceSwoopCooldown: number = 5.5;
+  private iceFrostNovaCooldown: number = 5.2;
+  private iceFrostNovaTelegraphTimer: number = 0;
+  private iceFrostNovaDuration: number = 0.75;
   private readonly iceSwoopDir = new THREE.Vector3();
 
   // Breed-specific AI state
@@ -287,6 +324,7 @@ export class BossBot implements ProjectileTarget {
   private orbitalPhase: 'none' | 'ascend' | 'slam' = 'none';
   private orbitalTimer: number = 0;
   private spearVolleyRemaining: number = 0;
+  private spearVolleyTotal: number = 3;
   private spearShotTimer: number = 0;
   private swordAttackPhase: 'none' | 'crescent_windup' | 'crescent_swing' = 'none';
   private swordAttackTimer: number = 0;
@@ -653,13 +691,35 @@ export class BossBot implements ProjectileTarget {
       }
     }
 
-    // Enforce per-hit damage cap so bosses cannot be 1-2 shot
-    const maxSingleHitDamage = Math.max(1, Math.round(this.maxHp * 0.14));
+    // Enforce per-hit damage cap so bosses cannot be 1-2 shot, while preserving 2.0x weakpoint crits
+    const isWeakpoint = this.isHitOnWeakpoint(hitPoint, meta);
+    if (isWeakpoint) {
+      damage *= 2.0;
+      this.weakpointFlashTimer = 0.24;
+      this.particles?.emitBounceSpark(
+        hitPoint,
+        new THREE.Vector3(0, 1, 0),
+        3
+      );
+    }
+
+    const maxSingleHitDamage = Math.max(
+      1,
+      Math.round(this.maxHp * (isWeakpoint ? 0.24 : 0.14))
+    );
     damage = Math.min(damage, maxSingleHitDamage);
 
-    this.hp = Math.max(0, this.hp - damage);
+    const prevHp = this.hp;
+    const targetDamage = Math.max(0, Math.round(damage));
+    this.hp = Math.max(0, prevHp - targetDamage);
+    const damageDealt = prevHp - this.hp;
+
     this.hitFlashTimer = 0.12;
-    this.particles?.emitFeatherBurst(hitPoint, armorBroken ? 16 : 7, 0xffd32a);
+    this.particles?.emitFeatherBurst(
+      hitPoint,
+      isWeakpoint ? 18 : armorBroken ? 16 : 7,
+      isWeakpoint ? 0x67e8f9 : 0xffd32a
+    );
 
     this.evaluatePhaseAndShieldThresholds();
 
@@ -670,6 +730,9 @@ export class BossBot implements ProjectileTarget {
       if (this.prismShieldMesh) {
         this.prismShieldMesh.visible = false;
       }
+      if (this.frostNovaTelegraphMesh) {
+        this.frostNovaTelegraphMesh.visible = false;
+      }
       this.particles?.emitFeatherBurst(hitPoint, 24, 0xffd32a);
       if (this.breed === 'ice_pigeon') {
         this.particles?.emitFrostBurst?.(hitPoint, 26);
@@ -677,10 +740,26 @@ export class BossBot implements ProjectileTarget {
         this.fireThawShift();
       }
       this.scene.remove(this.mesh);
-      return { killed: true, armorBroken, armorClanged };
+      return {
+        killed: true,
+        armorBroken,
+        armorClanged,
+        isWeakpoint,
+        damageDealt,
+        remainingHp: 0,
+        maxHp: this.maxHp,
+      };
     }
 
-    return { killed: false, armorBroken, armorClanged };
+    return {
+      killed: false,
+      armorBroken,
+      armorClanged,
+      isWeakpoint,
+      damageDealt,
+      remainingHp: this.hp,
+      maxHp: this.maxHp,
+    };
   }
 
   public update(
@@ -724,6 +803,7 @@ export class BossBot implements ProjectileTarget {
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - stepDt);
     if (this.rollerDashCooldown > 0) this.rollerDashCooldown = Math.max(0, this.rollerDashCooldown - stepDt);
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - stepDt);
+    if (this.weakpointFlashTimer > 0) this.weakpointFlashTimer = Math.max(0, this.weakpointFlashTimer - stepDt);
     if (this.wingFlareTimer > 0) this.wingFlareTimer = Math.max(0, this.wingFlareTimer - stepDt);
     if (this.landingSquashTimer > 0) this.landingSquashTimer = Math.max(0, this.landingSquashTimer - stepDt);
     if (this.prismAttackFlare > 0) this.prismAttackFlare = Math.max(0, this.prismAttackFlare - stepDt * 1.4);
@@ -882,6 +962,10 @@ export class BossBot implements ProjectileTarget {
     this.materialRecords.length = 0;
     this.prismShieldMat?.dispose();
     this.prismShieldMat = null;
+    this.iceAuraMat?.dispose();
+    this.iceAuraMat = null;
+    this.frostNovaTelegraphMat?.dispose();
+    this.frostNovaTelegraphMat = null;
   }
 
   private emitHostileWave(ev: BossShockwaveEvent): void {
@@ -970,6 +1054,10 @@ export class BossBot implements ProjectileTarget {
         this.phaseTransitionTimer = 1.6;
         this.iceWindupTimer = 0;
         this.iceSwoopTimer = 0;
+        this.iceFrostNovaTelegraphTimer = 0;
+        if (this.frostNovaTelegraphMesh) {
+          this.frostNovaTelegraphMesh.visible = false;
+        }
         this.activatePrismShield();
         this.emitHostileWave({
           origin: this.position.clone(),
@@ -1208,6 +1296,33 @@ export class BossBot implements ProjectileTarget {
     if (this.breed === 'ice_pigeon') {
       if (this.iceSwoopTimer > 0) return;
 
+      // Periodic Frost-Nova ring telegraph
+      if (this.iceFrostNovaTelegraphTimer > 0) {
+        this.iceFrostNovaTelegraphTimer = Math.max(
+          0,
+          this.iceFrostNovaTelegraphTimer - stepDt
+        );
+        this.haloFlare = 1.0;
+        this.wingFlareTimer = Math.max(this.wingFlareTimer, 0.25);
+        if (this.iceFrostNovaTelegraphTimer <= 0) {
+          if (this.frostNovaTelegraphMesh) {
+            this.frostNovaTelegraphMesh.visible = false;
+          }
+          const novaRadius = this.phase === 2 ? 12.5 : 9.5;
+          callbacks.onGroundWave({
+            origin: this.position.clone(),
+            radius: novaRadius,
+            isPlayerFriendly: false,
+          });
+          this.particles?.emitFrostBurst?.(
+            this.getTargetCenter(_tmpOrigin),
+            20
+          );
+          this.iceFrostNovaCooldown = this.phase === 2 ? 4.6 : 6.4;
+        }
+        return;
+      }
+
       if (this.iceWindupTimer > 0) {
         this.iceWindupTimer = Math.max(0, this.iceWindupTimer - stepDt);
         this.haloFlare = 1.0;
@@ -1215,20 +1330,31 @@ export class BossBot implements ProjectileTarget {
         if (this.iceWindupTimer <= 0) {
           this.nicobarVolleyCount++;
           const angles =
-            this.phase === 2 ? [-24, -12, 0, 12, 24] : [-16, 0, 16];
-          this.emitSpreadVolley(playerPos, callbacks, 'boss_spear', angles);
+            this.phase === 2 ? [-28, -14, 0, 14, 28] : [-18, 0, 18];
+          this.emitSpreadVolley(playerPos, callbacks, 'boss_ice_shard', angles);
           this.particles?.emitFrostBurst?.(
             this.getTargetCenter(_tmpOrigin),
-            12
+            14
           );
-          if (this.phase === 2 && this.nicobarVolleyCount % 2 === 0) {
-            callbacks.onGroundWave({
-              origin: this.position.clone(),
-              radius: 11.5,
-              isPlayerFriendly: false,
-            });
-          }
         }
+        return;
+      }
+
+      this.iceFrostNovaCooldown = Math.max(
+        0,
+        this.iceFrostNovaCooldown - stepDt
+      );
+      if (this.iceFrostNovaCooldown <= 0) {
+        this.iceFrostNovaDuration = this.phase === 2 ? 0.65 : 0.8;
+        this.iceFrostNovaTelegraphTimer = this.iceFrostNovaDuration;
+        if (this.frostNovaTelegraphMesh) {
+          this.frostNovaTelegraphMesh.visible = true;
+          this.frostNovaTelegraphMesh.scale.setScalar(1.0);
+        }
+        this.particles?.emitFrostBurst?.(
+          this.getTargetCenter(_tmpOrigin),
+          10
+        );
         return;
       }
 
@@ -1296,26 +1422,33 @@ export class BossBot implements ProjectileTarget {
       this.attackTimer -= stepDt;
       if (this.attackTimer <= 0.4 && this.wingFlareTimer <= 0) {
         this.wingFlareTimer = 0.4;
-        this.prismAttackFlare = Math.max(this.prismAttackFlare, 0.65);
+        this.prismAttackFlare = Math.max(this.prismAttackFlare, 0.75);
       }
       if (this.attackTimer <= 0) {
-        this.attackTimer = this.phase === 2 ? 1.85 : 2.6;
+        this.attackTimer = this.phase === 2 ? 1.8 : 2.45;
         this.nicobarVolleyCount++;
         this.prismAttackFlare = 1.0;
-        this.wingFlareTimer = 0.5;
-        const usePrismMix =
-          this.phase === 2 && this.nicobarVolleyCount % 2 === 0;
-        if (usePrismMix) {
-          this.emitSpreadVolley(playerPos, callbacks, 'prism_beam', [-16, 16]);
-          this.emitSpreadVolley(playerPos, callbacks, 'sniper_bolt', [0]);
-        } else {
-          this.emitSpreadVolley(
-            playerPos,
-            callbacks,
-            'sniper_bolt',
-            [-14, 0, 14]
-          );
-        }
+        this.wingFlareTimer = 0.52;
+        const isEven = this.nicobarVolleyCount % 2 === 0;
+        const fanAngles =
+          this.phase === 2
+            ? isEven
+              ? [-30, -18, -6, 6, 18, 30]
+              : [-24, -12, 0, 12, 24]
+            : isEven
+              ? [-20, -7, 7, 20]
+              : [-15, 0, 15];
+        this.emitSpreadVolley(
+          playerPos,
+          callbacks,
+          'boss_prism_bolt',
+          fanAngles
+        );
+        this.particles?.emitBounceSpark(
+          this.getTargetCenter(_tmpOrigin),
+          new THREE.Vector3(0, 1, 0),
+          2
+        );
       }
       return;
     }
@@ -1377,7 +1510,12 @@ export class BossBot implements ProjectileTarget {
           this.phase === 2
             ? [-36, -24, -12, 0, 12, 24, 36]
             : [-28, -14, 0, 14, 28];
-        this.emitSpreadVolley(playerPos, callbacks, 'boss_spear', crescentAngles);
+        this.emitSpreadVolley(
+          playerPos,
+          callbacks,
+          'boss_divine_lance',
+          crescentAngles
+        );
         this.particles?.emitFeatherBurst(
           this.getTargetCenter(_tmpOrigin),
           18,
@@ -1395,9 +1533,18 @@ export class BossBot implements ProjectileTarget {
       this.haloFlare = 1.0;
       this.spearShotTimer -= stepDt;
       if (this.spearShotTimer <= 0) {
-        this.spearShotTimer = this.phase === 2 ? 0.17 : 0.22;
+        this.spearShotTimer = this.phase === 2 ? 0.14 : 0.19;
+        const shotIdx = this.spearVolleyTotal - this.spearVolleyRemaining;
+        const halfSpan = this.phase === 2 ? 22 : 14;
+        const t =
+          this.spearVolleyTotal > 1
+            ? (shotIdx / (this.spearVolleyTotal - 1)) * 2 - 1
+            : 0;
+        const sweepDeg = t * halfSpan;
         this.spearVolleyRemaining--;
-        this.emitSpreadVolley(playerPos, callbacks, 'boss_spear', [0]);
+        this.emitSpreadVolley(playerPos, callbacks, 'boss_divine_lance', [
+          sweepDeg,
+        ]);
       }
       return;
     }
@@ -1454,7 +1601,7 @@ export class BossBot implements ProjectileTarget {
       } else if (cycle === 1) {
         // Spinning Golden Halo Chakrams
         this.wingFlareTimer = 0.45;
-        const angles = this.phase === 2 ? [-24, 0, 24] : [-16, 16];
+        const angles = this.phase === 2 ? [-26, 0, 26] : [-18, 18];
         this.emitSpreadVolley(playerPos, callbacks, 'boss_chakram', angles);
       } else if (cycle === 2) {
         // Signature Sword Attack 2: Heaven's Judgment Plunge
@@ -1463,8 +1610,9 @@ export class BossBot implements ProjectileTarget {
         this.haloFlare = 1.0;
         this.wingFlareTimer = 0.9;
       } else {
-        // Golden Spear Volley (3-spear parry window!)
-        this.spearVolleyRemaining = 3;
+        // Sweeping Golden Divine Lance Volley (parry window!)
+        this.spearVolleyTotal = this.phase === 2 ? 5 : 3;
+        this.spearVolleyRemaining = this.spearVolleyTotal;
         this.spearShotTimer = 0;
         this.haloFlare = 1.0;
         this.wingFlareTimer = 0.5;
@@ -1628,8 +1776,54 @@ export class BossBot implements ProjectileTarget {
       const shardSpin = this.phase === 2 ? 4.8 : 1.8;
       this.iceShardRingGroup.rotation.y += stepDt * (shardSpin + this.haloFlare * 3.5);
       this.iceShardRingGroup.rotation.z = Math.sin(this.animTime * 2.6) * 0.16;
-      const ringScale = 1.0 + (this.iceWindupTimer > 0 ? 0.24 : 0) + (this.phase === 2 ? 0.1 : 0);
+      const ringScale =
+        1.0 +
+        (this.iceWindupTimer > 0 || this.iceFrostNovaTelegraphTimer > 0 ? 0.24 : 0) +
+        (this.phase === 2 ? 0.12 : 0);
       this.iceShardRingGroup.scale.setScalar(ringScale);
+    }
+
+    if (this.iceAuraMesh && this.iceAuraMat) {
+      this.iceAuraMesh.rotation.y -= stepDt * (this.phase === 2 ? 2.4 : 1.2);
+      const auraPulse = 1.0 + Math.sin(this.animTime * 4.2) * 0.08 + (this.phase === 2 ? 0.14 : 0);
+      this.iceAuraMesh.scale.setScalar(auraPulse);
+      this.iceAuraMat.opacity =
+        (this.phase === 2 ? 0.34 : 0.22) + 0.08 * Math.sin(this.animTime * 5.0);
+    }
+
+    if (this.frostNovaTelegraphMesh && this.frostNovaTelegraphMat) {
+      if (this.iceFrostNovaTelegraphTimer > 0) {
+        const dur = Math.max(0.05, this.iceFrostNovaDuration);
+        const progress = 1 - this.iceFrostNovaTelegraphTimer / dur;
+        const targetRadius = this.phase === 2 ? 12.5 : 9.5;
+        const curRadius = THREE.MathUtils.lerp(1.4, targetRadius, progress);
+        this.frostNovaTelegraphMesh.visible = true;
+        this.frostNovaTelegraphMesh.scale.setScalar(curRadius);
+        this.frostNovaTelegraphMesh.rotation.z += stepDt * 3.5;
+        this.frostNovaTelegraphMat.opacity = 0.35 + 0.55 * progress;
+      } else {
+        this.frostNovaTelegraphMesh.visible = false;
+      }
+    }
+
+    if (this.nicobarHackles.length > 0) {
+      const flare = Math.max(
+        this.prismAttackFlare,
+        this.wingFlareTimer > 0 ? 0.6 : 0,
+        this.phase === 2 ? 0.25 : 0
+      );
+      const flutterFreq = isMoving ? 9.5 : 4.4;
+      for (let i = 0; i < this.nicobarHackles.length; i++) {
+        const h = this.nicobarHackles[i];
+        const wave = Math.sin(this.animTime * flutterFreq + h.phase);
+        const shimmer = 0.5 + 0.5 * Math.sin(this.animTime * 5.2 + h.phase * 1.3);
+        h.mesh.rotation.x = h.baseRotX + wave * 0.08 - flare * 0.14;
+        h.mesh.rotation.z = h.baseRotZ + Math.cos(this.animTime * flutterFreq * 0.7 + h.phase) * 0.06;
+        if (this.thermalState === 'none' && this.hitFlashTimer <= 0) {
+          h.mat.emissiveIntensity =
+            h.baseEmissiveIntensity + shimmer * 0.34 + flare * 0.72;
+        }
+      }
     }
 
     if (this.prismOrbitGroup) {
@@ -1777,7 +1971,8 @@ export class BossBot implements ProjectileTarget {
     } else if (
       this.thermalState === 'none' &&
       (this.phaseTransitionTimer > 0 ||
-        (this.breed === 'ice_pigeon' && this.iceWindupTimer > 0) ||
+        (this.breed === 'ice_pigeon' &&
+          (this.iceWindupTimer > 0 || this.iceFrostNovaTelegraphTimer > 0)) ||
         (this.breed === 'archangel' &&
           (this.swordAttackPhase === 'crescent_windup' || this.orbitalPhase === 'ascend')))
     ) {
@@ -1796,7 +1991,8 @@ export class BossBot implements ProjectileTarget {
         if (
           rec.material === this.chestMat ||
           rec.material === this.haloMat ||
-          rec.material === this.swordBladeMat
+          rec.material === this.swordBladeMat ||
+          rec.isWeakpointMat
         ) {
           continue;
         }
@@ -1806,6 +2002,94 @@ export class BossBot implements ProjectileTarget {
         }
       }
     }
+
+    // Weakpoint pulsing & bright weakpoint hit flash
+    if (this.weakpoints.length > 0) {
+      const wpFlashRatio = this.weakpointFlashTimer > 0 ? this.weakpointFlashTimer / 0.24 : 0;
+      const wpPulse = 0.5 + 0.5 * Math.sin(this.animTime * 5.6);
+      for (let i = 0; i < this.weakpoints.length; i++) {
+        const wp = this.weakpoints[i];
+        if (wp.ringRadiusLocal === undefined) {
+          const s = wp.pulseBaseScale * (1 + wpPulse * 0.09 + wpFlashRatio * 0.36);
+          wp.mesh.scale.setScalar(s);
+        }
+        if (wp.mat && this.thermalState === 'none') {
+          if (wpFlashRatio > 0) {
+            wp.mat.color.setHex(0xffffff);
+            wp.mat.emissive.setHex(0xffffff);
+            wp.mat.emissiveIntensity = 1.4 + wpFlashRatio * 1.6;
+          } else if (!(this.isStaggered && wp.name === 'cracked_halo')) {
+            wp.mat.color.setHex(wp.baseColor);
+            wp.mat.emissive.setHex(wp.baseEmissive);
+            wp.mat.emissiveIntensity = wp.baseEmissiveIntensity + wpPulse * 0.55;
+          }
+        }
+      }
+    }
+  }
+
+  private isHitOnWeakpoint(hitPoint: THREE.Vector3, meta?: HitMeta): boolean {
+    if (meta?.isWeakpoint) {
+      return true;
+    }
+    if (this.weakpoints.length === 0) {
+      return false;
+    }
+    this.mesh.updateMatrixWorld(true);
+    for (let i = 0; i < this.weakpoints.length; i++) {
+      const wp = this.weakpoints[i];
+      if (wp.ringRadiusLocal !== undefined) {
+        _tmpWeakpointLocal.copy(hitPoint);
+        wp.mesh.worldToLocal(_tmpWeakpointLocal);
+        const radial = Math.hypot(_tmpWeakpointLocal.x, _tmpWeakpointLocal.y);
+        const tubeDist =
+          Math.hypot(radial - wp.ringRadiusLocal, _tmpWeakpointLocal.z) *
+          this.cfg.scale;
+        if (tubeDist <= wp.hitRadiusLocal * this.cfg.scale) {
+          return true;
+        }
+      } else {
+        wp.mesh.getWorldPosition(_tmpWeakpointWorld);
+        const thresh = wp.hitRadiusLocal * this.cfg.scale;
+        if (hitPoint.distanceToSquared(_tmpWeakpointWorld) <= thresh * thresh) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private registerWeakpoint(
+    mesh: THREE.Object3D,
+    name: string,
+    mat: THREE.MeshLambertMaterial | null,
+    hitRadiusLocal: number,
+    ringRadiusLocal?: number
+  ): void {
+    mesh.userData.isWeakpoint = true;
+    mesh.userData.weakpointName = name;
+    if (mat) {
+      for (let i = 0; i < this.materialRecords.length; i++) {
+        if (this.materialRecords[i].material === mat) {
+          this.materialRecords[i].isWeakpointMat = true;
+          break;
+        }
+      }
+    }
+    const baseRec = mat
+      ? this.materialRecords.find((r) => r.material === mat)
+      : undefined;
+    this.weakpoints.push({
+      mesh,
+      name,
+      mat,
+      hitRadiusLocal,
+      ringRadiusLocal,
+      baseColor: baseRec?.baseColor ?? 0xffffff,
+      baseEmissive: baseRec?.baseEmissive ?? 0xffffff,
+      baseEmissiveIntensity: baseRec?.baseEmissiveIntensity ?? 0.9,
+      pulseBaseScale: mesh.scale.x || 1.0,
+    });
   }
 
   private trackGeometry<T extends THREE.BufferGeometry>(geo: T): T {
@@ -1818,7 +2102,9 @@ export class BossBot implements ProjectileTarget {
     emissive: number = 0x000000,
     emissiveIntensity: number = 0.2,
     transparent: boolean = false,
-    opacity: number = 1.0
+    opacity: number = 1.0,
+    flatShading: boolean = false,
+    vertexColors: boolean = false
   ): THREE.MeshLambertMaterial {
     const material = new THREE.MeshLambertMaterial({
       color,
@@ -1826,6 +2112,8 @@ export class BossBot implements ProjectileTarget {
       emissiveIntensity,
       transparent,
       opacity,
+      flatShading,
+      vertexColors,
     });
     this.materialRecords.push({
       material,
@@ -1834,6 +2122,142 @@ export class BossBot implements ProjectileTarget {
       baseEmissiveIntensity: emissiveIntensity,
     });
     return material;
+  }
+
+  private createFacetedMat(
+    color: number,
+    emissive: number = 0x000000,
+    emissiveIntensity: number = 0.22,
+    options?: {
+      transparent?: boolean;
+      opacity?: number;
+      vertexColors?: boolean;
+      side?: THREE.Side;
+    }
+  ): THREE.MeshLambertMaterial {
+    const material = new THREE.MeshLambertMaterial({
+      color,
+      emissive,
+      emissiveIntensity,
+      transparent: options?.transparent ?? false,
+      opacity: options?.opacity ?? 1.0,
+      flatShading: true,
+      vertexColors: options?.vertexColors ?? false,
+      side: options?.side ?? THREE.FrontSide,
+    });
+    this.materialRecords.push({
+      material,
+      baseColor: color,
+      baseEmissive: emissive,
+      baseEmissiveIntensity: emissiveIntensity,
+    });
+    return material;
+  }
+
+  private colorizeFacetedGeometry(
+    srcGeo: THREE.BufferGeometry,
+    palette: readonly number[],
+    seedOffset: number = 0
+  ): THREE.BufferGeometry {
+    const geo = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo;
+    if (srcGeo.index) {
+      srcGeo.dispose();
+    }
+    geo.computeVertexNormals();
+    const pos = geo.getAttribute('position');
+    const triCount = Math.floor(pos.count / 3);
+    const colors = new Float32Array(pos.count * 3);
+    for (let t = 0; t < triCount; t++) {
+      const i0 = t * 3;
+      _tmpTriA.fromBufferAttribute(pos, i0);
+      _tmpTriB.fromBufferAttribute(pos, i0 + 1);
+      _tmpTriC.fromBufferAttribute(pos, i0 + 2);
+      const cx = (_tmpTriA.x + _tmpTriB.x + _tmpTriC.x) / 3;
+      const cy = (_tmpTriA.y + _tmpTriB.y + _tmpTriC.y) / 3;
+      const cz = (_tmpTriA.z + _tmpTriB.z + _tmpTriC.z) / 3;
+      const hash = Math.abs(
+        Math.floor(
+          Math.sin(cx * 19.3 + cy * 31.7 + cz * 47.1 + t * 1.13 + seedOffset) *
+            43758.5453
+        )
+      );
+      const hex = palette[hash % palette.length];
+      _tmpFacetColor.setHex(hex);
+      for (let v = 0; v < 3; v++) {
+        const base = (i0 + v) * 3;
+        colors[base] = _tmpFacetColor.r;
+        colors[base + 1] = _tmpFacetColor.g;
+        colors[base + 2] = _tmpFacetColor.b;
+      }
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return this.trackGeometry(geo);
+  }
+
+  private addArmoredTalonPair(
+    tarsusMat: THREE.Material,
+    clawMat: THREE.Material,
+    thighMat: THREE.Material,
+    legX: number = 0.12,
+    legHeight: number = 0.4
+  ): void {
+    const thighGeo = this.trackGeometry(new THREE.ConeGeometry(0.068, 0.16, 6));
+    const tarsusGeo = this.trackGeometry(
+      new THREE.CylinderGeometry(0.036, 0.03, legHeight, 6)
+    );
+    const jointGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.044, 0));
+    const toeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.016, 0.012, 0.14, 5));
+    toeGeo.rotateX(Math.PI / 2);
+    const clawGeo = this.trackGeometry(new THREE.ConeGeometry(0.016, 0.07, 4));
+    clawGeo.rotateX(Math.PI * 0.62);
+
+    const toeAngles = [-0.48, 0, 0.48];
+    for (const side of [-1, 1] as const) {
+      const footGroup = new THREE.Group();
+      footGroup.position.set(side * legX, 0, 0.02);
+
+      const thigh = this.addBodyPart(
+        footGroup,
+        thighGeo,
+        thighMat,
+        0,
+        legHeight + 0.04,
+        0,
+        true
+      );
+      thigh.rotation.x = Math.PI;
+
+      this.addBodyPart(
+        footGroup,
+        tarsusGeo,
+        tarsusMat,
+        0,
+        legHeight * 0.52,
+        0
+      );
+      this.addBodyPart(footGroup, jointGeo, tarsusMat, 0, 0.045, 0.01, true);
+
+      // 3 front splayed toes + claws
+      for (let t = 0; t < toeAngles.length; t++) {
+        const ang = toeAngles[t] + side * 0.08;
+        const toePivot = new THREE.Group();
+        toePivot.position.set(0, 0.024, 0.01);
+        toePivot.rotation.y = ang;
+        this.addBodyPart(toePivot, toeGeo, tarsusMat, 0, 0, 0.07, true);
+        this.addBodyPart(toePivot, clawGeo, clawMat, 0, -0.012, 0.155, true);
+        footGroup.add(toePivot);
+      }
+
+      // 1 rear hallux spur toe + claw
+      const rearPivot = new THREE.Group();
+      rearPivot.position.set(0, 0.028, -0.01);
+      rearPivot.rotation.y = Math.PI;
+      this.addBodyPart(rearPivot, toeGeo, tarsusMat, 0, 0, 0.055, true);
+      this.addBodyPart(rearPivot, clawGeo, clawMat, 0, -0.012, 0.13, true);
+      footGroup.add(rearPivot);
+
+      this.visualRoot.add(footGroup);
+    }
   }
 
   private addBodyPart(
@@ -1955,108 +2379,7 @@ export class BossBot implements ProjectileTarget {
     }
 
     if (this.breed === 'ice_pigeon') {
-      const glacierWhiteMat = this.createLambertMat(0xe0f2fe, 0x38bdf8, 0.28);
-      const cryoNavyMat = this.createLambertMat(0x0c4a6e, 0x0284c7, 0.32);
-      const iceCrystalMat = this.createLambertMat(0xbae6fd, 0x38bdf8, 0.72, true, 0.84);
-
-      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.11, 0.22, 0);
-      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.11, 0.22, 0);
-
-      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.3, 12, 10));
-      torsoGeo.scale(0.95, 1.0, 1.32);
-      this.addBodyPart(this.visualRoot, torsoGeo, glacierWhiteMat, 0, 0.64, 0);
-
-      const mantleGeo = this.trackGeometry(new THREE.SphereGeometry(0.24, 10, 8));
-      this.addBodyPart(this.visualRoot, mantleGeo, cryoNavyMat, 0, 0.72, 0.14);
-
-      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
-      this.addBodyPart(this.visualRoot, headGeo, glacierWhiteMat, 0, 1.0, 0.2);
-      this.addBodyPart(this.visualRoot, beakGeo, iceCrystalMat, 0, 0.98, 0.35);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.08, 1.02, 0.3);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.08, 1.02, 0.3);
-
-      // Jagged translucent glacial crystal crown
-      const mainCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.32, 4));
-      const sideCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.042, 0.24, 4));
-      const crownSpecs = [
-        { x: 0, y: 1.25, z: 0.16, rx: -0.15, rz: 0, geo: mainCrownGeo },
-        { x: -0.1, y: 1.2, z: 0.14, rx: -0.1, rz: 0.35, geo: sideCrownGeo },
-        { x: 0.1, y: 1.2, z: 0.14, rx: -0.1, rz: -0.35, geo: sideCrownGeo },
-        { x: -0.06, y: 1.18, z: 0.06, rx: -0.45, rz: 0.22, geo: sideCrownGeo },
-        { x: 0.06, y: 1.18, z: 0.06, rx: -0.45, rz: -0.22, geo: sideCrownGeo },
-      ];
-      for (const spec of crownSpecs) {
-        const spike = this.addBodyPart(
-          this.visualRoot,
-          spec.geo,
-          iceCrystalMat,
-          spec.x,
-          spec.y,
-          spec.z,
-          true
-        );
-        spike.rotation.set(spec.rx, 0.3, spec.rz);
-      }
-
-      // Frost-tipped jagged wings
-      const iceWingMainGeo = this.trackGeometry(new THREE.BoxGeometry(0.54, 0.045, 0.28));
-      const frostTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.07, 0.32, 4));
-      for (const side of [-1, 1] as const) {
-        const pivot = new THREE.Group();
-        pivot.position.set(side * 0.22, 0.66, 0);
-        const main = new THREE.Mesh(iceWingMainGeo, glacierWhiteMat);
-        main.position.x = side * 0.27;
-        pivot.add(main);
-        for (let f = 0; f < 3; f++) {
-          const jagged = new THREE.Mesh(frostTipGeo, f === 1 ? cryoNavyMat : iceCrystalMat);
-          jagged.position.set(side * (0.52 + (f === 1 ? 0.1 : 0.02)), 0, -0.09 + f * 0.09);
-          jagged.rotation.z = -side * Math.PI * 0.5;
-          jagged.rotation.y = side * (f - 1) * 0.18;
-          pivot.add(jagged);
-        }
-        this.visualRoot.add(pivot);
-        if (side < 0) this.leftWings.push(pivot);
-        else this.rightWings.push(pivot);
-      }
-
-      // Orbiting glacial ice shard ring (spins faster in Phase 2)
-      this.iceShardRingGroup = new THREE.Group();
-      this.iceShardRingGroup.position.set(0, 0.72, 0.04);
-      const orbitShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.095, 0));
-      orbitShardGeo.scale(0.65, 1.75, 0.65);
-      for (let i = 0; i < 8; i++) {
-        const ang = (i / 8) * Math.PI * 2;
-        const shard = this.addBodyPart(
-          this.iceShardRingGroup,
-          orbitShardGeo,
-          iceCrystalMat,
-          Math.cos(ang) * 0.76,
-          Math.sin(ang * 2) * 0.08,
-          Math.sin(ang) * 0.76,
-          true
-        );
-        shard.rotation.set(0.25, ang, 0.22);
-      }
-      this.visualRoot.add(this.iceShardRingGroup);
-
-      // Frost-Mirror Mantle Sphere (visible when frost armor active)
-      const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.86, 1));
-      this.prismShieldMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        wireframe: true,
-        transparent: true,
-        opacity: 0.45,
-      });
-      this.prismShieldMesh = this.addBodyPart(
-        this.visualRoot,
-        shieldGeo,
-        this.prismShieldMat,
-        0,
-        0.68,
-        0.04,
-        true
-      );
-      this.prismShieldMesh.visible = false;
+      this.buildIcePigeonMesh();
       return;
     }
 
@@ -2136,123 +2459,7 @@ export class BossBot implements ProjectileTarget {
     }
 
     if (this.breed === 'nicobar_prism') {
-      const darkTealMat = this.createLambertMat(0x0f3d3e, 0x064e3b, 0.35);
-      const emeraldMat = this.createLambertMat(0x10b981, 0x059669, 0.42);
-      const violetMat = this.createLambertMat(0x8b5cf6, 0x6d28d9, 0.48);
-      const magentaMat = this.createLambertMat(0xec4899, 0xbe185d, 0.48);
-      const copperMat = this.createLambertMat(0xf59e0b, 0xd97706, 0.45);
-      const cyanCrystalMat = this.createLambertMat(0x38bdf8, 0x0284c7, 0.62);
-
-      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.11, 0.21, 0);
-      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.11, 0.21, 0);
-
-      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.3, 12, 10));
-      torsoGeo.scale(0.92, 0.85, 1.38);
-      this.addBodyPart(this.visualRoot, torsoGeo, darkTealMat, 0, 0.62, 0);
-
-      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
-      this.addBodyPart(this.visualRoot, headGeo, violetMat, 0, 0.96, 0.28);
-      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 0.95, 0.44);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 0.99, 0.38);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 0.99, 0.38);
-
-      // Iridescent hackle collar feathers
-      const hackleGeo = this.trackGeometry(new THREE.ConeGeometry(0.075, 0.34, 5));
-      const hackleMats = [emeraldMat, violetMat, copperMat, cyanCrystalMat];
-      for (let i = 0; i < 8; i++) {
-        const angle = (i / 8) * Math.PI * 2;
-        const spike = this.addBodyPart(
-          this.visualRoot,
-          hackleGeo,
-          hackleMats[i % hackleMats.length],
-          Math.sin(angle) * 0.22,
-          0.78,
-          0.16 + Math.cos(angle) * 0.18,
-          true
-        );
-        spike.rotation.z = -Math.sin(angle) * 0.8;
-        spike.rotation.x = Math.cos(angle) * 0.7;
-      }
-
-      // Iridescent rainbow-plumage tail fan (9 fanned feathers)
-      const tailFeatherGeo = this.trackGeometry(new THREE.BoxGeometry(0.11, 0.025, 0.68));
-      const rainbowMats = [
-        emeraldMat,
-        cyanCrystalMat,
-        violetMat,
-        magentaMat,
-        copperMat,
-        magentaMat,
-        violetMat,
-        cyanCrystalMat,
-        emeraldMat,
-      ];
-      for (let i = 0; i < rainbowMats.length; i++) {
-        const fan = (i - 4) * 0.22;
-        const feather = this.addBodyPart(
-          this.visualRoot,
-          tailFeatherGeo,
-          rainbowMats[i],
-          Math.sin(fan) * 0.32,
-          0.72 + Math.cos(fan) * 0.1,
-          -0.46,
-          true
-        );
-        feather.rotation.x = 0.65;
-        feather.rotation.y = -fan * 0.85;
-        feather.rotation.z = -fan * 0.45;
-      }
-
-      this.buildStandardWingPair(emeraldMat, violetMat, 0.66);
-
-      // Floating spinning prism octahedra around wings
-      this.prismOrbitGroup = new THREE.Group();
-      this.prismOrbitGroup.position.set(0, 0.72, 0.02);
-      const octGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.11, 0));
-      const octColors: Array<[number, number]> = [
-        [0x38bdf8, 0x0284c7],
-        [0xa855f7, 0x7e22ce],
-        [0x10b981, 0x047857],
-        [0xf59e0b, 0xb45309],
-        [0xec4899, 0xbe185d],
-        [0x22d3ee, 0x0891b2],
-      ];
-      for (let i = 0; i < octColors.length; i++) {
-        const ang = (i / octColors.length) * Math.PI * 2;
-        const [col, em] = octColors[i];
-        const octMat = this.createLambertMat(col, em, 0.65);
-        this.prismOctaMats.push(octMat);
-        const oct = this.addBodyPart(
-          this.prismOrbitGroup,
-          octGeo,
-          octMat,
-          Math.cos(ang) * 0.84,
-          (i % 2 === 0 ? 1 : -1) * 0.16,
-          Math.sin(ang) * 0.84,
-          true
-        );
-        this.prismOctahedra.push(oct);
-      }
-      this.visualRoot.add(this.prismOrbitGroup);
-
-      // Shimmering Prism Shield sphere (hidden until 70% / 35% thresholds)
-      const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.95, 1));
-      this.prismShieldMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.32,
-        wireframe: true,
-      });
-      this.prismShieldMesh = this.addBodyPart(
-        this.visualRoot,
-        shieldGeo,
-        this.prismShieldMat,
-        0,
-        0.68,
-        0,
-        true
-      );
-      this.prismShieldMesh.visible = false;
+      this.buildNicobarMesh();
       return;
     }
 
@@ -2340,82 +2547,750 @@ export class BossBot implements ProjectileTarget {
       return;
     }
 
-    // THE ARCHANGEL (Wave 36 Final Boss) — Towering Golden & Ivory Seraphim Pigeon
-    const ivoryMat = this.createLambertMat(0xfefce8, 0xfef08a, 0.22);
-    const bronzeTrimMat = this.createLambertMat(0x92400e, 0x451a03, 0.28);
-    const holyGoldMat = this.createLambertMat(0xffd32a, 0xf59e0b, 0.8);
-    const solarEyeMat = this.createLambertMat(0xfffbeb, 0xfef08a, 1.5);
-    this.haloMat = holyGoldMat;
+    // THE ARCHANGEL (Wave 36 Final Boss)
+    this.buildArchangelMesh();
+  }
 
-    this.addBodyPart(this.visualRoot, legGeo, holyGoldMat, -0.12, 0.22, 0);
-    this.addBodyPart(this.visualRoot, legGeo, holyGoldMat, 0.12, 0.22, 0);
+  /**
+   * World 1: Venice — Ice Pigeon / Glacier Sovereign
+   * Faceted crystalline ice-armored pigeon with translucent frost crest,
+   * jagged ice crystal wingtips, cyan frost aura, frost-nova ground telegraph,
+   * and exposed glowing cyan Frozen Heart Core weakpoint.
+   */
+  private buildIcePigeonMesh(): void {
+    const carapacePalette = [0xe0f2fe, 0xbae6fd, 0x7dd3fc, 0x93c5fd, 0xcffafe];
+    const iceCarapaceMat = this.createFacetedMat(0xffffff, 0x0284c7, 0.25, {
+      vertexColors: true,
+    });
+    const cryoArmorMat = this.createFacetedMat(0x0c4a6e, 0x0369a1, 0.32);
+    const iceCrystalMat = this.createFacetedMat(0xbae6fd, 0x38bdf8, 0.72, {
+      transparent: true,
+      opacity: 0.84,
+    });
+    const talonMat = this.createFacetedMat(0x38bdf8, 0x0c4a6e, 0.28);
+    const clawMat = this.createFacetedMat(0xe0f2fe, 0x7dd3fc, 0.55);
+    const cryoEyeMat = this.createFacetedMat(0x22d3ee, 0x06b6d4, 1.35);
+    const frozenHeartMat = this.createFacetedMat(0x67e8f9, 0x06b6d4, 1.15);
 
-    const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.34, 14, 12));
-    torsoGeo.scale(0.98, 1.08, 1.32);
-    this.addBodyPart(this.visualRoot, torsoGeo, ivoryMat, 0, 0.72, 0);
+    this.addArmoredTalonPair(talonMat, clawMat, cryoArmorMat, 0.12, 0.4);
 
-    // Gilded Seraphim breastplate & shoulder pauldrons
-    const chestPlateGeo = this.trackGeometry(new THREE.SphereGeometry(0.25, 12, 10));
-    chestPlateGeo.scale(1.05, 1.15, 0.8);
-    this.addBodyPart(this.visualRoot, chestPlateGeo, holyGoldMat, 0, 0.76, 0.2);
+    // Faceted icy white-blue carapace torso
+    const rawTorso = new THREE.IcosahedronGeometry(0.32, 1);
+    rawTorso.scale(0.98, 1.0, 1.34);
+    const torsoGeo = this.colorizeFacetedGeometry(rawTorso, carapacePalette, 1.1);
+    this.addBodyPart(this.visualRoot, torsoGeo, iceCarapaceMat, 0, 0.64, 0);
 
-    const pauldronGeo = this.trackGeometry(new THREE.SphereGeometry(0.14, 8, 8));
-    pauldronGeo.scale(1.25, 0.85, 1.15);
-    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, -0.29, 0.92, 0.04, true);
-    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, 0.29, 0.92, 0.04, true);
+    // Angular cryo-navy shoulder & back armor plates
+    const mantleGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.24, 0));
+    mantleGeo.scale(1.18, 0.72, 1.15);
+    const mantle = this.addBodyPart(this.visualRoot, mantleGeo, cryoArmorMat, 0, 0.78, -0.02);
+    mantle.rotation.x = -0.18;
 
-    const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.18, 12, 10));
-    this.addBodyPart(this.visualRoot, headGeo, ivoryMat, 0, 1.14, 0.22);
-    this.addBodyPart(this.visualRoot, beakGeo, holyGoldMat, 0, 1.12, 0.39);
-
-    // Glowing solar eyes
-    const solarEyeGeo = this.trackGeometry(new THREE.SphereGeometry(0.038, 8, 8));
-    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, -0.095, 1.16, 0.34, true);
-    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, 0.095, 1.16, 0.34, true);
-
-    // Seraphim crown crest
-    const crownCrestGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.24, 6));
-    const crestCenter = this.addBodyPart(this.visualRoot, crownCrestGeo, holyGoldMat, 0, 1.36, 0.2, true);
-    crestCenter.rotation.x = -0.2;
-
-    // Multi-ring spinning golden halo (outer + 2 counter-rotating inner/tilted rings)
-    const outerHaloGeo = this.trackGeometry(new THREE.TorusGeometry(0.42, 0.038, 8, 28));
-    this.haloMesh = this.addBodyPart(
+    // Framing chest ice collar (split around the Frozen Heart Core)
+    const chestCollarGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.14, 0));
+    chestCollarGeo.scale(0.75, 1.15, 0.7);
+    const leftChestArmor = this.addBodyPart(
       this.visualRoot,
-      outerHaloGeo,
-      holyGoldMat,
-      0,
-      1.56,
-      0.16,
+      chestCollarGeo,
+      cryoArmorMat,
+      -0.17,
+      0.7,
+      0.24,
       true
     );
-    this.haloMesh.rotation.x = Math.PI / 2;
+    leftChestArmor.rotation.set(0.2, 0.35, 0.25);
+    const rightChestArmor = this.addBodyPart(
+      this.visualRoot,
+      chestCollarGeo,
+      cryoArmorMat,
+      0.17,
+      0.7,
+      0.24,
+      true
+    );
+    rightChestArmor.rotation.set(0.2, -0.35, -0.25);
 
-    const midHaloGeo = this.trackGeometry(new THREE.TorusGeometry(0.3, 0.024, 8, 22));
-    const midRing = this.addBodyPart(this.haloMesh, midHaloGeo, solarEyeMat, 0, 0, 0, true);
-    this.archangelHaloRings.push(midRing);
+    // Weakpoint: Exposed glowing cyan Frozen Heart Core on chest
+    const heartGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.165, 0));
+    heartGeo.scale(0.95, 1.25, 0.82);
+    const frozenHeart = this.addBodyPart(
+      this.visualRoot,
+      heartGeo,
+      frozenHeartMat,
+      0,
+      0.68,
+      0.32,
+      false
+    );
+    this.registerWeakpoint(frozenHeart, 'frozen_heart_core', frozenHeartMat, 0.26);
 
-    const innerHaloGeo = this.trackGeometry(new THREE.TorusGeometry(0.52, 0.02, 6, 24));
-    const innerRing = this.addBodyPart(this.haloMesh, innerHaloGeo, bronzeTrimMat, 0, 0, 0, true);
-    this.archangelHaloRings.push(innerRing);
+    // Faceted crystalline head, beak & fierce glowing cyan eyes
+    const rawHead = new THREE.IcosahedronGeometry(0.165, 1);
+    rawHead.scale(0.95, 0.96, 1.14);
+    const headGeo = this.colorizeFacetedGeometry(rawHead, carapacePalette, 2.7);
+    this.addBodyPart(this.visualRoot, headGeo, iceCarapaceMat, 0, 1.0, 0.2);
 
-    const haloNodeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.045, 0));
-    for (let n = 0; n < 4; n++) {
-      const ang = (n / 4) * Math.PI * 2;
-      this.addBodyPart(
-        this.haloMesh,
-        haloNodeGeo,
-        solarEyeMat,
-        Math.cos(ang) * 0.42,
-        Math.sin(ang) * 0.42,
+    const iceBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.18, 4));
+    iceBeakGeo.rotateX(Math.PI / 2);
+    this.addBodyPart(this.visualRoot, iceBeakGeo, iceCrystalMat, 0, 0.98, 0.36);
+
+    const eyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.036, 0));
+    this.addBodyPart(this.visualRoot, eyeGeo, cryoEyeMat, -0.085, 1.02, 0.31, true);
+    this.addBodyPart(this.visualRoot, eyeGeo, cryoEyeMat, 0.085, 1.02, 0.31, true);
+
+    // Translucent frost crest (7 swept crystalline spires)
+    const mainCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.34, 4));
+    const sideCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.04, 0.26, 4));
+    const crownSpecs = [
+      { x: 0, y: 1.25, z: 0.15, rx: -0.22, rz: 0, geo: mainCrownGeo },
+      { x: -0.095, y: 1.2, z: 0.13, rx: -0.18, rz: 0.38, geo: sideCrownGeo },
+      { x: 0.095, y: 1.2, z: 0.13, rx: -0.18, rz: -0.38, geo: sideCrownGeo },
+      { x: -0.06, y: 1.16, z: 0.04, rx: -0.58, rz: 0.24, geo: sideCrownGeo },
+      { x: 0.06, y: 1.16, z: 0.04, rx: -0.58, rz: -0.24, geo: sideCrownGeo },
+      { x: 0, y: 1.12, z: -0.02, rx: -0.78, rz: 0, geo: mainCrownGeo },
+    ];
+    for (const spec of crownSpecs) {
+      const spike = this.addBodyPart(
+        this.visualRoot,
+        spec.geo,
+        iceCrystalMat,
+        spec.x,
+        spec.y,
+        spec.z,
+        true
+      );
+      spike.rotation.set(spec.rx, 0.3, spec.rz);
+    }
+
+    // Faceted tail crystal fan
+    const tailShardGeo = this.trackGeometry(new THREE.ConeGeometry(0.068, 0.56, 4));
+    tailShardGeo.scale(1.25, 1.0, 0.42);
+    for (let i = 0; i < 5; i++) {
+      const fan = (i - 2) * 0.24;
+      const tail = this.addBodyPart(
+        this.visualRoot,
+        tailShardGeo,
+        i % 2 === 0 ? iceCrystalMat : cryoArmorMat,
+        Math.sin(fan) * 0.22,
+        0.58 + Math.cos(fan) * 0.08,
+        -0.44,
+        true
+      );
+      tail.rotation.x = -Math.PI * 0.65;
+      tail.rotation.z = -fan * 0.75;
+    }
+
+    // Articulated faceted wings with jagged ice crystal wingtips
+    const wingPlateGeo = this.trackGeometry(new THREE.CylinderGeometry(0.06, 0.14, 0.52, 5));
+    wingPlateGeo.scale(1.0, 1.0, 0.35);
+    const frostTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.068, 0.38, 4));
+    const crystalTipGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.08, 0));
+    crystalTipGeo.scale(0.55, 2.2, 0.55);
+
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.22, 0.68, 0);
+
+      const plate = new THREE.Mesh(wingPlateGeo, cryoArmorMat);
+      plate.position.set(side * 0.26, 0, 0);
+      plate.rotation.z = -side * Math.PI * 0.5;
+      pivot.add(plate);
+
+      for (let f = 0; f < 4; f++) {
+        const useOct = f % 2 === 0;
+        const jagged = new THREE.Mesh(
+          useOct ? crystalTipGeo : frostTipGeo,
+          f === 1 ? cryoArmorMat : iceCrystalMat
+        );
+        jagged.position.set(
+          side * (0.5 + (f === 1 || f === 2 ? 0.12 : 0.02)),
+          0,
+          -0.12 + f * 0.08
+        );
+        jagged.rotation.z = -side * Math.PI * 0.5;
+        jagged.rotation.y = side * (f - 1.5) * 0.22;
+        pivot.add(jagged);
+      }
+
+      this.visualRoot.add(pivot);
+      if (side < 0) this.leftWings.push(pivot);
+      else this.rightWings.push(pivot);
+    }
+
+    // Orbiting glacial ice shard ring (spins faster in Phase 2)
+    this.iceShardRingGroup = new THREE.Group();
+    this.iceShardRingGroup.position.set(0, 0.72, 0.04);
+    const orbitShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.095, 0));
+    orbitShardGeo.scale(0.65, 1.75, 0.65);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const shard = this.addBodyPart(
+        this.iceShardRingGroup,
+        orbitShardGeo,
+        iceCrystalMat,
+        Math.cos(ang) * 0.78,
+        Math.sin(ang * 2) * 0.08,
+        Math.sin(ang) * 0.78,
+        true
+      );
+      shard.rotation.set(0.25, ang, 0.22);
+    }
+    this.visualRoot.add(this.iceShardRingGroup);
+
+    // Glowing cyan frost aura shell around Ice Pigeon
+    const auraGeo = this.trackGeometry(new THREE.RingGeometry(0.56, 0.78, 12));
+    auraGeo.rotateX(-Math.PI / 2);
+    this.iceAuraMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.iceAuraMesh = this.addBodyPart(
+      this.visualRoot,
+      auraGeo,
+      this.iceAuraMat,
+      0,
+      0.06,
+      0,
+      true
+    );
+
+    // Frost-nova ground telegraph ring (attached to this.mesh for 1:1 meter radius)
+    const novaGeo = this.trackGeometry(new THREE.RingGeometry(0.86, 1.0, 24));
+    novaGeo.rotateX(-Math.PI / 2);
+    this.frostNovaTelegraphMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.7,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.frostNovaTelegraphMesh = this.addBodyPart(
+      this.mesh,
+      novaGeo,
+      this.frostNovaTelegraphMat,
+      0,
+      0.08,
+      0,
+      true
+    );
+    this.frostNovaTelegraphMesh.visible = false;
+
+    // Frost-Mirror Mantle Sphere (visible when frost armor active)
+    const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.88, 1));
+    this.prismShieldMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this.prismShieldMesh = this.addBodyPart(
+      this.visualRoot,
+      shieldGeo,
+      this.prismShieldMat,
+      0,
+      0.68,
+      0.04,
+      true
+    );
+    this.prismShieldMesh.visible = false;
+  }
+
+  /**
+   * World 2: Paris — The Nicobar (concept sheet faithful faceted redesign)
+   * Faceted low-poly mosaic body (#1f4e52, #2c3540, #2a8f6a, #9c6644, #6c3fa8),
+   * 3 layered rings of iridescent spiky neck hackles (#9b4dff, #2ee6c5, #38d977,
+   * #f5b82e, #d946ef), armored golden talons (#c8922a), fanned indigo/teal/violet
+   * tail plumes, swept-back crest spikes, dark grey curved beak with pale cere,
+   * glowing amber eyes (#ffaa00), and glowing Chest Prism weakpoint.
+   */
+  private buildNicobarMesh(): void {
+    const bodyPalette = [0x1f4e52, 0x2c3540, 0x2a8f6a, 0x9c6644, 0x6c3fa8];
+    const wingPalette = [0x2c3540, 0x1f4e52, 0x2a8f6a, 0x6c3fa8, 0x9c6644];
+    const headPalette = [0x2c3540, 0x1f4e52, 0x2a8f6a, 0x6c3fa8];
+
+    const bodyMosaicMat = this.createFacetedMat(0xffffff, 0x0f2e32, 0.22, {
+      vertexColors: true,
+    });
+    const wingMosaicMat = this.createFacetedMat(0xffffff, 0x132830, 0.22, {
+      vertexColors: true,
+    });
+    const darkTealMat = this.createFacetedMat(0x1f4e52, 0x0b2528, 0.24);
+    const slateMat = this.createFacetedMat(0x2c3540, 0x111827, 0.2);
+
+    // Armored Golden Talons (#c8922a)
+    const goldenTalonMat = this.createFacetedMat(0xc8922a, 0x6b4415, 0.26);
+    const clawTipMat = this.createFacetedMat(0x5c3a14, 0x2c1b08, 0.2);
+    this.addArmoredTalonPair(goldenTalonMat, clawTipMat, darkTealMat, 0.13, 0.42);
+
+    // Sculpted faceted low-poly body
+    const rawTorso = new THREE.IcosahedronGeometry(0.33, 1);
+    rawTorso.scale(0.95, 0.9, 1.38);
+    const torsoGeo = this.colorizeFacetedGeometry(rawTorso, bodyPalette, 3.3);
+    this.addBodyPart(this.visualRoot, torsoGeo, bodyMosaicMat, 0, 0.62, 0);
+
+    // Back shoulder saddle & breast keel plates
+    const rawBack = new THREE.DodecahedronGeometry(0.24, 0);
+    rawBack.scale(1.12, 0.65, 1.25);
+    const backGeo = this.colorizeFacetedGeometry(rawBack, bodyPalette, 7.1);
+    const backPlate = this.addBodyPart(this.visualRoot, backGeo, bodyMosaicMat, 0, 0.74, -0.06);
+    backPlate.rotation.x = -0.22;
+
+    const keelGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.21, 0));
+    keelGeo.scale(0.92, 0.85, 1.15);
+    this.addBodyPart(this.visualRoot, keelGeo, darkTealMat, 0, 0.56, 0.1);
+
+    // Sleek faceted head with swept-back crest spikes, pale cere, curved grey beak & amber eyes
+    const rawHead = new THREE.IcosahedronGeometry(0.165, 1);
+    rawHead.scale(0.92, 0.94, 1.18);
+    const headGeo = this.colorizeFacetedGeometry(rawHead, headPalette, 11.4);
+    this.addBodyPart(this.visualRoot, headGeo, bodyMosaicMat, 0, 0.99, 0.28);
+
+    const neckBridgeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.14, 0.21, 0.28, 7));
+    const neckBridge = this.addBodyPart(this.visualRoot, neckBridgeGeo, darkTealMat, 0, 0.84, 0.2);
+    neckBridge.rotation.x = 0.25;
+
+    // Pale cere & dark grey curved beak
+    const cereGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.044, 0));
+    cereGeo.scale(1.15, 0.75, 1.05);
+    const cereMat = this.createFacetedMat(0xd8dee9, 0x64748b, 0.15);
+    this.addBodyPart(this.visualRoot, cereGeo, cereMat, 0, 1.0, 0.42, true);
+
+    const beakUpperMat = this.createFacetedMat(0x2b313a, 0x111827, 0.18);
+    const upperBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.046, 0.15, 5));
+    upperBeakGeo.rotateX(Math.PI * 0.56);
+    this.addBodyPart(this.visualRoot, upperBeakGeo, beakUpperMat, 0, 0.975, 0.48);
+
+    const hookTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.022, 0.06, 4));
+    hookTipGeo.rotateX(Math.PI * 0.82);
+    this.addBodyPart(this.visualRoot, hookTipGeo, beakUpperMat, 0, 0.948, 0.535, true);
+
+    // Fierce glowing amber eyes (#ffaa00) with angled slate brow ridges
+    const amberEyeMat = this.createFacetedMat(0xffaa00, 0xff8800, 1.25);
+    const amberEyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.036, 0));
+    this.addBodyPart(this.visualRoot, amberEyeGeo, amberEyeMat, -0.092, 1.02, 0.37, true);
+    this.addBodyPart(this.visualRoot, amberEyeGeo, amberEyeMat, 0.092, 1.02, 0.37, true);
+
+    const browGeo = this.trackGeometry(new THREE.BoxGeometry(0.055, 0.018, 0.07));
+    for (const side of [-1, 1] as const) {
+      const brow = this.addBodyPart(
+        this.visualRoot,
+        browGeo,
+        slateMat,
+        side * 0.094,
+        1.052,
+        0.37,
+        true
+      );
+      brow.rotation.z = side * 0.28;
+    }
+
+    // Swept-back crest spikes from crown/nape
+    const crestSpikeColors = [0x9b4dff, 0x2ee6c5, 0x38d977, 0xf5b82e, 0xd946ef];
+    const crestMats = crestSpikeColors.map((hex) =>
+      this.createFacetedMat(hex, hex, 0.42)
+    );
+    const crestSpikeGeo = this.trackGeometry(new THREE.ConeGeometry(0.034, 0.28, 4));
+    crestSpikeGeo.scale(0.65, 1.0, 1.25);
+    for (let i = 0; i < 5; i++) {
+      const offset = i - 2;
+      const spike = this.addBodyPart(
+        this.visualRoot,
+        crestSpikeGeo,
+        crestMats[i % crestMats.length],
+        offset * 0.042,
+        1.13 - Math.abs(offset) * 0.025,
+        0.18 - Math.abs(offset) * 0.02,
+        true
+      );
+      spike.rotation.x = -0.95 - Math.abs(offset) * 0.08;
+      spike.rotation.z = -offset * 0.22;
+    }
+
+    // Layered Spiky Iridescent Neck Hackles (3 concentric rings fanning around neck/chest)
+    const hackleColors = [0x9b4dff, 0x2ee6c5, 0x38d977, 0xf5b82e, 0xd946ef];
+    const hackleMats = hackleColors.map((hex) =>
+      this.createFacetedMat(hex, hex, 0.42)
+    );
+    const hackleSpikeGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.36, 4));
+    hackleSpikeGeo.scale(0.68, 1.0, 1.15);
+
+    const ringSpecs = [
+      { count: 10, y: 0.91, zCenter: 0.22, radius: 0.175, scale: 0.85, tiltOut: 0.82, skipFrontArc: 0.38 },
+      { count: 12, y: 0.8, zCenter: 0.2, radius: 0.23, scale: 1.05, tiltOut: 0.96, skipFrontArc: 0.48 },
+      { count: 10, y: 0.69, zCenter: 0.21, radius: 0.27, scale: 1.12, tiltOut: 1.08, skipFrontArc: 0.62 },
+    ];
+    for (let r = 0; r < ringSpecs.length; r++) {
+      const ring = ringSpecs[r];
+      for (let i = 0; i < ring.count; i++) {
+        const angle = (i / ring.count) * Math.PI * 2 + r * 0.24;
+        // Leave front chest window clear around the Chest Prism weakpoint
+        if (Math.cos(angle) > ring.skipFrontArc) continue;
+        const mat = hackleMats[(i + r * 2) % hackleMats.length];
+        const sx = Math.sin(angle) * ring.radius;
+        const sz = ring.zCenter + Math.cos(angle) * ring.radius * 0.86;
+        const spike = this.addBodyPart(
+          this.visualRoot,
+          hackleSpikeGeo,
+          mat,
+          sx,
+          ring.y,
+          sz,
+          true
+        );
+        spike.scale.setScalar(ring.scale);
+        const rotX = Math.cos(angle) * ring.tiltOut - 0.18;
+        const rotZ = -Math.sin(angle) * ring.tiltOut;
+        spike.rotation.set(rotX, angle * 0.25, rotZ);
+        this.nicobarHackles.push({
+          mesh: spike,
+          mat,
+          baseRotX: rotX,
+          baseRotZ: rotZ,
+          phase: i * 0.75 + r * 1.4,
+          baseEmissiveIntensity: 0.42,
+        });
+      }
+    }
+
+    // Weakpoint: Glowing iridescent Chest Prism / Neck Hackle Core
+    const chestPrismMat = this.createFacetedMat(0x2ee6c5, 0xd946ef, 1.05);
+    const chestPrismGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.17, 0));
+    chestPrismGeo.scale(0.95, 1.32, 0.85);
+    const chestPrism = this.addBodyPart(
+      this.visualRoot,
+      chestPrismGeo,
+      chestPrismMat,
+      0,
+      0.72,
+      0.33,
+      false
+    );
+    this.registerWeakpoint(chestPrism, 'chest_prism', chestPrismMat, 0.26);
+
+    const innerPrismMat = this.createFacetedMat(0xf5b82e, 0xf5b82e, 1.3);
+    const innerPrismGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.09, 0));
+    this.addBodyPart(chestPrism, innerPrismGeo, innerPrismMat, 0, 0, 0.06, true);
+
+    const frameRingGeo = this.trackGeometry(new THREE.TorusGeometry(0.2, 0.015, 4, 6));
+    const frameRing = this.addBodyPart(
+      this.visualRoot,
+      frameRingGeo,
+      hackleMats[0],
+      0,
+      0.72,
+      0.32,
+      true
+    );
+    frameRing.rotation.z = Math.PI / 6;
+
+    // Faceted Tail Plumes (2 layered fans in deep indigo, dark teal, violet, cyan)
+    const tailColors = [0x2e2a6b, 0x1f4e52, 0x6c3fa8, 0x2ee6c5, 0x2e2a6b];
+    const tailMats = tailColors.map((hex) =>
+      this.createFacetedMat(hex, hex, 0.28)
+    );
+    const tailBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.062, 0.68, 4));
+    tailBladeGeo.scale(1.35, 1.0, 0.3);
+    for (let layer = 0; layer < 2; layer++) {
+      const count = layer === 0 ? 7 : 5;
+      const lenScale = layer === 0 ? 1.0 : 0.72;
+      for (let i = 0; i < count; i++) {
+        const fan = (i - (count - 1) * 0.5) * 0.21;
+        const plume = this.addBodyPart(
+          this.visualRoot,
+          tailBladeGeo,
+          tailMats[(i + layer) % tailMats.length],
+          Math.sin(fan) * 0.26,
+          0.62 + layer * 0.07 + Math.cos(fan) * 0.06,
+          -0.46,
+          true
+        );
+        plume.scale.setScalar(lenScale);
+        plume.rotation.x = -Math.PI * (0.64 - layer * 0.06);
+        plume.rotation.z = -fan * 0.85;
+      }
+    }
+
+    // Articulated Faceted Wings with layered covert plates & splayed primary flight blades
+    const covertGeo = this.colorizeFacetedGeometry(
+      new THREE.BoxGeometry(0.48, 0.055, 0.28, 3, 1, 2),
+      wingPalette,
+      19.2
+    );
+    const primaryBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.52, 4));
+    primaryBladeGeo.scale(0.45, 1.0, 1.45);
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.22, 0.68, 0.02);
+
+      const covert = new THREE.Mesh(covertGeo, wingMosaicMat);
+      covert.position.set(side * 0.24, 0.01, -0.02);
+      covert.rotation.y = -side * 0.14;
+      pivot.add(covert);
+
+      // Shoulder iridescent accent wedge
+      const shoulderGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.11, 0));
+      shoulderGeo.scale(1.35, 0.5, 1.1);
+      const shoulder = new THREE.Mesh(shoulderGeo, hackleMats[1]);
+      shoulder.position.set(side * 0.1, 0.04, 0.06);
+      pivot.add(shoulder);
+
+      // 5 splayed primary flight feather blades
+      for (let f = 0; f < 5; f++) {
+        const blade = new THREE.Mesh(
+          primaryBladeGeo,
+          f % 2 === 0 ? slateMat : tailMats[f % tailMats.length]
+        );
+        blade.position.set(
+          side * (0.48 + (4 - f) * 0.03),
+          -0.01,
+          -0.14 + f * 0.065
+        );
+        blade.rotation.z = -side * (Math.PI * 0.5 + (f - 2) * 0.05);
+        blade.rotation.y = side * (f - 2) * 0.18;
+        pivot.add(blade);
+      }
+
+      this.visualRoot.add(pivot);
+      if (side < 0) this.leftWings.push(pivot);
+      else this.rightWings.push(pivot);
+    }
+
+    // Floating spinning prism octahedra around wings
+    this.prismOrbitGroup = new THREE.Group();
+    this.prismOrbitGroup.position.set(0, 0.72, 0.02);
+    const octGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.105, 0));
+    const octColors: Array<[number, number]> = [
+      [0x2ee6c5, 0x0d9488],
+      [0x9b4dff, 0x6d28d9],
+      [0x38d977, 0x059669],
+      [0xf5b82e, 0xd97706],
+      [0xd946ef, 0xa21caf],
+      [0x38bdf8, 0x0284c7],
+    ];
+    for (let i = 0; i < octColors.length; i++) {
+      const ang = (i / octColors.length) * Math.PI * 2;
+      const [col, em] = octColors[i];
+      const octMat = this.createFacetedMat(col, em, 0.68);
+      this.prismOctaMats.push(octMat);
+      const oct = this.addBodyPart(
+        this.prismOrbitGroup,
+        octGeo,
+        octMat,
+        Math.cos(ang) * 0.86,
+        (i % 2 === 0 ? 1 : -1) * 0.16,
+        Math.sin(ang) * 0.86,
+        true
+      );
+      this.prismOctahedra.push(oct);
+    }
+    this.visualRoot.add(this.prismOrbitGroup);
+
+    // Shimmering Prism Shield sphere (hidden until 70% / 35% thresholds)
+    const shieldGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.95, 1));
+    this.prismShieldMat = new THREE.MeshBasicMaterial({
+      color: 0x2ee6c5,
+      transparent: true,
+      opacity: 0.34,
+      wireframe: true,
+    });
+    this.prismShieldMesh = this.addBodyPart(
+      this.visualRoot,
+      shieldGeo,
+      this.prismShieldMat,
+      0,
+      0.68,
+      0,
+      true
+    );
+    this.prismShieldMesh.visible = false;
+  }
+
+  /**
+   * World 3: NYC — The Archangel
+   * Majestic faceted white-and-gold seraphic pigeon with layered articulated
+   * golden-white wing blades, radiant plumage trim, rotating Cracked Golden Halo
+   * (segmented broken torus arcs + shards), and Radiant Chest Crest weakpoints.
+   */
+  private buildArchangelMesh(): void {
+    const seraphPalette = [0xfefce8, 0xffffff, 0xfef9c3, 0xfde68a];
+    const ivoryMosaicMat = this.createFacetedMat(0xffffff, 0xfef08a, 0.2, {
+      vertexColors: true,
+    });
+    const ivoryMat = this.createFacetedMat(0xfefce8, 0xfef08a, 0.22);
+    const bronzeTrimMat = this.createFacetedMat(0x92400e, 0x451a03, 0.28);
+    const holyGoldMat = this.createFacetedMat(0xffd32a, 0xf59e0b, 0.82);
+    const solarEyeMat = this.createFacetedMat(0xfffbeb, 0xfef08a, 1.45);
+    const chestCrestMat = this.createFacetedMat(0xfef08a, 0xffd32a, 1.15);
+    const clawGoldMat = this.createFacetedMat(0xf59e0b, 0x92400e, 0.35);
+    this.haloMat = holyGoldMat;
+
+    // Armored Golden Seraphim Talons
+    this.addArmoredTalonPair(holyGoldMat, clawGoldMat, ivoryMat, 0.13, 0.44);
+
+    // Towering faceted ivory & gold torso
+    const rawTorso = new THREE.IcosahedronGeometry(0.35, 1);
+    rawTorso.scale(0.98, 1.08, 1.34);
+    const torsoGeo = this.colorizeFacetedGeometry(rawTorso, seraphPalette, 5.5);
+    this.addBodyPart(this.visualRoot, torsoGeo, ivoryMosaicMat, 0, 0.72, 0);
+
+    // Gilded Seraphim breastplate & faceted shoulder pauldrons
+    const chestPlateGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.24, 0));
+    chestPlateGeo.scale(1.06, 1.15, 0.75);
+    this.addBodyPart(this.visualRoot, chestPlateGeo, bronzeTrimMat, 0, 0.76, 0.18);
+
+    // Weakpoint 1: Radiant Chest Crest prism + gold starburst blades
+    const crestCoreGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.175, 0));
+    crestCoreGeo.scale(1.02, 1.32, 0.8);
+    const chestCrest = this.addBodyPart(
+      this.visualRoot,
+      crestCoreGeo,
+      chestCrestMat,
+      0,
+      0.78,
+      0.34,
+      false
+    );
+    this.registerWeakpoint(chestCrest, 'radiant_chest_crest', chestCrestMat, 0.26);
+
+    const crestRayGeo = this.trackGeometry(new THREE.ConeGeometry(0.036, 0.22, 4));
+    for (let r = 0; r < 4; r++) {
+      const ang = (r / 4) * Math.PI * 2 + Math.PI / 4;
+      const ray = this.addBodyPart(
+        chestCrest,
+        crestRayGeo,
+        holyGoldMat,
+        Math.cos(ang) * 0.16,
+        Math.sin(ang) * 0.18,
         0,
         true
       );
+      ray.rotation.z = ang - Math.PI / 2;
     }
 
-    // 4 Articulated Angelic Wings (2 upper + 2 lower Seraphim pairs)
-    const primaryBladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.92, 0.038, 0.28));
-    const featherPlumeGeo = this.trackGeometry(new THREE.BoxGeometry(0.48, 0.028, 0.16));
+    const pauldronGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.145, 0));
+    pauldronGeo.scale(1.3, 0.85, 1.15);
+    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, -0.3, 0.92, 0.04, true);
+    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, 0.3, 0.92, 0.04, true);
+
+    // Faceted head, golden beak, radiant eyes & crown spikes
+    const rawHead = new THREE.IcosahedronGeometry(0.18, 1);
+    rawHead.scale(0.95, 0.98, 1.12);
+    const headGeo = this.colorizeFacetedGeometry(rawHead, seraphPalette, 9.2);
+    this.addBodyPart(this.visualRoot, headGeo, ivoryMosaicMat, 0, 1.14, 0.22);
+
+    const archBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.18, 5));
+    archBeakGeo.rotateX(Math.PI / 2);
+    this.addBodyPart(this.visualRoot, archBeakGeo, holyGoldMat, 0, 1.12, 0.39);
+
+    const solarEyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.038, 0));
+    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, -0.095, 1.16, 0.34, true);
+    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, 0.095, 1.16, 0.34, true);
+
+    const crownCrestGeo = this.trackGeometry(new THREE.ConeGeometry(0.052, 0.26, 4));
+    for (let c = -1; c <= 1; c++) {
+      const crest = this.addBodyPart(
+        this.visualRoot,
+        crownCrestGeo,
+        holyGoldMat,
+        c * 0.065,
+        1.35 - Math.abs(c) * 0.03,
+        0.18,
+        true
+      );
+      crest.rotation.x = -0.35;
+      crest.rotation.z = -c * 0.28;
+    }
+
+    // Faceted Seraphic tail plumes
+    const archTailGeo = this.trackGeometry(new THREE.ConeGeometry(0.072, 0.64, 4));
+    archTailGeo.scale(1.3, 1.0, 0.35);
+    for (let i = 0; i < 5; i++) {
+      const fan = (i - 2) * 0.22;
+      const tail = this.addBodyPart(
+        this.visualRoot,
+        archTailGeo,
+        i % 2 === 0 ? ivoryMat : holyGoldMat,
+        Math.sin(fan) * 0.26,
+        0.64 + Math.cos(fan) * 0.08,
+        -0.46,
+        true
+      );
+      tail.rotation.x = -Math.PI * 0.65;
+      tail.rotation.z = -fan * 0.8;
+    }
+
+    // Weakpoint 2: Rotating Cracked Golden Halo (segmented broken torus arcs + floating shards)
+    const haloGroup = new THREE.Group();
+    haloGroup.position.set(0, 1.56, 0.16);
+    haloGroup.rotation.x = Math.PI / 2;
+    this.visualRoot.add(haloGroup);
+    this.haloMesh = haloGroup;
+
+    // 3 cracked golden arc segments with visible fracture gaps
+    const crackedArcConfigs = [
+      { start: 0.18, arc: Math.PI * 0.58 },
+      { start: Math.PI * 0.92, arc: Math.PI * 0.52 },
+      { start: Math.PI * 1.58, arc: Math.PI * 0.44 },
+    ];
+    for (let a = 0; a < crackedArcConfigs.length; a++) {
+      const cfg = crackedArcConfigs[a];
+      const segGeo = this.trackGeometry(
+        new THREE.TorusGeometry(0.45, 0.044, 5, 10, cfg.arc)
+      );
+      const segMesh = new THREE.Mesh(segGeo, holyGoldMat);
+      segMesh.rotation.z = cfg.start;
+      segMesh.castShadow = true;
+      segMesh.userData.isWeakpoint = true;
+      segMesh.userData.weakpointName = 'cracked_halo';
+      haloGroup.add(segMesh);
+    }
+
+    // Counter-rotating cracked inner & outer rings
+    const midHaloGeo = this.trackGeometry(
+      new THREE.TorusGeometry(0.31, 0.025, 5, 9, Math.PI * 1.45)
+    );
+    const midRing = this.addBodyPart(haloGroup, midHaloGeo, solarEyeMat, 0, 0, 0, false);
+    midRing.userData.isWeakpoint = true;
+    midRing.userData.weakpointName = 'cracked_halo';
+    this.archangelHaloRings.push(midRing);
+
+    const outerHaloGeo = this.trackGeometry(
+      new THREE.TorusGeometry(0.55, 0.02, 4, 10, Math.PI * 1.25)
+    );
+    const outerRing = this.addBodyPart(haloGroup, outerHaloGeo, bronzeTrimMat, 0, 0, 0, false);
+    outerRing.userData.isWeakpoint = true;
+    outerRing.userData.weakpointName = 'cracked_halo';
+    this.archangelHaloRings.push(outerRing);
+
+    // Floating cracked golden shards in the halo fracture gaps
+    const haloShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.055, 0));
+    haloShardGeo.scale(0.85, 1.65, 0.7);
+    const shardAngles = [0.05, Math.PI * 0.82, Math.PI * 1.48, Math.PI * 1.98];
+    for (let n = 0; n < shardAngles.length; n++) {
+      const ang = shardAngles[n];
+      const shard = this.addBodyPart(
+        haloGroup,
+        haloShardGeo,
+        n % 2 === 0 ? solarEyeMat : holyGoldMat,
+        Math.cos(ang) * 0.46,
+        Math.sin(ang) * 0.46,
+        (n % 2 === 0 ? 1 : -1) * 0.04,
+        false
+      );
+      shard.rotation.set(0.3, n * 0.9, ang + 0.4);
+      shard.userData.isWeakpoint = true;
+      shard.userData.weakpointName = 'cracked_halo';
+    }
+
+    this.registerWeakpoint(haloGroup, 'cracked_halo', holyGoldMat, 0.22, 0.45);
+
+    // 4 Articulated Faceted Golden-White Wing Blades (2 upper + 2 lower Seraphim pairs)
+    const primaryBladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.9, 0.042, 0.26, 3, 1, 1));
+    const featherTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.44, 4));
+    featherTipGeo.scale(0.45, 1.0, 1.45);
     const lowerWingConfigs = [
       { y: 0.92, z: -0.04, span: 1.0 },
       { y: 0.68, z: -0.14, span: 0.82 },
@@ -2432,11 +3307,21 @@ export class BossBot implements ProjectileTarget {
         main.raycast = NOOP_RAYCAST;
         pivot.add(main);
 
-        const goldEdge = new THREE.Mesh(featherPlumeGeo, holyGoldMat);
-        goldEdge.position.set(side * 0.78 * cfg.span, 0.015, -0.05);
-        goldEdge.rotation.y = -side * 0.22;
-        goldEdge.raycast = NOOP_RAYCAST;
-        pivot.add(goldEdge);
+        for (let b = 0; b < 3; b++) {
+          const tip = new THREE.Mesh(
+            featherTipGeo,
+            b === 1 ? ivoryMat : holyGoldMat
+          );
+          tip.position.set(
+            side * (0.86 * cfg.span + (b === 1 ? 0.08 : 0)),
+            0.012,
+            -0.08 + b * 0.08
+          );
+          tip.rotation.z = -side * Math.PI * 0.5;
+          tip.rotation.y = side * (b - 1) * 0.2;
+          tip.raycast = NOOP_RAYCAST;
+          pivot.add(tip);
+        }
 
         this.visualRoot.add(pivot);
         if (side < 0) this.leftWings.push(pivot);
@@ -2444,13 +3329,13 @@ export class BossBot implements ProjectileTarget {
       }
     }
 
-    // Large articulated Golden Greatsword held in right wing
+    // Large articulated faceted Golden Greatsword held in right wing
     this.swordPivotGroup = new THREE.Group();
     this.swordPivotGroup.position.set(0.44, 0.84, 0.24);
     this.visualRoot.add(this.swordPivotGroup);
 
-    this.swordBladeMat = this.createLambertMat(0xfef08a, 0xffd32a, 0.85);
-    const gripGeo = this.trackGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.32, 8));
+    this.swordBladeMat = this.createFacetedMat(0xfef08a, 0xffd32a, 0.85);
+    const gripGeo = this.trackGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.32, 6));
     this.addBodyPart(this.swordPivotGroup, gripGeo, bronzeTrimMat, 0, 0.02, 0, true);
 
     const pommelGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.06, 0));

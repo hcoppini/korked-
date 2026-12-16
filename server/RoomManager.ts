@@ -1,14 +1,17 @@
 import type { WebSocket } from 'ws';
 import {
+  MP_MAX_HP,
   MP_MODE_META,
   getMapsForMode,
   type ClientToServerMessage,
+  type HeadwearId,
   type MpGameMode,
   type MpMapId,
   type MpPublicRoomSummary,
   type MpRoomConfig,
   type MpTeam,
   type MpWardrobeSync,
+  type PlumageId,
   type ServerToClientMessage,
 } from '../src/shared/MultiplayerTypes.js';
 import { MatchEngine, type ServerPlayerState } from './MatchEngine.js';
@@ -25,7 +28,26 @@ const DEFAULT_WARDROBE: MpWardrobeSync = {
   popgun: 'classic_bottle',
   shiv: 'classic_toothpick',
   wingBling: 'none',
+  plumage: 'street_grey',
+  headwear: 'none',
 };
+
+const VALID_PLUMAGES: readonly PlumageId[] = [
+  'street_grey',
+  'ivory_dove',
+  'paris_indigo',
+  'nicobar_prism',
+  'obsidian_crow',
+];
+
+const VALID_HEADWEARS: readonly HeadwearId[] = [
+  'none',
+  'beret',
+  'crown',
+  'broken_halo',
+];
+
+const BOT_HEADWEARS: readonly HeadwearId[] = ['none', 'beret', 'crown'];
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const BOT_NAMES = [
@@ -91,6 +113,8 @@ export class RoomManager {
             popgun: String(msg.wardrobe.popgun || 'classic_bottle'),
             shiv: String(msg.wardrobe.shiv || 'classic_toothpick'),
             wingBling: String(msg.wardrobe.wingBling || 'none'),
+            plumage: sanitizePlumage(msg.wardrobe.plumage),
+            headwear: sanitizeHeadwear(msg.wardrobe.headwear),
           };
         }
         // Sync updated name/wardrobe if already in a room
@@ -189,10 +213,14 @@ export class RoomManager {
         const team = this.assignTeamForNewMember(room, msg.team);
         const botId = `bot_${++this.botSeq}`;
         const botName = BOT_NAMES[(this.botSeq - 1) % BOT_NAMES.length];
+        const botPlumage = VALID_PLUMAGES[(this.botSeq - 1) % VALID_PLUMAGES.length];
+        const botHeadwear = BOT_HEADWEARS[(this.botSeq - 1) % BOT_HEADWEARS.length];
         room.players.set(botId, createInitialServerPlayer(botId, botName, true, false, team, {
           popgun: 'taped_street_bottle',
           shiv: 'rusty_tin_shiv',
           wingBling: 'bottle_cap_ring',
+          plumage: botPlumage,
+          headwear: botHeadwear,
         }));
         this.broadcastRoomState(room);
         break;
@@ -287,6 +315,7 @@ export class RoomManager {
           isSliding: msg.isSliding,
           isRushing: msg.isRushing,
           hasCork: msg.hasCork,
+          weaponSlot: msg.weaponSlot,
         });
         break;
       }
@@ -294,7 +323,18 @@ export class RoomManager {
       case 'combat:fire': {
         const room = this.getClientRoom(client);
         if (!room) return;
-        room.handleCombatFire(client.id, msg.projId, msg.x, msg.y, msg.z, msg.dx, msg.dy, msg.dz);
+        room.handleCombatFire(
+          client.id,
+          msg.projId,
+          msg.x,
+          msg.y,
+          msg.z,
+          msg.dx,
+          msg.dy,
+          msg.dz,
+          msg.weaponSlot,
+          msg.speed
+        );
         break;
       }
 
@@ -315,7 +355,9 @@ export class RoomManager {
           msg.bounceCount,
           msg.hitX,
           msg.hitY,
-          msg.hitZ
+          msg.hitZ,
+          msg.weaponSlot,
+          msg.isHeadshot
         );
         break;
       }
@@ -616,6 +658,8 @@ function createInitialServerPlayer(
     isHost,
     team,
     alive: true,
+    hp: MP_MAX_HP,
+    maxHp: MP_MAX_HP,
     kills: 0,
     deaths: 0,
     score: 0,
@@ -632,6 +676,8 @@ function createInitialServerPlayer(
     isSliding: false,
     isRushing: false,
     hasCork: true,
+    weaponSlot: 'popgun',
+    spawnProtectedUntilMs: 0,
     respawnAtMs: 0,
     lastHitClaimMs: 0,
     botStrafeDir: 1,
@@ -639,6 +685,18 @@ function createInitialServerPlayer(
     botNextShotAtMs: 0,
     botRushEndAtMs: 0,
   };
+}
+
+function sanitizePlumage(raw: unknown): PlumageId {
+  return typeof raw === 'string' && (VALID_PLUMAGES as readonly string[]).includes(raw)
+    ? (raw as PlumageId)
+    : 'street_grey';
+}
+
+function sanitizeHeadwear(raw: unknown): HeadwearId {
+  return typeof raw === 'string' && (VALID_HEADWEARS as readonly string[]).includes(raw)
+    ? (raw as HeadwearId)
+    : 'none';
 }
 
 function isValidMode(mode: unknown): mode is MpGameMode {

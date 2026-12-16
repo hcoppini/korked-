@@ -26,6 +26,10 @@ export class MultiplayerClient {
     return this.status;
   }
 
+  public isConnected(): boolean {
+    return this.status === 'connected' && this.ws?.readyState === WebSocket.OPEN;
+  }
+
   public getServerUrl(): string {
     return this.serverUrl;
   }

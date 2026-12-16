@@ -16,10 +16,47 @@ export type MpRoomState = 'lobby' | 'countdown' | 'playing' | 'round_end' | 'mat
 
 export type MpKillSource = 'direct' | 'ricochet' | 'toothpick' | 'hazard';
 
+export type PlumageId =
+  | 'street_grey'
+  | 'ivory_dove'
+  | 'paris_indigo'
+  | 'nicobar_prism'
+  | 'obsidian_crow';
+
+export type HeadwearId = 'none' | 'beret' | 'crown' | 'broken_halo';
+
+export type MpWeaponSlot =
+  | 'popgun'
+  | 'scatter'
+  | 'seltzer'
+  | 'glacier'
+  | 'prism'
+  | 'archangel'
+  | 'shiv';
+
+export const MP_COMPETITIVE_WEAPONS: readonly MpWeaponSlot[] = [
+  'popgun',
+  'scatter',
+  'seltzer',
+  'shiv',
+];
+
+export const MP_MAX_HP = 100;
+export const MP_SPAWN_PROTECTION_MS = 1500;
+
+export function getReboundDamageMultiplier(bounceCount: number): number {
+  if (bounceCount <= 0) return 1.0;
+  if (bounceCount === 1) return 1.75;
+  if (bounceCount === 2) return 2.5;
+  return 3.5;
+}
+
 export interface MpWardrobeSync {
   popgun: string;
   shiv: string;
   wingBling: string;
+  plumage?: PlumageId;
+  headwear?: HeadwearId;
 }
 
 export interface MpRoomConfig {
@@ -39,6 +76,9 @@ export interface MpPlayerInfo {
   isHost: boolean;
   team: MpTeam;
   alive: boolean;
+  hp: number;
+  maxHp: number;
+  spawnProtected?: boolean;
   kills: number;
   deaths: number;
   score: number;
@@ -60,6 +100,10 @@ export interface MpPlayerTransform {
   isRushing: boolean;
   hasCork: boolean;
   alive: boolean;
+  hp?: number;
+  maxHp?: number;
+  weaponSlot?: MpWeaponSlot;
+  spawnProtected?: boolean;
 }
 
 export interface MpPublicRoomSummary {
@@ -99,6 +143,8 @@ export interface MpProjectileFireEvent {
   dx: number;
   dy: number;
   dz: number;
+  weaponSlot?: MpWeaponSlot;
+  speed?: number;
 }
 
 export interface MpStabEvent {
@@ -109,6 +155,23 @@ export interface MpStabEvent {
   dx: number;
   dy: number;
   dz: number;
+}
+
+export interface MpDamageEvent {
+  attackerId: string | null;
+  attackerName: string;
+  victimId: string;
+  victimName: string;
+  damage: number;
+  remainingHp: number;
+  maxHp: number;
+  source: MpKillSource;
+  weaponSlot?: MpWeaponSlot;
+  bounceCount: number;
+  isHeadshot: boolean;
+  hitX: number;
+  hitY: number;
+  hitZ: number;
 }
 
 export interface MpKillEvent {
@@ -123,6 +186,9 @@ export interface MpKillEvent {
   hitX: number;
   hitY: number;
   hitZ: number;
+  isHeadshot?: boolean;
+  weaponSlot?: MpWeaponSlot;
+  tags?: string[];
 }
 
 export interface MpSpawnAssignment {
@@ -163,6 +229,7 @@ export type ClientToServerMessage =
       isSliding: boolean;
       isRushing: boolean;
       hasCork: boolean;
+      weaponSlot?: MpWeaponSlot;
     }
   | {
       type: 'combat:fire';
@@ -173,6 +240,8 @@ export type ClientToServerMessage =
       dx: number;
       dy: number;
       dz: number;
+      weaponSlot?: MpWeaponSlot;
+      speed?: number;
     }
   | {
       type: 'combat:stab';
@@ -191,6 +260,8 @@ export type ClientToServerMessage =
       hitX: number;
       hitY: number;
       hitZ: number;
+      weaponSlot?: MpWeaponSlot;
+      isHeadshot?: boolean;
     };
 
 // ---------- Server -> Client Messages ----------
@@ -213,6 +284,7 @@ export type ServerToClientMessage =
     }
   | { type: 'combat:fire'; event: MpProjectileFireEvent }
   | { type: 'combat:stab'; event: MpStabEvent }
+  | { type: 'combat:damage'; event: MpDamageEvent }
   | { type: 'combat:kill'; event: MpKillEvent; room: MpRoomSnapshot }
   | {
       type: 'match:round_end';
@@ -250,7 +322,7 @@ export const MP_MODE_META: Record<MpGameMode, MpModeMeta> = {
     id: 'ffa',
     label: 'FREE-FOR-ALL',
     shortLabel: 'FFA',
-    description: 'Every pigeon for themselves. Classic 1-Chamber bank shots & shiv overdrive.',
+    description: 'Every pigeon for themselves. 100 HP rebound arena combat — bank shots & headshots deal bonus damage.',
     maxPlayers: 8,
     teamBased: false,
     roundBased: false,
@@ -264,7 +336,7 @@ export const MP_MODE_META: Record<MpGameMode, MpModeMeta> = {
     id: 'tdm',
     label: 'TEAM DEATHMATCH',
     shortLabel: 'TDM',
-    description: 'Red vs Blue flock skirmish up to 4v4. First team to the elimination cap wins.',
+    description: 'Red vs Blue flock skirmish up to 4v4. 100 HP rebound arena combat to the elimination cap.',
     maxPlayers: 8,
     teamBased: true,
     roundBased: false,
@@ -278,7 +350,7 @@ export const MP_MODE_META: Record<MpGameMode, MpModeMeta> = {
     id: '1v1',
     label: '1V1 DUEL',
     shortLabel: '1V1',
-    description: 'Compact arena showdown. 1 life per round, 1 cork in the chamber.',
+    description: 'Compact arena showdown. 100 HP per round with amplified rebound bank-shot damage.',
     maxPlayers: 2,
     teamBased: true,
     roundBased: true,
@@ -292,7 +364,7 @@ export const MP_MODE_META: Record<MpGameMode, MpModeMeta> = {
     id: '2v2',
     label: '2V2 WINGMAN',
     shortLabel: '2V2',
-    description: 'Tight duo rounds on compact themed arenas. Eliminate both rivals to take the round.',
+    description: 'Tight duo rounds on compact themed arenas. 100 HP rebound combat — eliminate both rivals to take the round.',
     maxPlayers: 4,
     teamBased: true,
     roundBased: true,

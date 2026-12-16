@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import type { DistrictId } from '../types/WorldTypes.js';
-import type {
-  ParisArchitecturalLayout,
-  ParisBistroClusterSpec,
-  ParisBounceAwningSpec,
-  ParisBuildingSpec,
-  ParisCrepeCartSpec,
-  ParisFacadeTone,
-  ParisLadderSpec,
-  ParisTerraceSpec,
+import {
+  PARIS_ARCHITECTURE,
+  type ParisArchitecturalLayout,
+  type ParisBistroClusterSpec,
+  type ParisBounceAwningSpec,
+  type ParisBuildingSpec,
+  type ParisCrepeCartSpec,
+  type ParisFacadeTone,
+  type ParisLadderSpec,
+  type ParisLadderWallSpec,
+  type ParisTerraceSpec,
 } from './ParisMapBlueprint.js';
 
 export interface ParisPrefabContext {
@@ -433,13 +435,13 @@ function getCache(ctx: ParisPrefabContext): ParisPrefabCache {
     umbrellaCream: makeStdMat(ctx, { color: 0xfaf2e1, roughness: 0.8, side: THREE.DoubleSide }),
     marbleTable: makeStdMat(ctx, { color: 0xf8f4ec, roughness: 0.35, metalness: 0.05 }),
     crepeGold: makeStdMat(ctx, { color: 0xe6ad4c, roughness: 0.68 }),
-    // 6 Distinct Parisian & Montmartre Building Facade Palettes
-    facadeCream: makeStdMat(ctx, { color: 0xf4ead6, roughness: 0.82, metalness: 0.02 }),
-    facadeOchre: makeStdMat(ctx, { color: 0xe6ba62, roughness: 0.84, metalness: 0.02 }),
-    facadeRose: makeStdMat(ctx, { color: 0xdc8d7d, roughness: 0.85, metalness: 0.02 }),
-    facadeSage: makeStdMat(ctx, { color: 0xa4bfa5, roughness: 0.85, metalness: 0.02 }),
-    facadeTerracotta: makeStdMat(ctx, { color: 0xcc7657, roughness: 0.85, metalness: 0.02 }),
-    facadeSlateBlue: makeStdMat(ctx, { color: 0xa3bcd4, roughness: 0.84, metalness: 0.02 }),
+    // 6 Cohesive Parisian & Montmartre Haussmann Building Facade Palettes (Lutetian limestone & muted washes)
+    facadeCream: makeStdMat(ctx, { color: 0xf3ead8, roughness: 0.82, metalness: 0.02 }),
+    facadeOchre: makeStdMat(ctx, { color: 0xe3c385, roughness: 0.84, metalness: 0.02 }),
+    facadeRose: makeStdMat(ctx, { color: 0xdba79a, roughness: 0.85, metalness: 0.02 }),
+    facadeSage: makeStdMat(ctx, { color: 0xb0c2ae, roughness: 0.85, metalness: 0.02 }),
+    facadeTerracotta: makeStdMat(ctx, { color: 0xc9896f, roughness: 0.85, metalness: 0.02 }),
+    facadeSlateBlue: makeStdMat(ctx, { color: 0xadc0d2, roughness: 0.84, metalness: 0.02 }),
   };
 
   const cache: ParisPrefabCache = { mats, geos: new Map() };
@@ -743,8 +745,9 @@ function attachParisianChimneyCluster(
 }
 
 /**
- * Tall 3D Haussmann French Casement Window with Shutters, Scrolled Wrought-Iron Juliette Balcony,
- * and Red Montmartre Geranium Flowerbox (all strictly placed at y >= 3.8m so ground movement is snag-free).
+ * Tall 3D Haussmann French Casement Window with Shutters, Scrolled Wrought-Iron Juliette Balcony
+ * (or aligned continuous piano-nobile balcony integration), and Red Montmartre Geranium Flowerbox
+ * (all strictly placed at y >= 3.8m so ground movement is snag-free).
  */
 function attachParisianWindow(
   ctx: ParisPrefabContext,
@@ -754,7 +757,7 @@ function attachParisianWindow(
   z: number,
   rotY: number,
   shutterMat: THREE.Material,
-  hasBalcony: boolean,
+  balconyMode: 'none' | 'juliette' | 'continuous',
   hasGeraniums: boolean
 ): void {
   const { mats } = getCache(ctx);
@@ -779,8 +782,8 @@ function attachParisianWindow(
     addMesh(g, ctx.getBoxGeo(0.36, 1.98, 0.06), shutterMat, 0.84, 1.1, 0.07);
   }
 
-  // Wrought-iron Haussmann Juliette balcony railing
-  if (hasBalcony) {
+  // Wrought-iron Haussmann Juliette balcony railing (skipped when carried by continuous balcony band)
+  if (balconyMode === 'juliette') {
     addMesh(g, ctx.getBoxGeo(1.86, 0.12, 0.36), mats.limestoneTrim, 0, -0.06, 0.16);
     addMesh(g, ctx.getBoxGeo(1.78, 0.06, 0.06), mats.iron, 0, 0.72, 0.31);
     addMesh(g, ctx.getBoxGeo(0.05, 0.76, 0.3), mats.iron, -0.86, 0.34, 0.16);
@@ -788,13 +791,55 @@ function attachParisianWindow(
     for (let bx = -0.68; bx <= 0.69; bx += 0.34) {
       addMesh(g, ctx.getBoxGeo(0.04, 0.72, 0.04), mats.iron, bx, 0.34, 0.31);
     }
+  }
 
-    if (hasGeraniums && !ctx.isLowPowerGpu) {
-      addMesh(g, ctx.getBoxGeo(1.26, 0.2, 0.2), mats.terracottaPot, 0, 0.68, 0.32);
-      addMesh(g, ctx.getBoxGeo(1.2, 0.18, 0.24), mats.foliage, 0, 0.82, 0.32);
-      addMesh(g, ctx.getBoxGeo(0.28, 0.16, 0.2), mats.geraniumRed, -0.36, 0.92, 0.34);
-      addMesh(g, ctx.getBoxGeo(0.28, 0.16, 0.2), mats.geraniumRed, 0.04, 0.94, 0.34);
-      addMesh(g, ctx.getBoxGeo(0.28, 0.16, 0.2), mats.geraniumRed, 0.4, 0.91, 0.34);
+  if (balconyMode !== 'none' && hasGeraniums && !ctx.isLowPowerGpu) {
+    addMesh(g, ctx.getBoxGeo(1.26, 0.2, 0.2), mats.terracottaPot, 0, 0.68, 0.32);
+    addMesh(g, ctx.getBoxGeo(1.2, 0.18, 0.24), mats.foliage, 0, 0.82, 0.32);
+    addMesh(g, ctx.getBoxGeo(0.28, 0.16, 0.2), mats.geraniumRed, -0.36, 0.92, 0.34);
+    addMesh(g, ctx.getBoxGeo(0.28, 0.16, 0.2), mats.geraniumRed, 0.04, 0.94, 0.34);
+    addMesh(g, ctx.getBoxGeo(0.28, 0.16, 0.2), mats.geraniumRed, 0.4, 0.91, 0.34);
+  }
+
+  parent.add(g);
+}
+
+/**
+ * Continuous Haussmann 2nd-floor (piano nobile) wrought-iron balcony band (*balcon filant*)
+ * with carved limestone corbel ledge and vertical balusters.
+ */
+function attachContinuousHaussmannBalcony(
+  ctx: ParisPrefabContext,
+  parent: THREE.Object3D,
+  x: number,
+  sillY: number,
+  z: number,
+  rotY: number,
+  spanLen: number
+): void {
+  if (spanLen < 1.4) return;
+  const { mats } = getCache(ctx);
+  const g = new THREE.Group();
+  g.position.set(x, sillY, z);
+  g.rotation.y = rotY;
+
+  addMesh(g, ctx.getBoxGeo(spanLen, 0.14, 0.42), mats.limestoneTrim, 0, -0.07, 0.18);
+  addMesh(g, ctx.getBoxGeo(spanLen, 0.06, 0.06), mats.iron, 0, 0.72, 0.34);
+  addMesh(g, ctx.getBoxGeo(spanLen, 0.05, 0.05), mats.iron, 0, 0.02, 0.34);
+
+  const half = spanLen * 0.5;
+  addMesh(g, ctx.getBoxGeo(0.05, 0.74, 0.34), mats.iron, -half + 0.025, 0.36, 0.18);
+  addMesh(g, ctx.getBoxGeo(0.05, 0.74, 0.34), mats.iron, half - 0.025, 0.36, 0.18);
+
+  const balusterStep = ctx.isLowPowerGpu ? 0.95 : 0.48;
+  for (let bx = -half + 0.32; bx <= half - 0.31; bx += balusterStep) {
+    addMesh(g, ctx.getBoxGeo(0.038, 0.7, 0.038), mats.iron, bx, 0.36, 0.34);
+  }
+
+  if (!ctx.isLowPowerGpu) {
+    const corbelStep = 2.4;
+    for (let cx = -half + 0.55; cx <= half - 0.54; cx += corbelStep) {
+      addMesh(g, ctx.getBoxGeo(0.14, 0.2, 0.28), mats.limestoneTrim, cx, -0.22, 0.12);
     }
   }
 
@@ -864,6 +909,64 @@ function attachParisianShopfront(
   parent.add(g);
 }
 
+function isFacadeSpotObstructed(
+  ctx: ParisPrefabContext,
+  wx: number,
+  sillY: number,
+  wz: number,
+  buildingId: string
+): boolean {
+  const ts = ctx.tileSize;
+  const origin = ctx.gridOrigin;
+  const pad = 0.55;
+
+  // Skip windows/balconies buried behind or slicing through abutting +6m terraces/loggias
+  for (const tr of PARIS_ARCHITECTURE.terraces) {
+    if (tr.id === buildingId) continue;
+    const x0 = origin + tr.gx0 * ts - pad;
+    const x1 = origin + (tr.gx0 + tr.gw) * ts + pad;
+    const z0 = origin + tr.gz0 * ts - pad;
+    const z1 = origin + (tr.gz0 + tr.gd) * ts + pad;
+    if (wx >= x0 && wx <= x1 && wz >= z0 && wz <= z1) {
+      if (!tr.openUnderneath && sillY < tr.topY - 0.1) {
+        return true;
+      }
+      if (tr.openUnderneath && sillY >= tr.topY - 2.35 && sillY <= tr.topY + 0.25) {
+        return true;
+      }
+    }
+  }
+
+  // Skip windows/balconies overhanging adjacent stairs
+  for (const st of PARIS_ARCHITECTURE.stairs) {
+    const x0 = origin + st.gx0 * ts - pad;
+    const x1 = origin + (st.gx0 + st.gw) * ts + pad;
+    const z0 = origin + st.gz0 * ts - pad;
+    const z1 = origin + (st.gz0 + st.gd) * ts + pad;
+    if (wx >= x0 && wx <= x1 && wz >= z0 && wz <= z1) {
+      if (sillY >= st.startY - 0.6 && sillY <= st.endY + 0.4) {
+        return true;
+      }
+    }
+  }
+
+  // Skip windows on hidden shared party walls between touching buildings
+  for (const other of PARIS_ARCHITECTURE.buildings) {
+    if (other.id === buildingId) continue;
+    const x0 = origin + other.gx0 * ts - 0.15;
+    const x1 = origin + (other.gx0 + other.gw) * ts + 0.15;
+    const z0 = origin + other.gz0 * ts - 0.15;
+    const z1 = origin + (other.gz0 + other.gd) * ts + 0.15;
+    if (wx >= x0 && wx <= x1 && wz >= z0 && wz <= z1) {
+      if (sillY >= other.baseY - 0.2 && sillY < other.baseY + other.height - 0.5) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 function decorateParisFacade(
   ctx: ParisPrefabContext,
   group: THREE.Object3D,
@@ -877,6 +980,8 @@ function decorateParisFacade(
     seedStr: string;
     shopfrontSide?: 'n' | 's' | 'e' | 'w';
     shopfrontColor?: 'burgundy' | 'forest' | 'navy' | 'ochre';
+    ladderWall?: ParisLadderWallSpec;
+    ladderZones?: ReadonlyArray<ParisLadderSpec>;
     skipGroundPlinth?: boolean;
   }
 ): void {
@@ -884,6 +989,7 @@ function decorateParisFacade(
   const { cx, cz, w, d, baseY, height, seedStr, shopfrontSide, shopfrontColor } = opts;
   const seed = hashId(seedStr);
   const halfArena = ctx.halfSize;
+  const ladderSources = opts.ladderZones ?? PARIS_ARCHITECTURE.ladders;
 
   // Rusticated Lutetian limestone ground plinth (0..1.12m)
   if (!opts.skipGroundPlinth) {
@@ -927,16 +1033,71 @@ function decorateParisFacade(
     span: number;
     rotY: number;
     fixedCoord: number;
+    alongCenter: number;
     isBorderOutside: boolean;
   }> = [
-    { side: 'n', span: w, rotY: Math.PI, fixedCoord: cz - d * 0.5, isBorderOutside: cz - d * 0.5 <= -halfArena + 0.2 },
-    { side: 's', span: w, rotY: 0, fixedCoord: cz + d * 0.5, isBorderOutside: cz + d * 0.5 >= halfArena - 0.2 },
-    { side: 'w', span: d, rotY: -Math.PI * 0.5, fixedCoord: cx - w * 0.5, isBorderOutside: cx - w * 0.5 <= -halfArena + 0.2 },
-    { side: 'e', span: d, rotY: Math.PI * 0.5, fixedCoord: cx + w * 0.5, isBorderOutside: cx + w * 0.5 >= halfArena - 0.2 },
+    { side: 'n', span: w, rotY: Math.PI, fixedCoord: cz - d * 0.5, alongCenter: cx, isBorderOutside: cz - d * 0.5 <= -halfArena + 0.2 },
+    { side: 's', span: w, rotY: 0, fixedCoord: cz + d * 0.5, alongCenter: cx, isBorderOutside: cz + d * 0.5 >= halfArena - 0.2 },
+    { side: 'w', span: d, rotY: -Math.PI * 0.5, fixedCoord: cx - w * 0.5, alongCenter: cz, isBorderOutside: cx - w * 0.5 <= -halfArena + 0.2 },
+    { side: 'e', span: d, rotY: Math.PI * 0.5, fixedCoord: cx + w * 0.5, alongCenter: cz, isBorderOutside: cx + w * 0.5 >= halfArena - 0.2 },
   ];
 
   for (const f of faces) {
     if (f.isBorderOutside) continue;
+
+    // Resolve all ladders attached to this exact face
+    const faceLadders: Array<{ coord: number; minY: number }> = [];
+    if (opts.ladderWall && opts.ladderWall.side === f.side) {
+      faceLadders.push({
+        coord: opts.ladderWall.coord,
+        minY: opts.ladderWall.minY ?? baseY,
+      });
+    }
+    for (const lad of ladderSources) {
+      if (lad.facing !== f.side) continue;
+      const wallCoord = f.side === 'n' || f.side === 's' ? lad.z : lad.x;
+      const alongCoord = f.side === 'n' || f.side === 's' ? lad.x : lad.z;
+      if (
+        Math.abs(wallCoord - f.fixedCoord) < 0.35 &&
+        alongCoord >= f.alongCenter - f.span * 0.5 - 0.5 &&
+        alongCoord <= f.alongCenter + f.span * 0.5 + 0.5 &&
+        lad.topY > baseY + 0.5 &&
+        lad.bottomY < baseY + height - 0.5
+      ) {
+        if (!faceLadders.some((existing) => Math.abs(existing.coord - alongCoord) < 0.5)) {
+          faceLadders.push({ coord: alongCoord, minY: lad.bottomY });
+        }
+      }
+    }
+
+    // Frame each ladder's strip with clean recessed limestone service-shaft pilasters at +-0.65m
+    for (const lad of faceLadders) {
+      const shaftBottom = Math.min(baseY + height - 0.4, Math.max(pilasterStart, lad.minY));
+      const shaftH = baseY + height - shaftBottom;
+      if (shaftH > 0.4) {
+        const isNS = f.side === 'n' || f.side === 's';
+        const pw = isNS ? 0.22 : 0.24;
+        const pd = isNS ? 0.24 : 0.22;
+        for (const sOff of [-0.65, 0.65]) {
+          const along = lad.coord + sOff;
+          if (
+            along > f.alongCenter - f.span * 0.5 + 0.28 &&
+            along < f.alongCenter + f.span * 0.5 - 0.28
+          ) {
+            const px = isNS ? along : f.fixedCoord;
+            const pz = isNS ? f.fixedCoord : along;
+            addMesh(
+              group,
+              ctx.getBoxGeo(pw, shaftH, pd),
+              mats.limestoneTrim,
+              px,
+              shaftBottom + shaftH * 0.5,
+              pz
+            );
+          }
+        }
+      }
+    }
 
     if (shopfrontSide === f.side && !opts.skipGroundPlinth) {
       const sx = f.side === 'n' || f.side === 's' ? cx : f.fixedCoord;
@@ -944,16 +1105,23 @@ function decorateParisFacade(
       attachParisianShopfront(ctx, group, sx, baseY, sz, f.span, f.rotY, shopfrontColor);
     }
 
+    // Narrow side-walls carrying a ladder stay strictly blank stone + service shaft (zero windows/balconies)
+    if (faceLadders.length > 0 && f.span <= 12.5) {
+      continue;
+    }
+
     const spacing = ctx.isLowPowerGpu ? 6.8 : 4.8;
     const bays = Math.max(1, Math.round(f.span / spacing));
     const bayStep = f.span / bays;
 
-    // Mid-facade stone relief pilasters on wide Haussmann blocks
+    // Mid-facade stone relief pilasters on wide Haussmann blocks (skip near ladder shafts)
     if (f.span >= 14.0 && bays >= 2) {
       for (let b = 1; b < bays; b++) {
         const divOff = -f.span * 0.5 + b * bayStep;
-        const px = f.side === 'n' || f.side === 's' ? cx + divOff : f.fixedCoord;
-        const pz = f.side === 'n' || f.side === 's' ? f.fixedCoord : cz + divOff;
+        const divAlong = f.alongCenter + divOff;
+        if (faceLadders.some((lad) => Math.abs(divAlong - lad.coord) < 1.45)) continue;
+        const px = f.side === 'n' || f.side === 's' ? divAlong : f.fixedCoord;
+        const pz = f.side === 'n' || f.side === 's' ? f.fixedCoord : divAlong;
         const pw = f.side === 'n' || f.side === 's' ? 0.32 : 0.2;
         const pd = f.side === 'n' || f.side === 's' ? 0.2 : 0.32;
         addMesh(group, ctx.getBoxGeo(pw, pilasterH, pd), mats.limestoneTrim, px, pilasterStart + pilasterH * 0.5, pz);
@@ -962,13 +1130,76 @@ function decorateParisFacade(
 
     for (let sIdx = 0; sIdx < stories.length; sIdx++) {
       const sillY = baseY + stories[sIdx];
+      const activeBays: boolean[] = [];
+
       for (let b = 0; b < bays; b++) {
         const off = -f.span * 0.5 + (b + 0.5) * bayStep;
-        const wx = f.side === 'n' || f.side === 's' ? cx + off : f.fixedCoord;
-        const wz = f.side === 'n' || f.side === 's' ? f.fixedCoord : cz + off;
-        const hasBalcony = sIdx === 0 || (b + seed) % 2 === 0;
+        const alongCoord = f.alongCenter + off;
+        const wx = f.side === 'n' || f.side === 's' ? alongCoord : f.fixedCoord;
+        const wz = f.side === 'n' || f.side === 's' ? f.fixedCoord : alongCoord;
+
+        const nearLadder = faceLadders.some((lad) => Math.abs(alongCoord - lad.coord) <= 2.2);
+        const obstructed = nearLadder || isFacadeSpotObstructed(ctx, wx, sillY, wz, seedStr);
+        activeBays.push(!obstructed);
+      }
+
+      // Align continuous Haussmann wrought-iron balcony bands on the piano nobile (sIdx === 0)
+      const useContinuousBand = sIdx === 0;
+      if (useContinuousBand) {
+        let runStart = -1;
+        const flushRun = (bStart: number, bEnd: number): void => {
+          const offStart = -f.span * 0.5 + (bStart + 0.5) * bayStep;
+          const offEnd = -f.span * 0.5 + (bEnd + 0.5) * bayStep;
+          const reach = Math.min(bayStep * 0.48, 1.35);
+          let segMin = Math.max(-f.span * 0.5 + 0.34, offStart - reach);
+          let segMax = Math.min(f.span * 0.5 - 0.34, offEnd + reach);
+
+          // Keep >= 1.4m clear of any ladder on this face
+          for (const lad of faceLadders) {
+            const ladOff = lad.coord - f.alongCenter;
+            if (ladOff >= segMin - 1.4 && ladOff <= segMax + 1.4) {
+              if (ladOff < (segMin + segMax) * 0.5) {
+                segMin = Math.max(segMin, ladOff + 1.4);
+              } else {
+                segMax = Math.min(segMax, ladOff - 1.4);
+              }
+            }
+          }
+
+          const segLen = segMax - segMin;
+          if (segLen >= 1.4) {
+            const segMidOff = (segMin + segMax) * 0.5;
+            const bx = f.side === 'n' || f.side === 's' ? f.alongCenter + segMidOff : f.fixedCoord;
+            const bz = f.side === 'n' || f.side === 's' ? f.fixedCoord : f.alongCenter + segMidOff;
+            attachContinuousHaussmannBalcony(ctx, group, bx, sillY, bz, f.rotY, segLen);
+          }
+        };
+
+        for (let b = 0; b < bays; b++) {
+          if (activeBays[b]) {
+            if (runStart < 0) runStart = b;
+          } else if (runStart >= 0) {
+            flushRun(runStart, b - 1);
+            runStart = -1;
+          }
+        }
+        if (runStart >= 0) {
+          flushRun(runStart, bays - 1);
+        }
+      }
+
+      for (let b = 0; b < bays; b++) {
+        if (!activeBays[b]) continue;
+        const off = -f.span * 0.5 + (b + 0.5) * bayStep;
+        const wx = f.side === 'n' || f.side === 's' ? f.alongCenter + off : f.fixedCoord;
+        const wz = f.side === 'n' || f.side === 's' ? f.fixedCoord : f.alongCenter + off;
+        const balconyMode: 'none' | 'juliette' | 'continuous' = useContinuousBand
+          ? 'continuous'
+          : (b + seed) % 2 === 0
+            ? 'juliette'
+            : 'none';
         const hasGeraniums = (b + sIdx + seed) % 2 === 0;
-        attachParisianWindow(ctx, group, wx, sillY, wz, f.rotY, shutterMat, hasBalcony, hasGeraniums);
+        attachParisianWindow(ctx, group, wx, sillY, wz, f.rotY, shutterMat, balconyMode, hasGeraniums);
       }
     }
   }
@@ -1057,6 +1288,7 @@ export function buildParisBuilding(ctx: ParisPrefabContext, spec: ParisBuildingS
     seedStr: spec.id,
     shopfrontSide: spec.shopfrontSide,
     shopfrontColor: spec.shopfrontColor,
+    ladderWall: spec.ladderWall,
   });
 
   const roofBaseY = spec.baseY + spec.height;
@@ -1305,6 +1537,7 @@ export function buildParisTerrace(ctx: ParisPrefabContext, spec: ParisTerraceSpe
       seedStr: spec.id,
       shopfrontSide: spec.shopfrontSide,
       shopfrontColor: spec.shopfrontColor,
+      ladderWall: spec.ladderWall,
     });
   }
 
@@ -1814,22 +2047,22 @@ export function buildParisEnvironmentDressings(
     [28.0, -63.5],
     [-42.0, -63.5],
     [42.0, -63.5],
-    // West & East Outer Parisian Boulevards (well clear of stairways & doorways)
-    [-43.5, -40.0],
-    [43.5, -40.0],
-    [-43.5, -14.0],
-    [43.5, -14.0],
-    [-43.5, 14.0],
-    [43.5, 14.0],
-    [-43.5, 40.0],
-    [43.5, 40.0],
+    // West & East Outer Parisian Boulevards (centered in 16m boulevard lanes, clear of buildings, stairs & ladders)
+    [-56.0, -42.0],
+    [56.0, -42.0],
+    [-56.0, -14.0],
+    [56.0, -14.0],
+    [-56.0, 14.0],
+    [56.0, 14.0],
+    [-56.0, 42.0],
+    [56.0, 42.0],
     [-58.0, -28.0],
     [58.0, -28.0],
     [-58.0, 28.0],
     [58.0, 28.0],
     // South Boulevard Promenade
-    [-22.0, 61.5],
-    [22.0, 61.5],
+    [-22.0, 58.5],
+    [22.0, 58.5],
   ];
   for (let i = 0; i < treePositions.length; i++) {
     const [tx, tz] = treePositions[i];

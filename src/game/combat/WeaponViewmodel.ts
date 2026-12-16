@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GameConfig } from '../config/GameConfig.js';
+import type { HeadwearId, PlumageId } from '../../shared/MultiplayerTypes.js';
 import type {
   IWeaponViewmodel,
   PopgunVariantId,
@@ -10,6 +11,132 @@ import type {
   WeaponViewmodelState,
   WingBlingId,
 } from '../types/CombatTypes.js';
+
+export type ViewmodelWeaponSlot = WeaponSlot | 'scatter' | 'seltzer' | 'archangel';
+
+export interface PlumagePalette {
+  body: number;
+  breast: number;
+  head: number;
+  wingCovert: number;
+  wingTip: number;
+  wingBar: number;
+  wingBarEmissive: number;
+  tail: number;
+  iridescentPrimary: number;
+  iridescentPrimaryEmissive: number;
+  iridescentSecondary: number;
+  iridescentSecondaryEmissive: number;
+  wingIridescent: number;
+  wingIridescentEmissive: number;
+  talon: number;
+  claw: number;
+  beak: number;
+  cere: number;
+}
+
+export const PLUMAGE_PALETTES: Record<PlumageId, PlumagePalette> = {
+  street_grey: {
+    body: 0x7c8590,
+    breast: 0x9aa3ae,
+    head: 0x646e7a,
+    wingCovert: 0x6b7582,
+    wingTip: 0x1e293b,
+    wingBar: 0xf1f5f9,
+    wingBarEmissive: 0x334155,
+    tail: 0x5f6874,
+    iridescentPrimary: 0x3f7d6b,
+    iridescentPrimaryEmissive: 0x1e473c,
+    iridescentSecondary: 0x7e4c94,
+    iridescentSecondaryEmissive: 0x3b1e54,
+    wingIridescent: 0x3b6e64,
+    wingIridescentEmissive: 0x2e1f47,
+    talon: 0xf06d5b,
+    claw: 0x1e293b,
+    beak: 0x262b33,
+    cere: 0xf1e6df,
+  },
+  ivory_dove: {
+    body: 0xf4eee4,
+    breast: 0xfcf9f2,
+    head: 0xf7f2e8,
+    wingCovert: 0xe6dccb,
+    wingTip: 0xc5b293,
+    wingBar: 0xf3d488,
+    wingBarEmissive: 0x7c5f24,
+    tail: 0xd9cdb8,
+    iridescentPrimary: 0xe6c87a,
+    iridescentPrimaryEmissive: 0x6b4f1b,
+    iridescentSecondary: 0xf3e2b6,
+    iridescentSecondaryEmissive: 0x5c4720,
+    wingIridescent: 0xe4c682,
+    wingIridescentEmissive: 0x6e531e,
+    talon: 0xe88974,
+    claw: 0x4b3b31,
+    beak: 0x7c6756,
+    cere: 0xfcf4e8,
+  },
+  paris_indigo: {
+    body: 0x1e2a4a,
+    breast: 0x2b3a67,
+    head: 0x17213c,
+    wingCovert: 0x24335a,
+    wingTip: 0x0f172a,
+    wingBar: 0xd4a64a,
+    wingBarEmissive: 0x5c4110,
+    tail: 0x182340,
+    iridescentPrimary: 0x2563eb,
+    iridescentPrimaryEmissive: 0x1e3a8a,
+    iridescentSecondary: 0xd9a441,
+    iridescentSecondaryEmissive: 0x6b4710,
+    wingIridescent: 0x29599c,
+    wingIridescentEmissive: 0x172554,
+    talon: 0xd97757,
+    claw: 0x0f172a,
+    beak: 0x1e293b,
+    cere: 0xe2e8f0,
+  },
+  nicobar_prism: {
+    body: 0x125e57,
+    breast: 0x157a70,
+    head: 0x1b4d5c,
+    wingCovert: 0x0f8b7d,
+    wingTip: 0x4c1d95,
+    wingBar: 0x2dd4bf,
+    wingBarEmissive: 0x115e59,
+    tail: 0x134e5e,
+    iridescentPrimary: 0x10b981,
+    iridescentPrimaryEmissive: 0x065f46,
+    iridescentSecondary: 0xc026d3,
+    iridescentSecondaryEmissive: 0x581c87,
+    wingIridescent: 0x14b8a6,
+    wingIridescentEmissive: 0x701a75,
+    talon: 0xe05d72,
+    claw: 0x1e1b4b,
+    beak: 0x1e1b4b,
+    cere: 0xd8b4fe,
+  },
+  obsidian_crow: {
+    body: 0x18181b,
+    breast: 0x27272a,
+    head: 0x121215,
+    wingCovert: 0x202025,
+    wingTip: 0x09090b,
+    wingBar: 0x991b1b,
+    wingBarEmissive: 0x450a0a,
+    tail: 0x141418,
+    iridescentPrimary: 0x7f1d1d,
+    iridescentPrimaryEmissive: 0x3f0a0a,
+    iridescentSecondary: 0x581c87,
+    iridescentSecondaryEmissive: 0x2e1065,
+    wingIridescent: 0x4c1d4b,
+    wingIridescentEmissive: 0x3b071e,
+    talon: 0x3f3f46,
+    claw: 0x09090b,
+    beak: 0x09090b,
+    cere: 0x3f3f46,
+  },
+};
 
 const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 
@@ -81,6 +208,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   protected readonly wingWristGroup: THREE.Group;
   protected readonly wingAccessoryMount: THREE.Group;
   protected readonly wingFanGroup: THREE.Group;
+  protected readonly talonGripGroup: THREE.Group;
 
   // Weapon mounts cradled directly by the wrist & grip feathers
   protected readonly popgunGroup: THREE.Group;
@@ -109,16 +237,42 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   private goldTrimMat!: THREE.MeshLambertMaterial;
   private baseGlassEmissive: number = 0x0a2614;
   private readonly glowColorScratch = new THREE.Color();
+  private readonly rainbowColorScratch = new THREE.Color();
   private readonly goldGlowColor = new THREE.Color(0xfbbf24);
   private readonly prismVioletColor = new THREE.Color(0x9333ea);
   private lastFinish: WardrobeFinish | null = null;
-  private lastBottleSlot: WeaponSlot | null = null;
+  private lastBottleSlot: ViewmodelWeaponSlot | null = null;
   private lastPopgunVariant: PopgunVariantId | null = null;
-  private activeBottleSlot: WeaponSlot = 'popgun';
+  private activeBottleSlot: ViewmodelWeaponSlot = 'popgun';
   private activePopgunVariant: PopgunVariantId = 'classic_bottle';
   private activeShivVariant: ShivVariantId = 'classic_toothpick';
   private activeWingBling: WingBlingId = 'none';
+  private activePlumage: PlumageId = 'street_grey';
   private breadCharmPivot: THREE.Group | null = null;
+
+  // Animated sub-parts for bespoke boss/special weapon skins (cleared in clearMount/dispose)
+  private glacierFrostSpecks: Array<{
+    mesh: THREE.Mesh;
+    radius: number;
+    speed: number;
+    phase: number;
+    z: number;
+    yBias: number;
+  }> = [];
+  private prismFloatingShards: Array<{
+    mesh: THREE.Mesh;
+    basePos: THREE.Vector3;
+    phase: number;
+    speed: number;
+  }> = [];
+  private prismShardMat: THREE.MeshLambertMaterial | null = null;
+  private archangelHaloPivot: THREE.Group | null = null;
+  private archangelHaloShards: Array<{
+    mesh: THREE.Mesh;
+    basePos: THREE.Vector3;
+    phase: number;
+  }> = [];
+  private archangelSunCoreMat: THREE.MeshBasicMaterial | null = null;
 
   // Resource tracking for leak-free disposal & Plan 4 swappable mount cleanup
   private readonly geometries = new Set<THREE.BufferGeometry>();
@@ -139,6 +293,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   private fireKick: number = 0.0;
   private reloadPop: number = 0.0;
   private parryFlash: number = 0.0;
+  private equipPop: number = 0.0;
+  private lastSeenWeaponSlot: ViewmodelWeaponSlot | null = null;
   private flashTimer: number = 0.0;
   private bubbleClock: number = 0.0;
   private wingFlutterClock: number = 0.0;
@@ -151,6 +307,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   protected wingTipMat!: THREE.MeshLambertMaterial;
   protected wingBarMat!: THREE.MeshLambertMaterial;
   protected wingIridescentMat!: THREE.MeshLambertMaterial;
+  protected wingTalonMat!: THREE.MeshLambertMaterial;
+  protected wingClawMat!: THREE.MeshLambertMaterial;
 
   constructor(camera: THREE.Camera) {
     this.camera = camera;
@@ -163,6 +321,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.wingWristGroup = new THREE.Group();
     this.wingAccessoryMount = new THREE.Group();
     this.wingFanGroup = new THREE.Group();
+    this.talonGripGroup = new THREE.Group();
 
     this.popgunGroup = new THREE.Group();
     this.popgunSkinMount = new THREE.Group();
@@ -177,6 +336,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
     this.wingWristGroup.add(this.wingAccessoryMount);
     this.wingWristGroup.add(this.wingFanGroup);
+    this.wingWristGroup.add(this.talonGripGroup);
     this.wingWristGroup.add(this.popgunGroup);
     this.wingWristGroup.add(this.toothpickGroup);
 
@@ -189,10 +349,21 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       WING_PIVOT_REST_Z
     );
     this.wingWristGroup.position.set(WRIST_BASE_X, WRIST_BASE_Y, WRIST_BASE_Z);
-    // Shifted outward (+X) & back (+Z) along the forearm covert cuff so no wingBling
-    // ever intersects the champagne bottle, soda can, shiv handle, or bottom-left corner.
-    this.wingAccessoryMount.position.set(0.098, -0.058, 0.128);
-    this.wingAccessoryMount.rotation.set(0.06, 0.10, -0.14);
+
+    // Align wingAccessoryMount directly along the forearm axis (~42% back from wrist)
+    // so wingBling wraps cleanly around the forearm covert with zero clipping.
+    const wristOffset = new THREE.Vector3(WRIST_BASE_X, WRIST_BASE_Y, WRIST_BASE_Z);
+    const armLen = wristOffset.length();
+    const armDir = wristOffset.clone().normalize();
+    const armQuat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 0, -1),
+      armDir
+    );
+    const cuffCenterOffset = new THREE.Vector3(0.015, -0.002, -armLen * 0.58)
+      .applyQuaternion(armQuat)
+      .sub(wristOffset);
+    this.wingAccessoryMount.position.copy(cuffCenterOffset);
+    this.wingAccessoryMount.quaternion.copy(armQuat);
 
     const { corkPlug, muzzleFlash, fizzGauge, fizzGaugeMat, chargeRing, chargeRingMat } =
       this.buildPopgun();
@@ -516,12 +687,20 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     };
   }
 
-  public applyWardrobeLoadout(loadout: WardrobeLoadout): void {
+  public applyWardrobeLoadout(
+    loadout: WardrobeLoadout & { plumage?: PlumageId; headwear?: HeadwearId }
+  ): void {
     if (this.disposed) return;
+
+    if (loadout.plumage && loadout.plumage !== this.activePlumage) {
+      this.setPlumage(loadout.plumage);
+    }
 
     if (loadout.popgun !== this.activePopgunVariant) {
       this.activePopgunVariant = loadout.popgun;
-      this.rebuildPopgunSkin();
+      if (this.activeBottleSlot === 'popgun') {
+        this.rebuildPopgunSkin();
+      }
       this.applyBottleStyle(
         this.lastFinish ?? 'rosso',
         this.activeBottleSlot,
@@ -540,8 +719,40 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     }
   }
 
+  private resetPopgunSkinAnimations(): void {
+    this.glacierFrostSpecks.length = 0;
+    this.prismFloatingShards.length = 0;
+    this.prismShardMat = null;
+    this.archangelHaloPivot = null;
+    this.archangelHaloShards.length = 0;
+    this.archangelSunCoreMat = null;
+  }
+
   private rebuildPopgunSkin(): void {
+    this.resetPopgunSkinAnimations();
     this.clearMount(this.popgunSkinMount);
+
+    switch (this.activeBottleSlot) {
+      case 'scatter':
+        this.buildScattergunSkin();
+        return;
+      case 'seltzer':
+        this.buildSeltzerSkin();
+        return;
+      case 'glacier':
+        this.buildGlacierSkin();
+        return;
+      case 'prism':
+        this.buildPrismCarafeSkin();
+        return;
+      case 'archangel':
+        this.buildArchangelCannonSkin();
+        return;
+      case 'popgun':
+      default:
+        break;
+    }
+
     switch (this.activePopgunVariant) {
       case 'crushed_soda_can':
         this.buildCrushedSodaCanSkin();
@@ -1263,6 +1474,756 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     }
   }
 
+  private buildScattergunSkin(): void {
+    const brassMat = new THREE.MeshLambertMaterial({
+      color: 0xd99b26,
+      emissive: 0x5c3a06,
+      emissiveIntensity: 0.24,
+      flatShading: true,
+    });
+    const darkSteelMat = new THREE.MeshLambertMaterial({
+      color: 0x27272a,
+      emissive: 0x09090b,
+      emissiveIntensity: 0.16,
+      flatShading: true,
+    });
+    const pumpRubberMat = new THREE.MeshLambertMaterial({
+      color: 0x18181b,
+      flatShading: true,
+    });
+
+    // Heavy reinforced brass-rimmed stubby magnum base
+    const baseGeo = new THREE.CylinderGeometry(0.072, 0.068, 0.026, 12);
+    baseGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, baseGeo, darkSteelMat).position.set(
+      0,
+      -0.008,
+      0.088
+    );
+
+    const baseRingGeo = new THREE.CylinderGeometry(0.075, 0.074, 0.012, 12);
+    baseRingGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, baseRingGeo, brassMat).position.set(
+      0,
+      -0.008,
+      0.073
+    );
+
+    // Wide flared pressure body
+    const bodyGeo = new THREE.CylinderGeometry(0.078, 0.068, 0.165, 12);
+    bodyGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, bodyGeo, this.glassMat).position.set(
+      0,
+      -0.008,
+      -0.012
+    );
+
+    // Bold scatter sash & riveted brass pressure bands
+    const sashGeo = new THREE.CylinderGeometry(0.079, 0.073, 0.044, 12);
+    sashGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, sashGeo, this.stripeMat).position.set(
+      0,
+      -0.008,
+      -0.014
+    );
+
+    const bandGeo = new THREE.CylinderGeometry(0.080, 0.079, 0.010, 12);
+    bandGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, bandGeo, brassMat).position.set(
+      0,
+      -0.008,
+      -0.056
+    );
+    this.addMountPart(this.popgunSkinMount, bandGeo, brassMat).position.set(
+      0,
+      -0.008,
+      0.026
+    );
+
+    // Side brass pressure relief valve & emblem badge on right flank
+    const valveGeo = new THREE.CylinderGeometry(0.014, 0.016, 0.018, 8);
+    valveGeo.rotateZ(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, valveGeo, brassMat).position.set(
+      0.075,
+      -0.004,
+      -0.024
+    );
+
+    const crestGeo = new THREE.BoxGeometry(0.032, 0.010, 0.056);
+    const crest = this.addMountPart(this.popgunSkinMount, crestGeo, this.crestGlowMat);
+    crest.position.set(0.046, 0.044, -0.020);
+    crest.rotation.z = -0.76;
+
+    // Stubby tapered bottle shoulder into rugged pump collar
+    const shoulderGeo = new THREE.CylinderGeometry(0.046, 0.078, 0.052, 12);
+    shoulderGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, shoulderGeo, this.glassMat).position.set(
+      0,
+      -0.002,
+      -0.116
+    );
+
+    // Rugged ribbed pump-action forend collar
+    const pumpCoreGeo = new THREE.CylinderGeometry(0.048, 0.050, 0.068, 12);
+    pumpCoreGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, pumpCoreGeo, pumpRubberMat).position.set(
+      0,
+      0.002,
+      -0.156
+    );
+
+    const ribGeo = new THREE.TorusGeometry(0.050, 0.0045, 6, 14);
+    for (let i = 0; i < 4; i++) {
+      this.addMountPart(this.popgunSkinMount, ribGeo, darkSteelMat).position.set(
+        0,
+        0.002,
+        -0.132 - i * 0.016
+      );
+    }
+
+    const pumpCapGeo = new THREE.CylinderGeometry(0.045, 0.050, 0.014, 12);
+    pumpCapGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, pumpCapGeo, brassMat).position.set(
+      0,
+      0.003,
+      -0.194
+    );
+
+    // Twin side-by-side brass-banded stubby magnum barrels
+    const barrelGeo = new THREE.CylinderGeometry(0.020, 0.023, 0.125, 10);
+    barrelGeo.rotateX(Math.PI / 2);
+    const barrelBandGeo = new THREE.TorusGeometry(0.0225, 0.0038, 6, 12);
+    const muzzleFlareGeo = new THREE.CylinderGeometry(0.025, 0.021, 0.016, 10);
+    muzzleFlareGeo.rotateX(Math.PI / 2);
+    const boreGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.006, 8);
+    boreGeo.rotateX(Math.PI / 2);
+
+    for (const side of [-1, 1] as const) {
+      const bx = side * 0.023;
+      this.addMountPart(this.popgunSkinMount, barrelGeo, darkSteelMat).position.set(
+        bx,
+        0.008,
+        -0.244
+      );
+      this.addMountPart(this.popgunSkinMount, barrelBandGeo, brassMat).position.set(
+        bx,
+        0.008,
+        -0.225
+      );
+      this.addMountPart(this.popgunSkinMount, barrelBandGeo, brassMat).position.set(
+        bx,
+        0.008,
+        -0.272
+      );
+      this.addMountPart(this.popgunSkinMount, muzzleFlareGeo, brassMat).position.set(
+        bx,
+        0.008,
+        -0.302
+      );
+      this.addMountPart(this.popgunSkinMount, boreGeo, pumpRubberMat).position.set(
+        bx,
+        0.008,
+        -0.309
+      );
+    }
+
+    // Central brass barrel clamp bridge & twin front sight beads
+    const bridgeGeo = new THREE.BoxGeometry(0.056, 0.022, 0.026);
+    this.addMountPart(this.popgunSkinMount, bridgeGeo, brassMat).position.set(
+      0,
+      0.008,
+      -0.252
+    );
+
+    const sightBeadGeo = new THREE.BoxGeometry(0.007, 0.010, 0.008);
+    this.addMountPart(this.popgunSkinMount, sightBeadGeo, this.crestGlowMat).position.set(
+      0,
+      0.030,
+      -0.296
+    );
+  }
+
+  private buildSeltzerSkin(): void {
+    const chromeMat = new THREE.MeshLambertMaterial({
+      color: 0xe2e8f0,
+      emissive: 0x334155,
+      emissiveIntensity: 0.26,
+    });
+    const darkChromeMat = new THREE.MeshLambertMaterial({
+      color: 0x475569,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.2,
+    });
+    const wireMeshMat = new THREE.MeshLambertMaterial({
+      color: 0xcbd5e1,
+      emissive: 0x475569,
+      emissiveIntensity: 0.22,
+    });
+    const dialFaceMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const dialNeedleMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+    // Chrome base boot & pressurized glass core tank
+    const baseCapGeo = new THREE.CylinderGeometry(0.058, 0.054, 0.024, 14);
+    baseCapGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, baseCapGeo, darkChromeMat).position.set(
+      0,
+      -0.008,
+      0.082
+    );
+
+    const bodyGeo = new THREE.CylinderGeometry(0.056, 0.056, 0.19, 14);
+    bodyGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, bodyGeo, this.glassMat).position.set(
+      0,
+      -0.008,
+      -0.022
+    );
+
+    // Sleek metallic waist band & chrome tank shoulder dome
+    const waistGeo = new THREE.CylinderGeometry(0.058, 0.058, 0.016, 14);
+    waistGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, waistGeo, chromeMat).position.set(
+      0,
+      -0.008,
+      -0.022
+    );
+
+    const domeGeo = new THREE.CylinderGeometry(0.032, 0.057, 0.048, 14);
+    domeGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, domeGeo, chromeMat).position.set(
+      0,
+      -0.002,
+      -0.138
+    );
+
+    // Criss-cross wire-mesh protective cage wrapping the siphon tank
+    const cageRingGeo = new THREE.TorusGeometry(0.060, 0.0030, 6, 16);
+    for (const zPos of [0.062, -0.022, -0.106]) {
+      this.addMountPart(this.popgunSkinMount, cageRingGeo, wireMeshMat).position.set(
+        0,
+        -0.008,
+        zPos
+      );
+    }
+
+    const wireStrutGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 0.172, 5);
+    wireStrutGeo.rotateX(Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const theta = (i * Math.PI) / 4;
+      const r = 0.060;
+      const strutA = this.addMountPart(this.popgunSkinMount, wireStrutGeo, wireMeshMat);
+      strutA.position.set(Math.cos(theta) * r, -0.008 + Math.sin(theta) * r, -0.022);
+      strutA.rotation.set(
+        0.24 * Math.sin(theta),
+        -0.24 * Math.cos(theta),
+        0
+      );
+
+      const strutB = this.addMountPart(this.popgunSkinMount, wireStrutGeo, wireMeshMat);
+      strutB.position.set(Math.cos(theta) * r, -0.008 + Math.sin(theta) * r, -0.022);
+      strutB.rotation.set(
+        -0.24 * Math.sin(theta),
+        0.24 * Math.cos(theta),
+        0
+      );
+    }
+
+    // Machined chrome siphon valve head
+    const headCollarGeo = new THREE.CylinderGeometry(0.036, 0.038, 0.052, 12);
+    headCollarGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, headCollarGeo, chromeMat).position.set(
+      0,
+      0.004,
+      -0.184
+    );
+
+    const headRibGeo = new THREE.CylinderGeometry(0.041, 0.041, 0.012, 12);
+    headRibGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, headRibGeo, darkChromeMat).position.set(
+      0,
+      0.004,
+      -0.172
+    );
+
+    // Curved chrome trigger lever arching back over the siphon shoulder
+    const leverPivotGeo = new THREE.BoxGeometry(0.012, 0.026, 0.018);
+    const leverPivot = this.addMountPart(this.popgunSkinMount, leverPivotGeo, chromeMat);
+    leverPivot.position.set(0.016, 0.042, -0.178);
+    leverPivot.rotation.x = 0.25;
+
+    const leverArmGeo = new THREE.BoxGeometry(0.010, 0.010, 0.072);
+    const leverArm = this.addMountPart(this.popgunSkinMount, leverArmGeo, chromeMat);
+    leverArm.position.set(0.018, 0.056, -0.140);
+    leverArm.rotation.set(-0.22, -0.08, 0);
+
+    const leverPaddleGeo = new THREE.BoxGeometry(0.014, 0.008, 0.028);
+    const leverPaddle = this.addMountPart(
+      this.popgunSkinMount,
+      leverPaddleGeo,
+      darkChromeMat
+    );
+    leverPaddle.position.set(0.020, 0.048, -0.104);
+    leverPaddle.rotation.set(-0.46, -0.10, 0);
+
+    // Miniature pressure dial mounted visibly on upper-left siphon head
+    const dialGroup = new THREE.Group();
+    dialGroup.position.set(-0.036, 0.032, -0.176);
+    dialGroup.rotation.set(0.18, 0.52, 0.24);
+    this.popgunSkinMount.add(dialGroup);
+
+    const bezelGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.010, 12);
+    bezelGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, bezelGeo, darkChromeMat, dialGroup);
+
+    const faceGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.0115, 12);
+    faceGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, faceGeo, dialFaceMat, dialGroup);
+
+    const needleGeo = new THREE.BoxGeometry(0.003, 0.012, 0.003);
+    const needle = this.addMountPart(
+      this.popgunSkinMount,
+      needleGeo,
+      dialNeedleMat,
+      dialGroup
+    );
+    needle.position.set(0.002, 0.003, 0.006);
+    needle.rotation.z = -0.58;
+
+    // Narrow high-velocity chrome precision nozzle + cooling fins
+    const nozzleGeo = new THREE.CylinderGeometry(0.010, 0.017, 0.105, 10);
+    nozzleGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, nozzleGeo, chromeMat).position.set(
+      0,
+      0.007,
+      -0.256
+    );
+
+    const finGeo = new THREE.TorusGeometry(0.018, 0.0032, 6, 12);
+    for (let i = 0; i < 3; i++) {
+      this.addMountPart(this.popgunSkinMount, finGeo, darkChromeMat).position.set(
+        0,
+        0.007,
+        -0.222 - i * 0.018
+      );
+    }
+
+    const tipRingGeo = new THREE.TorusGeometry(0.013, 0.0035, 6, 12);
+    this.addMountPart(this.popgunSkinMount, tipRingGeo, this.crestGlowMat).position.set(
+      0,
+      0.008,
+      -0.304
+    );
+  }
+
+  private buildGlacierSkin(): void {
+    const iceShellMat = new THREE.MeshLambertMaterial({
+      color: 0xe0f2fe,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.42,
+      transparent: true,
+      opacity: 0.78,
+      flatShading: true,
+    });
+    const shardMat = new THREE.MeshLambertMaterial({
+      color: 0xbae6fd,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.52,
+      transparent: true,
+      opacity: 0.84,
+      flatShading: true,
+    });
+    const cryoCoreMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const speckMat = new THREE.MeshBasicMaterial({
+      color: 0xa5f3fc,
+      transparent: true,
+      opacity: 0.9,
+    });
+
+    // Glowing cyan cryo core inside the bottle
+    const coreGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.22, 6);
+    coreGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, coreGeo, cryoCoreMat).position.set(
+      0,
+      -0.004,
+      -0.055
+    );
+
+    // Frosted faceted 6-sided crystal bottle body & shoulder
+    const baseGeo = new THREE.CylinderGeometry(0.062, 0.056, 0.032, 6);
+    baseGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, baseGeo, iceShellMat).position.set(
+      0,
+      -0.008,
+      0.084
+    );
+
+    const bodyGeo = new THREE.CylinderGeometry(0.066, 0.062, 0.20, 6);
+    bodyGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, bodyGeo, this.glassMat).position.set(
+      0,
+      -0.008,
+      -0.026
+    );
+
+    const frostWrapGeo = new THREE.CylinderGeometry(0.069, 0.065, 0.14, 6);
+    frostWrapGeo.rotateX(Math.PI / 2);
+    const frostWrap = this.addMountPart(
+      this.popgunSkinMount,
+      frostWrapGeo,
+      iceShellMat
+    );
+    frostWrap.position.set(0, -0.008, -0.024);
+    frostWrap.rotation.z = Math.PI / 6;
+
+    const shoulderGeo = new THREE.CylinderGeometry(0.028, 0.066, 0.082, 6);
+    shoulderGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, shoulderGeo, this.glassMat).position.set(
+      0,
+      0.0,
+      -0.165
+    );
+
+    const neckGeo = new THREE.CylinderGeometry(0.024, 0.028, 0.095, 6);
+    neckGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, neckGeo, iceShellMat).position.set(
+      0,
+      0.006,
+      -0.252
+    );
+
+    const muzzleCrownGeo = new THREE.CylinderGeometry(0.034, 0.028, 0.020, 6);
+    muzzleCrownGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, muzzleCrownGeo, shardMat).position.set(
+      0,
+      0.007,
+      -0.296
+    );
+
+    // Jagged translucent ice shards jutting from base & shoulder
+    const iceShardSpecs = [
+      // Base cluster
+      { pos: [0.056, 0.018, 0.072], rot: [-0.45, 0.28, -0.72], r: 0.022, len: 0.11 },
+      { pos: [-0.054, -0.014, 0.068], rot: [-0.35, -0.22, 0.95], r: 0.020, len: 0.095 },
+      { pos: [0.024, -0.058, 0.076], rot: [0.42, 0.15, -2.5], r: 0.019, len: 0.09 },
+      // Shoulder spikes jutting forward-outward
+      { pos: [0.054, 0.024, -0.148], rot: [-0.95, 0.25, -0.58], r: 0.024, len: 0.125 },
+      { pos: [-0.052, 0.022, -0.155], rot: [-0.90, -0.32, 0.62], r: 0.022, len: 0.115 },
+      { pos: [0.044, -0.038, -0.142], rot: [-0.78, 0.18, -1.95], r: 0.018, len: 0.095 },
+      { pos: [-0.022, 0.046, -0.185], rot: [-1.10, -0.15, 0.28], r: 0.016, len: 0.088 },
+    ];
+    for (const s of iceShardSpecs) {
+      const shardGeo = new THREE.ConeGeometry(s.r, s.len, 4);
+      const shard = this.addMountPart(this.popgunSkinMount, shardGeo, shardMat);
+      shard.position.set(s.pos[0], s.pos[1], s.pos[2]);
+      shard.rotation.set(s.rot[0], s.rot[1], s.rot[2]);
+    }
+
+    // Orbiting frost crystal specks animated in update()
+    const speckGeo = new THREE.OctahedronGeometry(0.0085, 0);
+    for (let i = 0; i < 7; i++) {
+      const speck = this.addMountPart(this.popgunSkinMount, speckGeo, speckMat);
+      const z = -0.14 - (i % 4) * 0.042;
+      const radius = 0.062 + (i % 3) * 0.014;
+      const phase = (i * Math.PI * 2) / 7;
+      speck.position.set(Math.cos(phase) * radius, Math.sin(phase) * radius, z);
+      this.glacierFrostSpecks.push({
+        mesh: speck,
+        radius,
+        speed: 1.6 + (i % 3) * 0.45,
+        phase,
+        z,
+        yBias: 0.004,
+      });
+    }
+  }
+
+  private buildPrismCarafeSkin(): void {
+    const prismBodyMat = new THREE.MeshLambertMaterial({
+      color: 0x7c3aed,
+      emissive: 0x14b8a6,
+      emissiveIntensity: 0.58,
+      flatShading: true,
+    });
+    const shardMat = new THREE.MeshLambertMaterial({
+      color: 0xc084fc,
+      emissive: 0x2dd4bf,
+      emissiveIntensity: 0.78,
+      transparent: true,
+      opacity: 0.90,
+      flatShading: true,
+    });
+    this.prismShardMat = shardMat;
+
+    // Faceted crystal base pedestal
+    const baseGeo = new THREE.CylinderGeometry(0.056, 0.064, 0.028, 8);
+    baseGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, baseGeo, this.goldTrimMat).position.set(
+      0,
+      -0.008,
+      0.084
+    );
+
+    // Diamond-cut multi-faceted crystal carafe belly (twin opposing faceted cones)
+    const lowerCutGeo = new THREE.CylinderGeometry(0.075, 0.054, 0.095, 8);
+    lowerCutGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, lowerCutGeo, this.glassMat).position.set(
+      0,
+      -0.008,
+      0.022
+    );
+
+    const upperCutGeo = new THREE.CylinderGeometry(0.050, 0.075, 0.115, 8);
+    upperCutGeo.rotateX(Math.PI / 2);
+    const upperCut = this.addMountPart(
+      this.popgunSkinMount,
+      upperCutGeo,
+      prismBodyMat
+    );
+    upperCut.position.set(0, -0.005, -0.080);
+    upperCut.rotation.z = Math.PI / 8;
+
+    // Golden filigree waist & shoulder rings + 4 filigree ribs
+    const filigreeRingGeo = new THREE.TorusGeometry(0.074, 0.0042, 6, 16);
+    this.addMountPart(
+      this.popgunSkinMount,
+      filigreeRingGeo,
+      this.goldTrimMat
+    ).position.set(0, -0.008, -0.024);
+
+    const ribGeo = new THREE.BoxGeometry(0.008, 0.008, 0.16);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const rib = this.addMountPart(this.popgunSkinMount, ribGeo, this.goldTrimMat);
+      rib.position.set(Math.cos(a) * 0.064, -0.006 + Math.sin(a) * 0.064, -0.032);
+      rib.rotation.z = a;
+    }
+
+    // Tapered diamond-cut crystal shoulder & filigree collar
+    const shoulderGeo = new THREE.CylinderGeometry(0.028, 0.052, 0.065, 8);
+    shoulderGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, shoulderGeo, this.glassMat).position.set(
+      0,
+      0.001,
+      -0.168
+    );
+
+    const collarFiligreeGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.044, 8);
+    collarFiligreeGeo.rotateX(Math.PI / 2);
+    this.addMountPart(
+      this.popgunSkinMount,
+      collarFiligreeGeo,
+      this.foilMat
+    ).position.set(0, 0.004, -0.218);
+
+    // Flared crystal carafe neck & prism muzzle lip
+    const neckGeo = new THREE.CylinderGeometry(0.025, 0.028, 0.062, 8);
+    neckGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, neckGeo, prismBodyMat).position.set(
+      0,
+      0.006,
+      -0.264
+    );
+
+    const lipGeo = new THREE.CylinderGeometry(0.036, 0.026, 0.020, 8);
+    lipGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, lipGeo, this.goldTrimMat).position.set(
+      0,
+      0.007,
+      -0.298
+    );
+
+    // Crest prism jewel on upper-right facet
+    const gemGeo = new THREE.OctahedronGeometry(0.022, 0);
+    gemGeo.scale(0.85, 0.55, 1.45);
+    const gem = this.addMountPart(this.popgunSkinMount, gemGeo, this.crestGlowMat);
+    gem.position.set(0.046, 0.042, -0.026);
+    gem.rotation.z = -0.78;
+
+    // Floating prism crystal shards hovering around carafe waist & shoulder
+    const shardGeo = new THREE.OctahedronGeometry(0.013, 0);
+    shardGeo.scale(0.65, 1.75, 0.65);
+    const shardPositions = [
+      new THREE.Vector3(0.088, 0.026, -0.095),
+      new THREE.Vector3(-0.086, 0.018, -0.115),
+      new THREE.Vector3(0.068, -0.056, -0.155),
+      new THREE.Vector3(-0.058, 0.062, -0.178),
+      new THREE.Vector3(0.052, 0.052, -0.220),
+    ];
+    for (let i = 0; i < shardPositions.length; i++) {
+      const shard = this.addMountPart(this.popgunSkinMount, shardGeo, shardMat);
+      shard.position.copy(shardPositions[i]);
+      shard.rotation.set(0.4 * i, 0.7 * i, 0.3);
+      this.prismFloatingShards.push({
+        mesh: shard,
+        basePos: shardPositions[i].clone(),
+        phase: i * 1.25,
+        speed: 2.1 + (i % 2) * 0.55,
+      });
+    }
+  }
+
+  private buildArchangelCannonSkin(): void {
+    const alabasterMat = new THREE.MeshLambertMaterial({
+      color: 0xf7f3ea,
+      emissive: 0x44403c,
+      emissiveIntensity: 0.14,
+      flatShading: true,
+    });
+    const relicGoldMat = new THREE.MeshLambertMaterial({
+      color: 0xfbbf24,
+      emissive: 0x92400e,
+      emissiveIntensity: 0.34,
+      flatShading: true,
+    });
+    const sunCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfffbeb,
+      toneMapped: false,
+    });
+    const sunAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.32,
+      toneMapped: false,
+    });
+    this.archangelSunCoreMat = sunCoreMat;
+
+    // Ornate white-marble & brushed-gold reliquary rear cap
+    const rearCapGeo = new THREE.CylinderGeometry(0.068, 0.062, 0.028, 8);
+    rearCapGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, rearCapGeo, relicGoldMat).position.set(
+      0,
+      -0.008,
+      0.084
+    );
+
+    // Octagonal alabaster reliquary body
+    const bodyGeo = new THREE.CylinderGeometry(0.068, 0.066, 0.185, 8);
+    bodyGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, bodyGeo, alabasterMat).position.set(
+      0,
+      -0.008,
+      -0.020
+    );
+
+    // Radiant sunlit core windows embedded along reliquary flanks
+    const sunWindowGeo = new THREE.CylinderGeometry(0.070, 0.070, 0.088, 8);
+    sunWindowGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, sunWindowGeo, sunCoreMat).position.set(
+      0,
+      -0.008,
+      -0.020
+    );
+
+    // Gold reliquary frame bars & arch bands framing the sunlit core
+    const frameRingGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.014, 8);
+    frameRingGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, frameRingGeo, relicGoldMat).position.set(
+      0,
+      -0.008,
+      0.028
+    );
+    this.addMountPart(this.popgunSkinMount, frameRingGeo, relicGoldMat).position.set(
+      0,
+      -0.008,
+      -0.068
+    );
+
+    const railGeo = new THREE.BoxGeometry(0.011, 0.011, 0.175);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const rail = this.addMountPart(this.popgunSkinMount, railGeo, relicGoldMat);
+      rail.position.set(Math.cos(a) * 0.069, -0.008 + Math.sin(a) * 0.069, -0.020);
+      rail.rotation.z = a;
+    }
+
+    // Golden cathedral fins flaring cleanly around the reliquary shoulder
+    const finGeo = new THREE.BoxGeometry(0.008, 0.044, 0.095);
+    const finAngles = [0.65, -0.65, 2.48, -2.48];
+    for (const a of finAngles) {
+      const fin = this.addMountPart(this.popgunSkinMount, finGeo, relicGoldMat);
+      fin.position.set(Math.sin(a) * 0.066, Math.cos(a) * 0.066, -0.108);
+      fin.rotation.set(0.18, 0, -a);
+    }
+
+    // Radiant sunlit inner barrel core
+    const innerCoreGeo = new THREE.CylinderGeometry(0.020, 0.024, 0.185, 8);
+    innerCoreGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, innerCoreGeo, sunCoreMat).position.set(
+      0,
+      0.005,
+      -0.205
+    );
+
+    // Fluted alabaster barrel ribs surrounding the sunlit core
+    const fluteGeo = new THREE.CylinderGeometry(0.0085, 0.011, 0.180, 6);
+    fluteGeo.rotateX(Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const flute = this.addMountPart(this.popgunSkinMount, fluteGeo, alabasterMat);
+      flute.position.set(Math.cos(a) * 0.025, 0.005 + Math.sin(a) * 0.025, -0.205);
+    }
+
+    // Brushed-gold cathedral muzzle crown
+    const crownCollarGeo = new THREE.CylinderGeometry(0.036, 0.032, 0.022, 8);
+    crownCollarGeo.rotateX(Math.PI / 2);
+    this.addMountPart(this.popgunSkinMount, crownCollarGeo, relicGoldMat).position.set(
+      0,
+      0.007,
+      -0.294
+    );
+
+    // Miniature spinning broken golden halo orbiting the fluted barrel
+    const haloPivot = new THREE.Group();
+    haloPivot.position.set(0, 0.006, -0.228);
+    this.popgunSkinMount.add(haloPivot);
+    this.archangelHaloPivot = haloPivot;
+
+    const arcGeo = new THREE.TorusGeometry(0.066, 0.0052, 6, 14, Math.PI * 0.74);
+    const arcA = this.addMountPart(
+      this.popgunSkinMount,
+      arcGeo,
+      relicGoldMat,
+      haloPivot
+    );
+    arcA.rotation.z = 0.22;
+
+    const arcB = this.addMountPart(
+      this.popgunSkinMount,
+      arcGeo,
+      relicGoldMat,
+      haloPivot
+    );
+    arcB.rotation.z = Math.PI + 0.22;
+
+    const auraGeo = new THREE.TorusGeometry(0.066, 0.011, 6, 18);
+    this.addMountPart(this.popgunSkinMount, auraGeo, sunAuraMat, haloPivot);
+
+    // Floating gold shards suspended in the cracked halo gaps
+    const haloShardGeo = new THREE.OctahedronGeometry(0.0075, 0);
+    const gapAngles = [-0.08, 2.75, 3.06, 5.90];
+    for (let i = 0; i < gapAngles.length; i++) {
+      const a = gapAngles[i];
+      const basePos = new THREE.Vector3(Math.cos(a) * 0.068, Math.sin(a) * 0.068, 0);
+      const shard = this.addMountPart(
+        this.popgunSkinMount,
+        haloShardGeo,
+        relicGoldMat,
+        haloPivot
+      );
+      shard.position.copy(basePos);
+      shard.rotation.set(i * 0.7, i * 1.1, 0.4);
+      this.archangelHaloShards.push({
+        mesh: shard,
+        basePos,
+        phase: i * 1.5,
+      });
+    }
+  }
+
   private buildClassicToothpickSkin(): void {
     const shaftMat = new THREE.MeshLambertMaterial({
       color: GameConfig.colors.toothpick,
@@ -1568,7 +2529,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   private createWristCuffAlignGroup(): THREE.Group {
     const cuffAlign = new THREE.Group();
     cuffAlign.position.set(0.0, 0.0, 0.0);
-    cuffAlign.rotation.set(0.46, 0.48, 0.0);
+    cuffAlign.rotation.set(0.0, 0.0, -0.14);
     this.wingAccessoryMount.add(cuffAlign);
     return cuffAlign;
   }
@@ -1579,18 +2540,22 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       color: 0xfbbf24,
       emissive: 0x78350f,
       emissiveIntensity: 0.25,
+      flatShading: true,
     });
-    const capRedMat = new THREE.MeshLambertMaterial({ color: 0xc2410c });
+    const capRedMat = new THREE.MeshLambertMaterial({
+      color: 0xc2410c,
+      flatShading: true,
+    });
 
-    // Tightened gold forearm cuff ring hugging the covert sleeve
-    const ringGeo = new THREE.TorusGeometry(0.034, 0.0042, 6, 16);
+    // Tightened gold forearm cuff ring hugging the faceted covert sleeve
+    const ringGeo = new THREE.TorusGeometry(0.049, 0.0044, 6, 16);
     const ring = this.addMountPart(
       this.wingAccessoryMount,
       ringGeo,
       goldMat,
       cuffAlign
     );
-    ring.scale.set(1.06, 0.78, 1.0);
+    ring.scale.set(1.16, 0.84, 1.0);
 
     // Compact crimped red & gold soda bottle-cap signet perched on the visible upper-outer cuff
     const capRimGeo = new THREE.CylinderGeometry(0.018, 0.020, 0.006, 12);
@@ -1600,8 +2565,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       goldMat,
       cuffAlign
     );
-    capRim.position.set(0.004, 0.029, 0.0);
-    capRim.rotation.z = -0.18;
+    capRim.position.set(0.006, 0.043, 0.0);
+    capRim.rotation.z = -0.14;
 
     const capFaceGeo = new THREE.CylinderGeometry(0.015, 0.016, 0.0075, 12);
     const capFace = this.addMountPart(
@@ -1610,8 +2575,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       capRedMat,
       cuffAlign
     );
-    capFace.position.set(0.005, 0.031, 0.0);
-    capFace.rotation.z = -0.18;
+    capFace.position.set(0.007, 0.045, 0.0);
+    capFace.rotation.z = -0.14;
 
     const crestPipGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.0085, 6);
     const crestPip = this.addMountPart(
@@ -1620,18 +2585,18 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       goldMat,
       cuffAlign
     );
-    crestPip.position.set(0.005, 0.0315, 0.0);
-    crestPip.rotation.z = -0.18;
+    crestPip.position.set(0.007, 0.0455, 0.0);
+    crestPip.rotation.z = -0.14;
   }
 
   private buildRubberBandBraceletBling(): void {
     const cuffAlign = this.createWristCuffAlignGroup();
     const bandSpecs = [
-      { color: 0xe63946, z: -0.010, rx: 0.07, ry: -0.05 },
-      { color: 0xfacc15, z: 0.0, rx: -0.05, ry: 0.06 },
-      { color: 0x2563eb, z: 0.010, rx: 0.06, ry: 0.05 },
+      { color: 0xe63946, z: -0.011, rx: 0.06, ry: -0.04 },
+      { color: 0xfacc15, z: 0.0, rx: -0.04, ry: 0.05 },
+      { color: 0x2563eb, z: 0.011, rx: 0.05, ry: 0.04 },
     ];
-    const bandGeo = new THREE.TorusGeometry(0.034, 0.0038, 6, 18);
+    const bandGeo = new THREE.TorusGeometry(0.049, 0.0040, 6, 18);
 
     for (const spec of bandSpecs) {
       const mat = new THREE.MeshLambertMaterial({ color: spec.color });
@@ -1643,19 +2608,25 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       );
       band.position.set(0, 0, spec.z);
       band.rotation.set(spec.rx, spec.ry, 0);
-      band.scale.set(1.06, 0.78, 1.0);
+      band.scale.set(1.16, 0.84, 1.0);
     }
   }
 
   private buildBreadCrustCharmBling(): void {
     const cuffAlign = this.createWristCuffAlignGroup();
     const twineMat = new THREE.MeshLambertMaterial({ color: 0xc2a378 });
-    const crustMat = new THREE.MeshLambertMaterial({ color: 0xd4924c });
-    const crumbMat = new THREE.MeshLambertMaterial({ color: 0xf3d5a5 });
+    const crustMat = new THREE.MeshLambertMaterial({
+      color: 0xd4924c,
+      flatShading: true,
+    });
+    const crumbMat = new THREE.MeshLambertMaterial({
+      color: 0xf3d5a5,
+      flatShading: true,
+    });
     const scoreMat = new THREE.MeshLambertMaterial({ color: 0x8c5222 });
 
     // Tightened twine loop around the forearm cuff
-    const twineGeo = new THREE.TorusGeometry(0.034, 0.003, 5, 16);
+    const twineGeo = new THREE.TorusGeometry(0.049, 0.0032, 5, 16);
     const loopA = this.addMountPart(
       this.wingAccessoryMount,
       twineGeo,
@@ -1663,7 +2634,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       cuffAlign
     );
     loopA.position.set(0, 0, -0.004);
-    loopA.scale.set(1.06, 0.78, 1.0);
+    loopA.scale.set(1.16, 0.84, 1.0);
 
     const loopB = this.addMountPart(
       this.wingAccessoryMount,
@@ -1672,13 +2643,13 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       cuffAlign
     );
     loopB.position.set(0, 0, 0.004);
-    loopB.rotation.set(0.07, -0.05, 0);
-    loopB.scale.set(1.06, 0.78, 1.0);
+    loopB.rotation.set(0.06, -0.04, 0);
+    loopB.scale.set(1.16, 0.84, 1.0);
 
-    // Knot & compact dangling baguette-crust charm anchored on the outer cuff edge
+    // Knot & compact dangling baguette-crust charm anchored on the outer-lower cuff edge
     const pivot = new THREE.Group();
-    pivot.position.set(0.026, -0.008, -0.004);
-    this.wingAccessoryMount.add(pivot);
+    pivot.position.set(0.046, -0.022, -0.004);
+    cuffAlign.add(pivot);
     this.breadCharmPivot = pivot;
 
     const knotGeo = new THREE.SphereGeometry(0.0045, 6, 5);
@@ -1740,7 +2711,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     });
 
     // Tightened faceted aluminum-foil cuff sleeve hugging the forearm covert
-    const sleeveGeo = new THREE.CylinderGeometry(0.036, 0.035, 0.044, 9);
+    const sleeveGeo = new THREE.CylinderGeometry(0.050, 0.049, 0.046, 9);
     sleeveGeo.rotateX(Math.PI / 2);
     const sleeve = this.addMountPart(
       this.wingAccessoryMount,
@@ -1748,7 +2719,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       foilCuffMat,
       cuffAlign
     );
-    sleeve.scale.set(1.06, 0.78, 1.0);
+    sleeve.scale.set(1.16, 0.84, 1.0);
 
     // Compact crinkled foil facet plates around the outer cuff surface
     const facetGeo = new THREE.BoxGeometry(0.016, 0.006, 0.026);
@@ -1763,8 +2734,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
         cuffAlign
       );
       facet.position.set(
-        Math.sin(a) * 0.037,
-        Math.cos(a) * 0.027,
+        Math.sin(a) * 0.056,
+        Math.cos(a) * 0.041,
         i % 2 === 0 ? -0.004 : 0.005
       );
       facet.rotation.set(
@@ -1780,38 +2751,63 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       color: 0xffd32a,
       emissive: 0xf59e0b,
       emissiveIntensity: 0.72,
+      flatShading: true,
     });
-    const ringGeo = new THREE.TorusGeometry(0.036, 0.0065, 8, 20);
+    const ringGeo = new THREE.TorusGeometry(0.038, 0.0065, 8, 20);
     ringGeo.rotateX(Math.PI * 0.5);
     const ring = this.addMountPart(this.wingAccessoryMount, ringGeo, haloMat);
-    ring.position.set(0.006, 0.045, -0.02);
+    ring.position.set(0.004, 0.068, -0.024);
   }
 
   private initWingMaterials(): void {
+    const pal = PLUMAGE_PALETTES[this.activePlumage] ?? PLUMAGE_PALETTES.street_grey;
     this.wingCovertMat = this.registerPersistentMaterial(
-      new THREE.MeshLambertMaterial({ color: 0x64748b })
+      new THREE.MeshLambertMaterial({ color: pal.wingCovert, flatShading: true })
     );
     this.wingTipMat = this.registerPersistentMaterial(
-      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+      new THREE.MeshLambertMaterial({ color: pal.wingTip, flatShading: true })
     );
     this.wingBarMat = this.registerPersistentMaterial(
       new THREE.MeshLambertMaterial({
-        color: 0xf1f5f9,
-        emissive: 0x334155,
-        emissiveIntensity: 0.12,
+        color: pal.wingBar,
+        emissive: pal.wingBarEmissive,
+        emissiveIntensity: 0.14,
+        flatShading: true,
       })
     );
     this.wingIridescentMat = this.registerPersistentMaterial(
       new THREE.MeshLambertMaterial({
-        color: 0x3b6e64,
-        emissive: 0x2e1f47,
-        emissiveIntensity: 0.22,
+        color: pal.wingIridescent,
+        emissive: pal.wingIridescentEmissive,
+        emissiveIntensity: 0.24,
+        flatShading: true,
       })
+    );
+    this.wingTalonMat = this.registerPersistentMaterial(
+      new THREE.MeshLambertMaterial({ color: pal.talon, flatShading: true })
+    );
+    this.wingClawMat = this.registerPersistentMaterial(
+      new THREE.MeshLambertMaterial({ color: pal.claw, flatShading: true })
     );
   }
 
+  public setPlumage(plumage: PlumageId): void {
+    if (this.disposed) return;
+    const resolved: PlumageId = PLUMAGE_PALETTES[plumage] ? plumage : 'street_grey';
+    this.activePlumage = resolved;
+    const pal = PLUMAGE_PALETTES[resolved];
+    this.wingCovertMat.color.setHex(pal.wingCovert);
+    this.wingTipMat.color.setHex(pal.wingTip);
+    this.wingBarMat.color.setHex(pal.wingBar);
+    this.wingBarMat.emissive.setHex(pal.wingBarEmissive);
+    this.wingIridescentMat.color.setHex(pal.wingIridescent);
+    this.wingIridescentMat.emissive.setHex(pal.wingIridescentEmissive);
+    this.wingTalonMat.color.setHex(pal.talon);
+    this.wingClawMat.color.setHex(pal.claw);
+  }
+
   private buildSingleRightWing(): void {
-    // 1. Sleek tapered pigeon wing forearm extending seamlessly from shoulder (0,0,0) to wrist
+    // 1. Cohesive faceted low-poly pigeon wing forearm extending from shoulder (0,0,0) to wrist
     const wristOffset = new THREE.Vector3(WRIST_BASE_X, WRIST_BASE_Y, WRIST_BASE_Z);
     const armLen = wristOffset.length();
     const armDir = wristOffset.clone().normalize();
@@ -1819,56 +2815,57 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     armAlign.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), armDir);
     this.wingArmGroup.add(armAlign);
 
-    // Tapered organic forearm core (flattened oval cylinder — zero blocky brick edges)
-    const armCoreGeo = new THREE.CylinderGeometry(0.034, 0.052, armLen + 0.07, 10);
+    // Tapered faceted forearm core (6-sided oval prism for crisp stylized facets)
+    const armCoreGeo = new THREE.CylinderGeometry(0.034, 0.052, armLen + 0.07, 6);
     armCoreGeo.rotateX(Math.PI * 0.5);
-    armCoreGeo.scale(1.18, 0.68, 1.0);
+    armCoreGeo.scale(1.16, 0.68, 1.0);
     const armCore = this.addPart(armAlign, armCoreGeo, this.wingCovertMat);
     armCore.position.set(0.012, -0.006, -armLen * 0.5);
 
-    // Sculpted upper covert mantle curving smoothly over the forearm
-    const mantleGeo = new THREE.SphereGeometry(0.058, 10, 8);
-    mantleGeo.scale(1.15, 0.42, (armLen + 0.04) / 0.116);
+    // Sculpted faceted upper covert mantle curving over the forearm
+    const mantleGeo = new THREE.SphereGeometry(0.056, 7, 5);
+    mantleGeo.scale(1.14, 0.44, (armLen + 0.04) / 0.112);
     const mantle = this.addPart(armAlign, mantleGeo, this.wingCovertMat);
-    mantle.position.set(0.024, 0.014, -armLen * 0.48);
+    mantle.position.set(0.022, 0.015, -armLen * 0.48);
     mantle.rotation.z = -0.18;
 
-    // Subtle iridescent green-teal shoulder plumage sheen blended flush onto upper wing
-    const sheenGeo = new THREE.SphereGeometry(0.042, 8, 6);
-    sheenGeo.scale(1.05, 0.34, (armLen * 0.48) / 0.084);
+    // Iridescent shoulder plumage sheen blended onto upper wing
+    const sheenGeo = new THREE.SphereGeometry(0.042, 6, 5);
+    sheenGeo.scale(1.06, 0.36, (armLen * 0.48) / 0.084);
     const sheen = this.addPart(armAlign, sheenGeo, this.wingIridescentMat);
-    sheen.position.set(0.018, 0.024, -armLen * 0.24);
+    sheen.position.set(0.018, 0.025, -armLen * 0.24);
     sheen.rotation.z = -0.14;
 
-    // Classic Rock Dove double wing-bar flush across upper forearm covert
-    const barWhiteGeo = new THREE.CylinderGeometry(0.008, 0.011, 0.098, 6);
+    // Classic Rock Dove double wing-bar across upper forearm covert
+    const barWhiteGeo = new THREE.CylinderGeometry(0.008, 0.011, 0.098, 5);
     barWhiteGeo.rotateZ(Math.PI * 0.5);
     barWhiteGeo.scale(1.0, 0.55, 1.0);
     const barWhite = this.addPart(armAlign, barWhiteGeo, this.wingBarMat);
-    barWhite.position.set(0.028, 0.024, -armLen * 0.56);
+    barWhite.position.set(0.028, 0.025, -armLen * 0.55);
     barWhite.rotation.set(0.04, -0.22, -0.18);
 
-    const barDarkGeo = new THREE.CylinderGeometry(0.007, 0.009, 0.096, 6);
+    const barDarkGeo = new THREE.CylinderGeometry(0.007, 0.009, 0.096, 5);
     barDarkGeo.rotateZ(Math.PI * 0.5);
     barDarkGeo.scale(1.0, 0.55, 1.0);
     const barDark = this.addPart(armAlign, barDarkGeo, this.wingTipMat);
-    barDark.position.set(0.031, 0.023, -armLen * 0.65);
+    barDark.position.set(0.031, 0.024, -armLen * 0.65);
     barDark.rotation.set(0.04, -0.22, -0.18);
 
-    // Helper for sleek pointed feather blades (tapered flattened cylinders — zero boxy planks)
+    // Helper for crisp faceted pointed feather blades
     const makeFeatherGeo = (len: number, width: number): THREE.BufferGeometry => {
-      const g = new THREE.CylinderGeometry(width * 0.14, width * 0.52, len, 6);
+      const g = new THREE.CylinderGeometry(width * 0.12, width * 0.50, len, 5);
       g.rotateZ(-Math.PI * 0.5);
       g.scale(1.0, 0.26, 1.0);
       g.translate(len * 0.5, 0, 0);
       return g;
     };
 
-    // Overlapping secondary covert feathers tucked snugly along the outer forearm
+    // Layered secondary covert feathers tucked snugly along the outer forearm
     const secondarySpecs = [
-      { zFrac: 0.32, x: 0.032, y: 0.004, len: 0.11, width: 0.034, ry: -0.42, mat: this.wingCovertMat },
-      { zFrac: 0.52, x: 0.036, y: 0.002, len: 0.122, width: 0.034, ry: -0.50, mat: this.wingCovertMat },
-      { zFrac: 0.72, x: 0.038, y: 0.000, len: 0.132, width: 0.032, ry: -0.58, mat: this.wingTipMat },
+      { zFrac: 0.28, x: 0.030, y: 0.005, len: 0.112, width: 0.035, ry: -0.40, mat: this.wingCovertMat },
+      { zFrac: 0.48, x: 0.035, y: 0.003, len: 0.124, width: 0.035, ry: -0.49, mat: this.wingCovertMat },
+      { zFrac: 0.66, x: 0.038, y: 0.001, len: 0.134, width: 0.033, ry: -0.56, mat: this.wingTipMat },
+      { zFrac: 0.82, x: 0.039, y: -0.001, len: 0.130, width: 0.030, ry: -0.62, mat: this.wingTipMat },
     ];
     for (const spec of secondarySpecs) {
       const sec = this.addPart(armAlign, makeFeatherGeo(spec.len, spec.width), spec.mat);
@@ -1876,32 +2873,106 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       sec.rotation.set(0, spec.ry, -0.22);
     }
 
-    // 2. Seamless wrist joint & curved grip feathers hugging the bottle/shiv (zero floating detached parts)
-    const wristJointGeo = new THREE.SphereGeometry(0.046, 10, 8);
-    wristJointGeo.scale(1.05, 0.78, 1.35);
+    // 2. Seamless carpal wrist joint & curved grip cradle hugging the weapon
+    const wristJointGeo = new THREE.SphereGeometry(0.046, 7, 5);
+    wristJointGeo.scale(1.05, 0.78, 1.32);
     const wristJoint = this.addPart(this.wingWristGroup, wristJointGeo, this.wingCovertMat);
-    wristJoint.position.set(0.032, -0.042, 0.042);
+    wristJoint.position.set(0.032, -0.044, 0.042);
 
-    // Curved carpal cradle directly beneath the grip
-    const cradlePadGeo = new THREE.CylinderGeometry(0.032, 0.038, 0.11, 8);
+    const cradlePadGeo = new THREE.CylinderGeometry(0.030, 0.036, 0.105, 6);
     cradlePadGeo.rotateX(Math.PI * 0.5);
-    cradlePadGeo.scale(1.15, 0.52, 1.0);
+    cradlePadGeo.scale(1.15, 0.50, 1.0);
     const cradlePad = this.addPart(this.wingWristGroup, cradlePadGeo, this.wingCovertMat);
-    cradlePad.position.set(0.018, -0.056, 0.016);
+    cradlePad.position.set(0.020, -0.062, 0.016);
     cradlePad.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, -0.14);
 
-    // Outer carpal clasp & alula thumb pinion neatly curled onto the grip
-    const outerGripGeo = new THREE.SphereGeometry(0.036, 8, 6);
-    outerGripGeo.scale(0.55, 0.85, 1.55);
+    const outerGripGeo = new THREE.SphereGeometry(0.034, 6, 5);
+    outerGripGeo.scale(0.54, 0.82, 1.48);
     const outerGrip = this.addPart(this.wingWristGroup, outerGripGeo, this.wingCovertMat);
-    outerGrip.position.set(0.056, -0.022, 0.024);
+    outerGrip.position.set(0.058, -0.026, 0.026);
     outerGrip.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, 0.18);
 
-    const alula = this.addPart(this.wingWristGroup, makeFeatherGeo(0.058, 0.022), this.wingTipMat);
-    alula.position.set(0.048, 0.006, 0.044);
+    const alula = this.addPart(this.wingWristGroup, makeFeatherGeo(0.056, 0.022), this.wingTipMat);
+    alula.position.set(0.048, 0.004, 0.046);
     alula.rotation.set(0.14, 2.55, -0.35);
 
-    // 3. Layered tapered primary flight feathers on wingFanGroup (fan out on glide/brake/parry)
+    // 2b. Articulated Talon Fingers (3 curved forward digits + opposable thumb talon)
+    const talonSocket = new THREE.Group();
+    talonSocket.position.set(0, -0.008, -0.015);
+    talonSocket.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, POPGUN_ROT_Z);
+    this.talonGripGroup.add(talonSocket);
+
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const placeTalonSegment = (
+      pA: THREE.Vector3,
+      pB: THREE.Vector3,
+      rTop: number,
+      rBot: number,
+      mat: THREE.Material,
+      isClaw: boolean = false
+    ): void => {
+      const dir = pB.clone().sub(pA);
+      const len = dir.length();
+      if (len < 0.001) return;
+      const geo = isClaw
+        ? new THREE.ConeGeometry(rBot, len, 5)
+        : new THREE.CylinderGeometry(rTop, rBot, len, 6);
+      const mesh = this.addPart(talonSocket, geo, mat);
+      mesh.position.copy(pA).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(upAxis, dir.normalize());
+    };
+
+    const addTalonDigit = (pts: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]): void => {
+      const [p0, p1, p2, p3] = pts;
+      placeTalonSegment(p0, p1, 0.0082, 0.0102, this.wingTalonMat);
+      const knuckleA = this.addPart(
+        talonSocket,
+        new THREE.SphereGeometry(0.0092, 6, 5),
+        this.wingTalonMat
+      );
+      knuckleA.position.copy(p1);
+
+      placeTalonSegment(p1, p2, 0.0066, 0.0082, this.wingTalonMat);
+      const knuckleB = this.addPart(
+        talonSocket,
+        new THREE.SphereGeometry(0.0074, 6, 5),
+        this.wingTalonMat
+      );
+      knuckleB.position.copy(p2);
+
+      // Dark hooked claw tapering onto the weapon flank
+      placeTalonSegment(p2, p3, 0.0015, 0.0068, this.wingClawMat, true);
+    };
+
+    // 3 curved forward talon digits wrapping from bottom-right cradle up the visible left flank
+    addTalonDigit([
+      new THREE.Vector3(0.040, -0.068, 0.042),
+      new THREE.Vector3(-0.032, -0.077, 0.036),
+      new THREE.Vector3(-0.078, -0.028, 0.028),
+      new THREE.Vector3(-0.071, 0.014, 0.018),
+    ]);
+    addTalonDigit([
+      new THREE.Vector3(0.042, -0.069, 0.004),
+      new THREE.Vector3(-0.034, -0.079, -0.004),
+      new THREE.Vector3(-0.080, -0.025, -0.014),
+      new THREE.Vector3(-0.073, 0.018, -0.024),
+    ]);
+    addTalonDigit([
+      new THREE.Vector3(0.040, -0.068, -0.034),
+      new THREE.Vector3(-0.030, -0.077, -0.044),
+      new THREE.Vector3(-0.077, -0.021, -0.056),
+      new THREE.Vector3(-0.069, 0.020, -0.066),
+    ]);
+
+    // Opposable thumb talon (hallux) bracing the right/upper-right flank
+    addTalonDigit([
+      new THREE.Vector3(0.048, -0.058, 0.032),
+      new THREE.Vector3(0.079, -0.015, 0.016),
+      new THREE.Vector3(0.074, 0.025, 0.002),
+      new THREE.Vector3(0.056, 0.044, -0.008),
+    ]);
+
+    // 3. Layered faceted primary flight feathers on wingFanGroup (fan out on glide/brake/parry)
     this.wingFanGroup.position.set(0.052, -0.028, 0.028);
 
     const featherSpecs: Array<{
@@ -2002,17 +3073,22 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
   private applyBottleStyle(
     finish: WardrobeFinish,
-    slot?: WeaponSlot,
+    slot?: ViewmodelWeaponSlot,
     force: boolean = false
   ): void {
-    const effectiveSlot: WeaponSlot =
-      slot === 'glacier' || slot === 'prism' || slot === 'popgun'
-        ? slot
-        : this.activeBottleSlot;
+    const prevBottleSlot = this.activeBottleSlot;
+    const effectiveSlot: ViewmodelWeaponSlot =
+      slot && slot !== 'shiv' ? slot : this.activeBottleSlot;
+    const slotChanged = effectiveSlot !== prevBottleSlot;
     this.activeBottleSlot = effectiveSlot;
+
+    if (slotChanged) {
+      this.rebuildPopgunSkin();
+    }
 
     if (
       !force &&
+      !slotChanged &&
       finish === this.lastFinish &&
       effectiveSlot === this.lastBottleSlot &&
       this.activePopgunVariant === this.lastPopgunVariant
@@ -2022,6 +3098,36 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.lastFinish = finish;
     this.lastBottleSlot = effectiveSlot;
     this.lastPopgunVariant = this.activePopgunVariant;
+
+    const wantFlatGlass = effectiveSlot === 'glacier' || effectiveSlot === 'prism';
+    if (this.glassMat.flatShading !== wantFlatGlass) {
+      this.glassMat.flatShading = wantFlatGlass;
+      this.glassMat.needsUpdate = true;
+    }
+
+    if (effectiveSlot === 'scatter') {
+      this.baseGlassEmissive = 0x451208;
+      this.glassMat.color.setHex(0x9a2c14);
+      this.glassMat.emissive.setHex(0x451208);
+      this.stripeMat.color.setHex(0xf59e0b);
+      this.foilMat.color.setHex(0xd99b26);
+      this.foilMat.emissive.setHex(0x5c3a06);
+      this.crestGlowMat.color.setHex(0xfef3c7);
+      this.crestGlowMat.emissive.setHex(0xf59e0b);
+      return;
+    }
+
+    if (effectiveSlot === 'seltzer') {
+      this.baseGlassEmissive = 0x0c4a6e;
+      this.glassMat.color.setHex(0x0284c7);
+      this.glassMat.emissive.setHex(0x0c4a6e);
+      this.stripeMat.color.setHex(0xe2e8f0);
+      this.foilMat.color.setHex(0xf1f5f9);
+      this.foilMat.emissive.setHex(0x334155);
+      this.crestGlowMat.color.setHex(0x7dd3fc);
+      this.crestGlowMat.emissive.setHex(0x38bdf8);
+      return;
+    }
 
     if (effectiveSlot === 'glacier') {
       this.baseGlassEmissive = 0x06b6d4;
@@ -2044,6 +3150,18 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       this.foilMat.emissive.setHex(0x7e22ce);
       this.crestGlowMat.color.setHex(0xfef08a);
       this.crestGlowMat.emissive.setHex(0xf59e0b);
+      return;
+    }
+
+    if (effectiveSlot === 'archangel') {
+      this.baseGlassEmissive = 0xf59e0b;
+      this.glassMat.color.setHex(0xf7f3ea);
+      this.glassMat.emissive.setHex(0xf59e0b);
+      this.stripeMat.color.setHex(0xfbbf24);
+      this.foilMat.color.setHex(0xfbbf24);
+      this.foilMat.emissive.setHex(0x92400e);
+      this.crestGlowMat.color.setHex(0xfffbeb);
+      this.crestGlowMat.emissive.setHex(0xfde047);
       return;
     }
 
@@ -2126,7 +3244,14 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
   public update(
     dt: number,
-    state: WeaponViewmodelState & { weaponSlot?: WeaponSlot }
+    state: Omit<WeaponViewmodelState, 'weaponSlot'> & {
+      weaponSlot?: ViewmodelWeaponSlot;
+      plumage?: PlumageId;
+      wardrobeLoadout?: WardrobeLoadout & {
+        plumage?: PlumageId;
+        headwear?: HeadwearId;
+      };
+    }
   ): void {
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) {
       return;
@@ -2143,6 +3268,20 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
     if (state.wardrobeLoadout) {
       this.applyWardrobeLoadout(state.wardrobeLoadout);
+    }
+
+    const requestedPlumage = state.plumage ?? state.wardrobeLoadout?.plumage;
+    if (requestedPlumage && requestedPlumage !== this.activePlumage) {
+      this.setPlumage(requestedPlumage);
+    }
+
+    const nextWeaponSlot: ViewmodelWeaponSlot =
+      state.weaponSlot ?? this.activeBottleSlot;
+    if (this.lastSeenWeaponSlot === null) {
+      this.lastSeenWeaponSlot = nextWeaponSlot;
+    } else if (nextWeaponSlot !== this.lastSeenWeaponSlot) {
+      this.lastSeenWeaponSlot = nextWeaponSlot;
+      this.equipPop = 1.0;
     }
 
     const activeFinish = state.wardrobeFinish ?? this.lastFinish ?? 'rosso';
@@ -2188,12 +3327,15 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       0.03 * this.rushBlend +
       0.05 * this.glideBlend;
 
-    // 3. Fire kick, reload pop, parry slap & muzzle flash timers
+    // 3. Fire kick, reload pop, equip pop, parry slap & muzzle flash timers
     this.fireKick *= Math.exp(-16 * step);
     if (this.fireKick < 0.001) this.fireKick = 0;
 
     this.reloadPop *= Math.exp(-14 * step);
     if (this.reloadPop < 0.001) this.reloadPop = 0;
+
+    this.equipPop *= Math.exp(-13 * step);
+    if (this.equipPop < 0.001) this.equipPop = 0;
 
     if (state.parryFlash !== undefined && state.parryFlash > this.parryFlash) {
       this.parryFlash = Math.min(1, state.parryFlash);
@@ -2224,10 +3366,11 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
     this.glowColorScratch.setHex(this.baseGlassEmissive);
     if (this.activeBottleSlot === 'prism') {
-      const prismCycle = 0.5 + 0.5 * Math.sin(this.bubbleClock * 2.4);
+      const hue = (this.bubbleClock * 0.22) % 1.0;
+      this.rainbowColorScratch.setHSL(hue, 0.85, 0.56);
       this.glowColorScratch
         .copy(this.prismVioletColor)
-        .lerp(this.goldGlowColor, prismCycle * 0.65);
+        .lerp(this.rainbowColorScratch, 0.82);
     }
     if (fizzGlowLevel > 0.01) {
       this.glowColorScratch.lerp(
@@ -2237,14 +3380,70 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     }
     const baseEmissiveBoost =
       this.activeBottleSlot === 'prism'
-        ? 0.65
+        ? 0.72
         : this.activeBottleSlot === 'glacier'
-          ? 0.55
-          : 0.35;
+          ? 0.58
+          : this.activeBottleSlot === 'archangel'
+            ? 0.52
+            : 0.35;
     this.glassMat.emissive.copy(this.glowColorScratch);
     this.glassMat.emissiveIntensity = baseEmissiveBoost + fizzGlowLevel * 0.95;
     this.foilMat.emissiveIntensity = 0.18 + fizzGlowLevel * 0.75;
     this.crestGlowMat.emissiveIntensity = 0.2 + fizzGlowLevel * 1.1;
+
+    // Bespoke animated weapon sub-parts (glacier specks, prism shards, archangel halo)
+    if (this.glacierFrostSpecks.length > 0) {
+      for (let i = 0; i < this.glacierFrostSpecks.length; i++) {
+        const spec = this.glacierFrostSpecks[i];
+        const angle = this.bubbleClock * spec.speed + spec.phase;
+        spec.mesh.position.set(
+          Math.cos(angle) * spec.radius,
+          spec.yBias + Math.sin(angle * 1.3) * spec.radius * 0.75,
+          spec.z + Math.sin(this.bubbleClock * 1.8 + spec.phase) * 0.014
+        );
+        spec.mesh.rotation.x += step * 2.2;
+        spec.mesh.rotation.y += step * 3.1;
+      }
+    }
+
+    if (this.prismFloatingShards.length > 0) {
+      const hue = (this.bubbleClock * 0.28) % 1.0;
+      if (this.prismShardMat) {
+        this.prismShardMat.emissive.setHSL(hue, 0.92, 0.55);
+        this.prismShardMat.color.setHSL((hue + 0.16) % 1.0, 0.78, 0.72);
+      }
+      for (let i = 0; i < this.prismFloatingShards.length; i++) {
+        const s = this.prismFloatingShards[i];
+        s.mesh.position.set(
+          s.basePos.x + Math.sin(this.bubbleClock * s.speed + s.phase) * 0.006,
+          s.basePos.y + Math.cos(this.bubbleClock * s.speed * 1.2 + s.phase) * 0.009,
+          s.basePos.z + Math.sin(this.bubbleClock * 1.4 + s.phase) * 0.005
+        );
+        s.mesh.rotation.y += step * (1.8 + i * 0.25);
+        s.mesh.rotation.z += step * 0.9;
+      }
+    }
+
+    if (this.archangelHaloPivot) {
+      this.archangelHaloPivot.rotation.z += step * (2.2 + fizzGlowLevel * 3.5);
+      this.archangelHaloPivot.rotation.x = Math.sin(this.bubbleClock * 1.7) * 0.14;
+      this.archangelHaloPivot.rotation.y = Math.cos(this.bubbleClock * 1.3) * 0.12;
+      for (let i = 0; i < this.archangelHaloShards.length; i++) {
+        const hs = this.archangelHaloShards[i];
+        const radialPulse = 1 + Math.sin(this.bubbleClock * 3.2 + hs.phase) * 0.08;
+        hs.mesh.position.set(
+          hs.basePos.x * radialPulse,
+          hs.basePos.y * radialPulse,
+          Math.sin(this.bubbleClock * 2.8 + hs.phase) * 0.006
+        );
+        hs.mesh.rotation.x += step * 2.6;
+        hs.mesh.rotation.y += step * 1.9;
+      }
+      if (this.archangelSunCoreMat) {
+        const sunPulse = 0.88 + 0.12 * Math.sin(this.bubbleClock * 4.5);
+        this.archangelSunCoreMat.color.setRGB(1.0, 0.96 * sunPulse, 0.85 * sunPulse);
+      }
+    }
 
     this.fizzGaugeMesh.visible = pressureFrac > 0.01;
     this.fizzGaugeMesh.scale.z = Math.max(0.02, pressureFrac);
@@ -2259,6 +3458,12 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       this.fizzGaugeMat.color.setHex(0x67e8f9);
     } else if (this.activeBottleSlot === 'prism') {
       this.fizzGaugeMat.color.setHex(0xd8b4fe);
+    } else if (this.activeBottleSlot === 'archangel') {
+      this.fizzGaugeMat.color.setHex(0xfde047);
+    } else if (this.activeBottleSlot === 'scatter') {
+      this.fizzGaugeMat.color.setHex(0xfbbf24);
+    } else if (this.activeBottleSlot === 'seltzer') {
+      this.fizzGaugeMat.color.setHex(0x38bdf8);
     } else {
       this.fizzGaugeMat.color.setHex(0x34d399);
     }
@@ -2343,6 +3548,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     const reloadArc = this.reloadPop > 0 ? Math.sin(this.reloadPop * Math.PI) : 0;
     const reloadTwist =
       this.reloadPop > 0 ? Math.sin(this.reloadPop * Math.PI * 2.0) * this.reloadPop : 0;
+    const equipArc = this.equipPop > 0 ? Math.sin(this.equipPop * Math.PI) : 0;
     const parryArc = this.parryFlash > 0 ? Math.sin(this.parryFlash * Math.PI) : 0;
     const rushBreath =
       state.isRush || isShivSlot ? Math.sin(state.bobPhase * 0.5) * 0.006 : 0;
@@ -2355,7 +3561,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       this.rushBlend * 0.070 -
       thrust * 0.055 -
       parryArc * 0.21 +
-      wingSpreadBlend * 0.042;
+      wingSpreadBlend * 0.042 +
+      equipArc * 0.028;
     const pivotY =
       WING_PIVOT_REST_Y +
       idleBreath +
@@ -2366,27 +3573,33 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       thrust * 0.025 +
       parryArc * 0.075 -
       wingSpreadBlend * 0.014 +
-      flutter * 0.018;
+      flutter * 0.018 -
+      equipArc * 0.088;
     const pivotZ =
       WING_PIVOT_REST_Z +
       this.fireKick * 0.048 +
       this.chargeBlend * 0.036 +
       this.rushBlend * 0.030 -
       thrust * 0.165 -
-      parryArc * 0.125;
+      parryArc * 0.125 +
+      equipArc * 0.055;
 
     this.wingPivotGroup.position.set(pivotX, pivotY, pivotZ);
     this.wingPivotGroup.rotation.set(
-      this.fireKick * 0.06 - thrust * 0.06 + flutter * 0.08 - parryArc * 0.08,
+      this.fireKick * 0.06 -
+        thrust * 0.06 +
+        flutter * 0.08 -
+        parryArc * 0.08 -
+        equipArc * 0.24,
       parryArc * 0.52 - wingSpreadBlend * 0.08,
-      parryArc * 0.34 - wingSpreadBlend * 0.10 + flutter * 0.06
+      parryArc * 0.34 - wingSpreadBlend * 0.10 + flutter * 0.06 + equipArc * 0.18
     );
 
     // Wrist joint stays physically anchored at the end of the forearm while driving
-    // recoil pitch, charge brace, reload cork-seating roll, shiv twist, and parry whip
+    // recoil pitch, charge brace, reload cork-seating roll, equip pop, shiv twist, and parry whip
     this.wingWristGroup.position.set(
       WRIST_BASE_X + vibX - reloadArc * 0.018,
-      WRIST_BASE_Y + vibY + this.fireKick * 0.006 - reloadArc * 0.014,
+      WRIST_BASE_Y + vibY + this.fireKick * 0.006 - reloadArc * 0.014 - equipArc * 0.016,
       WRIST_BASE_Z + this.fireKick * 0.022 - thrust * 0.095
     );
 
@@ -2396,20 +3609,31 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       reloadTwist * 0.14 +
       thrust * 0.26 +
       parryArc * 0.36 -
-      this.chargeBlend * 0.05;
+      this.chargeBlend * 0.05 +
+      equipArc * 0.26;
 
     this.wingWristGroup.rotation.set(
       this.fireKick * 0.24 +
         reloadArc * 0.16 -
         thrust * 0.26 -
         parryArc * 0.22 +
-        flutter * 0.05,
+        flutter * 0.05 -
+        equipArc * 0.28,
       -this.chargeBlend * 0.08 +
         reloadArc * 0.22 +
         thrust * 0.14 +
         parryArc * 0.44,
       wristTwist
     );
+
+    // Smoothly tighten talon grip around the slimmer shiv handle vs wide bottle body
+    const talonScale = 1.0 - this.rushBlend * 0.42;
+    this.talonGripGroup.position.set(
+      this.rushBlend * 0.012,
+      this.rushBlend * -0.016,
+      this.rushBlend * 0.036
+    );
+    this.talonGripGroup.scale.set(talonScale, talonScale, 1.0 - this.rushBlend * 0.16);
 
     // Keep bottle / shiv aligned inside the wrist grip while allowing shiv spin flourish
     this.popgunGroup.position.set(POPGUN_LOCAL_X, POPGUN_LOCAL_Y, POPGUN_LOCAL_Z);
@@ -2428,7 +3652,8 @@ export class WeaponViewmodel implements IWeaponViewmodel {
 
     // Fan & flutter primary flight feathers while keeping the weapon cradled
     const fanSpread = Math.min(1, Math.max(wingSpreadBlend, parryArc * 0.95));
-    const featherRuffle = this.fireKick * 0.09 + reloadArc * 0.06;
+    const featherRuffle =
+      this.fireKick * 0.09 + reloadArc * 0.06 + equipArc * 0.08;
     const chargeTense = this.chargeBlend * (1 - fanSpread) * 0.09;
 
     this.wingFanGroup.scale.set(0.84 + fanSpread * 0.44, 1, 1);
@@ -2477,6 +3702,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     this.camera.remove(this.root);
 
     this.breadCharmPivot = null;
+    this.resetPopgunSkinAnimations();
     this.clearMount(this.popgunSkinMount);
     this.clearMount(this.shivSkinMount);
     this.clearMount(this.wingAccessoryMount);
@@ -2507,7 +3733,12 @@ export type PlayerWorldModelPose =
 
 export interface PlayerWorldModelHandle {
   group: THREE.Group;
-  applyWardrobeLoadout(loadout: WardrobeLoadout, finish?: WardrobeFinish): void;
+  applyWardrobeLoadout(
+    loadout: WardrobeLoadout & { plumage?: PlumageId; headwear?: HeadwearId },
+    finish?: WardrobeFinish
+  ): void;
+  setPlumage(plumage: PlumageId): void;
+  setHeadwear(headwear: HeadwearId): void;
   setAnimeEyes(active: boolean): void;
   setPose(pose: PlayerWorldModelPose, timeSec?: number): void;
   setLayer(layer: number): void;
@@ -2520,7 +3751,9 @@ export interface PlayerWorldModelHandle {
  */
 export function createPlayerWorldModel(
   loadout: WardrobeLoadout,
-  finish: WardrobeFinish = 'rosso'
+  finish: WardrobeFinish = 'rosso',
+  plumage?: PlumageId,
+  headwear?: HeadwearId
 ): PlayerWorldModelHandle {
   const group = new THREE.Group();
   group.name = 'player_world_model';
@@ -2537,8 +3770,18 @@ export function createPlayerWorldModel(
   let currentLayer = 0;
   let currentLoadout: WardrobeLoadout = { ...loadout };
   let currentFinish: WardrobeFinish = finish;
+  const loadoutWithExtras = loadout as WardrobeLoadout & {
+    plumage?: PlumageId;
+    headwear?: HeadwearId;
+  };
+  let currentPlumage: PlumageId =
+    plumage ?? loadoutWithExtras.plumage ?? 'street_grey';
+  let currentHeadwear: HeadwearId =
+    headwear ?? loadoutWithExtras.headwear ?? 'none';
   let breadCharmPivot3P: THREE.Group | null = null;
   let haloMesh3P: THREE.Mesh | null = null;
+  let brokenHaloPivot3P: THREE.Group | null = null;
+  const brokenHaloShards3P: THREE.Mesh[] = [];
 
   const trackPart = (
     parent: THREE.Object3D,
@@ -2821,6 +4064,9 @@ export function createPlayerWorldModel(
   const wingBlingMount = new THREE.Group();
   wingBlingMount.position.set(0.045, -0.04, 0.05);
   wingRightPivot.add(wingBlingMount);
+
+  const headwearMount = new THREE.Group();
+  headGroup.add(headwearMount);
 
   const rebuildWorldPopgun = (): void => {
     clearWorldMount(rightPopgunMount);
@@ -3184,7 +4430,7 @@ export function createPlayerWorldModel(
         const halo = new THREE.Mesh(haloGeo, haloMat);
         halo.position.set(0, 0.42, 0.02);
         halo.raycast = NOOP_RAYCAST;
-        halo.layers.set(headGroup.layers.mask === 1 ? 0 : 1);
+        halo.layers.set(currentLayer);
         headGroup.add(halo);
         haloMesh3P = halo;
         break;
@@ -3195,8 +4441,198 @@ export function createPlayerWorldModel(
     }
   };
 
+  const setPlumage = (nextPlumage: PlumageId): void => {
+    if (disposed) return;
+    const resolved: PlumageId = PLUMAGE_PALETTES[nextPlumage]
+      ? nextPlumage
+      : 'street_grey';
+    currentPlumage = resolved;
+    const pal = PLUMAGE_PALETTES[resolved];
+
+    bodyMat.color.setHex(pal.body);
+    breastMat.color.setHex(pal.breast);
+    headMat.color.setHex(pal.head);
+    wingMat.color.setHex(pal.wingCovert);
+    wingTipMat.color.setHex(pal.wingTip);
+    wingBarLightMat.color.setHex(pal.wingBar);
+    tailMat.color.setHex(pal.tail);
+    neckEmeraldMat.color.setHex(pal.iridescentPrimary);
+    neckEmeraldMat.emissive.setHex(pal.iridescentPrimaryEmissive);
+    neckVioletMat.color.setHex(pal.iridescentSecondary);
+    neckVioletMat.emissive.setHex(pal.iridescentSecondaryEmissive);
+    footMat.color.setHex(pal.talon);
+    beakMat.color.setHex(pal.beak);
+    cereMat.color.setHex(pal.cere);
+  };
+
+  const setHeadwear = (nextHeadwear: HeadwearId): void => {
+    if (disposed) return;
+    currentHeadwear = nextHeadwear;
+    brokenHaloPivot3P = null;
+    brokenHaloShards3P.length = 0;
+    clearWorldMount(headwearMount);
+
+    switch (nextHeadwear) {
+      case 'beret': {
+        const beretMat = new THREE.MeshLambertMaterial({
+          color: 0x881337,
+          emissive: 0x2b0712,
+          emissiveIntensity: 0.18,
+          flatShading: true,
+        });
+        const bandMat = new THREE.MeshLambertMaterial({
+          color: 0x1c1917,
+          flatShading: true,
+        });
+        const stemMat = new THREE.MeshLambertMaterial({
+          color: 0x4c0519,
+          flatShading: true,
+        });
+
+        const beretPivot = new THREE.Group();
+        beretPivot.position.set(0.024, 0.176, -0.012);
+        beretPivot.rotation.set(-0.08, 0.0, -0.24);
+        headwearMount.add(beretPivot);
+
+        const bandGeo = new THREE.CylinderGeometry(0.168, 0.172, 0.032, 12);
+        trackMountPart(headwearMount, bandGeo, bandMat, beretPivot);
+
+        const crownGeo = new THREE.CylinderGeometry(0.215, 0.176, 0.072, 12);
+        const crown = trackMountPart(headwearMount, crownGeo, beretMat, beretPivot);
+        crown.position.set(0.012, 0.044, -0.008);
+
+        const domeGeo = new THREE.SphereGeometry(0.205, 10, 6);
+        domeGeo.scale(1.06, 0.24, 1.06);
+        const dome = trackMountPart(headwearMount, domeGeo, beretMat, beretPivot);
+        dome.position.set(0.012, 0.076, -0.008);
+
+        const stemGeo = new THREE.CylinderGeometry(0.012, 0.018, 0.046, 6);
+        const stem = trackMountPart(headwearMount, stemGeo, stemMat, beretPivot);
+        stem.position.set(0.016, 0.122, -0.012);
+        stem.rotation.z = -0.18;
+        break;
+      }
+      case 'crown': {
+        const goldMat = new THREE.MeshLambertMaterial({
+          color: 0xfbbf24,
+          emissive: 0x78350f,
+          emissiveIntensity: 0.28,
+          flatShading: true,
+        });
+        const rimMat = new THREE.MeshLambertMaterial({
+          color: 0xd97706,
+          emissive: 0x451a03,
+          emissiveIntensity: 0.2,
+          flatShading: true,
+        });
+        const rubyMat = new THREE.MeshLambertMaterial({
+          color: 0xe11d48,
+          emissive: 0x881337,
+          emissiveIntensity: 0.45,
+          flatShading: true,
+        });
+        const emeraldMat = new THREE.MeshLambertMaterial({
+          color: 0x10b981,
+          emissive: 0x064e3b,
+          emissiveIntensity: 0.45,
+          flatShading: true,
+        });
+        const sapphireMat = new THREE.MeshLambertMaterial({
+          color: 0x3b82f6,
+          emissive: 0x1e3a8a,
+          emissiveIntensity: 0.45,
+          flatShading: true,
+        });
+
+        const crownPivot = new THREE.Group();
+        crownPivot.position.set(0, 0.188, 0.012);
+        crownPivot.rotation.set(-0.06, 0, 0.04);
+        headwearMount.add(crownPivot);
+
+        const bandGeo = new THREE.CylinderGeometry(0.144, 0.128, 0.074, 8);
+        trackMountPart(headwearMount, bandGeo, goldMat, crownPivot);
+
+        const lowerRimGeo = new THREE.TorusGeometry(0.130, 0.012, 5, 8);
+        lowerRimGeo.rotateX(Math.PI * 0.5);
+        const lowerRim = trackMountPart(headwearMount, lowerRimGeo, rimMat, crownPivot);
+        lowerRim.position.y = -0.032;
+
+        const spikeGeo = new THREE.ConeGeometry(0.030, 0.082, 4);
+        const gemGeo = new THREE.OctahedronGeometry(0.018, 0);
+        const gemMats = [rubyMat, emeraldMat, sapphireMat];
+
+        for (let i = 0; i < 6; i++) {
+          const theta = (i * Math.PI * 2) / 6;
+          const spike = trackMountPart(headwearMount, spikeGeo, goldMat, crownPivot);
+          spike.position.set(Math.sin(theta) * 0.124, 0.068, Math.cos(theta) * 0.124);
+          spike.rotation.y = theta;
+          spike.rotation.x = 0.12;
+
+          const gem = trackMountPart(
+            headwearMount,
+            gemGeo,
+            gemMats[i % gemMats.length],
+            crownPivot
+          );
+          gem.position.set(Math.sin(theta) * 0.142, 0.002, Math.cos(theta) * 0.142);
+        }
+        break;
+      }
+      case 'broken_halo': {
+        const haloGoldMat = new THREE.MeshLambertMaterial({
+          color: 0xffd32a,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.78,
+          flatShading: true,
+        });
+        const haloGlowMat = new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.24,
+          toneMapped: false,
+        });
+
+        const pivot = new THREE.Group();
+        pivot.position.set(0, 0.36, 0.01);
+        pivot.rotation.set(0.12, 0, -0.16);
+        headwearMount.add(pivot);
+        brokenHaloPivot3P = pivot;
+
+        const ringPlane = new THREE.Group();
+        ringPlane.rotation.x = Math.PI * 0.5;
+        pivot.add(ringPlane);
+
+        const arcGeo = new THREE.TorusGeometry(0.21, 0.024, 6, 14, Math.PI * 0.76);
+        const arcA = trackMountPart(headwearMount, arcGeo, haloGoldMat, ringPlane);
+        arcA.rotation.z = 0.24;
+
+        const arcB = trackMountPart(headwearMount, arcGeo, haloGoldMat, ringPlane);
+        arcB.rotation.z = Math.PI + 0.24;
+
+        const glowGeo = new THREE.TorusGeometry(0.21, 0.042, 6, 18);
+        trackMountPart(headwearMount, glowGeo, haloGlowMat, ringPlane);
+
+        const shardGeo = new THREE.OctahedronGeometry(0.026, 0);
+        const shardPositions = [
+          new THREE.Vector3(0.215, 0.018, 0.015),
+          new THREE.Vector3(-0.215, -0.014, -0.015),
+        ];
+        for (let i = 0; i < shardPositions.length; i++) {
+          const shard = trackMountPart(headwearMount, shardGeo, haloGoldMat, pivot);
+          shard.position.copy(shardPositions[i]);
+          shard.rotation.set(0.4 + i, 0.7 * i, 0.3);
+          brokenHaloShards3P.push(shard);
+        }
+        break;
+      }
+      case 'none':
+      default:
+        break;
+    }
+  };
+
   const applyWardrobeLoadout = (
-    nextLoadout: WardrobeLoadout,
+    nextLoadout: WardrobeLoadout & { plumage?: PlumageId; headwear?: HeadwearId },
     nextFinish?: WardrobeFinish,
     force = false
   ): void => {
@@ -3209,7 +4645,11 @@ export function createPlayerWorldModel(
     const shivChanged = force || nextLoadout.shiv !== currentLoadout.shiv;
     const blingChanged = force || nextLoadout.wingBling !== currentLoadout.wingBling;
 
-    currentLoadout = { ...nextLoadout };
+    currentLoadout = {
+      popgun: nextLoadout.popgun,
+      shiv: nextLoadout.shiv,
+      wingBling: nextLoadout.wingBling,
+    };
     currentFinish = resolvedFinish;
 
     if (popgunChanged) {
@@ -3220,6 +4660,12 @@ export function createPlayerWorldModel(
     }
     if (blingChanged) {
       rebuildWorldWingBling();
+    }
+    if (nextLoadout.plumage && (force || nextLoadout.plumage !== currentPlumage)) {
+      setPlumage(nextLoadout.plumage);
+    }
+    if (nextLoadout.headwear && (force || nextLoadout.headwear !== currentHeadwear)) {
+      setHeadwear(nextLoadout.headwear);
     }
   };
 
@@ -3335,6 +4781,21 @@ export function createPlayerWorldModel(
       haloMesh3P.rotation.z = Math.sin(t * 2.0) * 0.08;
     }
 
+    if (brokenHaloPivot3P) {
+      brokenHaloPivot3P.position.y = 0.36 + Math.sin(t * 3.1) * 0.032;
+      brokenHaloPivot3P.rotation.set(
+        0.12 + Math.sin(t * 1.9) * 0.05,
+        t * 1.15,
+        -0.16 + Math.cos(t * 2.2) * 0.06
+      );
+      for (let i = 0; i < brokenHaloShards3P.length; i++) {
+        const shard = brokenHaloShards3P[i];
+        shard.position.y = Math.sin(t * 4.2 + i * Math.PI) * 0.022;
+        shard.rotation.x = t * 1.8 + i;
+        shard.rotation.y = t * 2.1 + i * 0.7;
+      }
+    }
+
     if (breadCharmPivot3P) {
       breadCharmPivot3P.rotation.set(
         Math.sin(t * 3.2) * 0.14,
@@ -3357,10 +4818,20 @@ export function createPlayerWorldModel(
     disposed = true;
     group.parent?.remove(group);
     breadCharmPivot3P = null;
+    brokenHaloPivot3P = null;
+    brokenHaloShards3P.length = 0;
+
+    if (haloMesh3P) {
+      haloMesh3P.removeFromParent();
+      haloMesh3P.geometry.dispose();
+      (haloMesh3P.material as THREE.Material).dispose();
+      haloMesh3P = null;
+    }
 
     clearWorldMount(rightPopgunMount);
     clearWorldMount(leftShivMount);
     clearWorldMount(wingBlingMount);
+    clearWorldMount(headwearMount);
 
     ownedGeometries.forEach((g) => g.dispose());
     ownedMaterials.forEach((m) => m.dispose());
@@ -3370,14 +4841,20 @@ export function createPlayerWorldModel(
     mountMaterials.clear();
   };
 
-  // Build initial equipped wardrobe & default idle pose
+  // Build initial equipped wardrobe, plumage, headwear & default idle pose
   applyWardrobeLoadout(loadout, finish, true);
+  setPlumage(currentPlumage);
+  setHeadwear(currentHeadwear);
   setPose('idle', 0);
 
   return {
     group,
-    applyWardrobeLoadout: (nextLoadout: WardrobeLoadout, nextFinish?: WardrobeFinish) =>
-      applyWardrobeLoadout(nextLoadout, nextFinish, false),
+    applyWardrobeLoadout: (
+      nextLoadout: WardrobeLoadout & { plumage?: PlumageId; headwear?: HeadwearId },
+      nextFinish?: WardrobeFinish
+    ) => applyWardrobeLoadout(nextLoadout, nextFinish, false),
+    setPlumage,
+    setHeadwear,
     setAnimeEyes,
     setPose,
     setLayer,

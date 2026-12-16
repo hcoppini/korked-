@@ -21,6 +21,21 @@ import type {
   WeaponViewmodelState,
 } from '../types/CombatTypes.js';
 
+const WEAPON_SLOT_ORDER: readonly WeaponSlot[] = [
+  'popgun',
+  'scatter',
+  'seltzer',
+  'glacier',
+  'prism',
+  'archangel',
+  'shiv',
+];
+
+const SCATTER_PELLET_COUNT = 6;
+const SCATTER_CONE_RAD = THREE.MathUtils.degToRad(3.0);
+const SELTZER_BURST_SHOTS = 3;
+const SELTZER_BURST_INTERVAL = 0.065;
+
 export interface PlayerMovementEvents extends MovementEvents {
   onDiveBombSlam?: (pos: THREE.Vector3) => void;
   onAfterburnerBlast?: (pos: THREE.Vector3) => void;
@@ -42,7 +57,12 @@ export class Player {
   // Combat State
   public gameMode: GameMode = 'survival';
   public weaponSlot: WeaponSlot = 'popgun';
-  public unlockedBottles: Set<WeaponSlot> = new Set(['popgun']);
+  public unlockedBottles: Set<WeaponSlot> = new Set([
+    'popgun',
+    'scatter',
+    'seltzer',
+    'shiv',
+  ]);
   private lastBottleSlot: WeaponSlot = 'popgun';
   public hasCork: boolean = true;
   public isRushActive: boolean = false;
@@ -74,6 +94,9 @@ export class Player {
   private canChainStab: boolean = false;
   private toothpickCooldownTimer: number = 0;
   private snapPopCooldownTimer: number = 0;
+  private seltzerBurstRemaining: number = 0;
+  private seltzerBurstTimer: number = 0;
+  private groundFrictionMultiplier: number = 1.0;
   private userBaseFov: number = GameConfig.player.baseFov;
   private wasGliding: boolean = false;
   private consecutiveAwningBounces: number = 0;
@@ -155,6 +178,9 @@ export class Player {
 
   private readonly tmpDir: THREE.Vector3 = new THREE.Vector3();
   private readonly tmpOrigin: THREE.Vector3 = new THREE.Vector3();
+  private readonly tmpRight: THREE.Vector3 = new THREE.Vector3();
+  private readonly tmpUp: THREE.Vector3 = new THREE.Vector3();
+  private readonly tmpConeDir: THREE.Vector3 = new THREE.Vector3();
   private mobileAssistTargets: THREE.Vector3[] = [];
   private mobileAssistTargetCount: number = 0;
   private mobileAimDragTimer: number = 0;
@@ -452,10 +478,36 @@ export class Player {
     this.canChainStab = true;
   }
 
+  public setGroundFrictionMultiplier(mult: number): void {
+    if (!Number.isFinite(mult)) return;
+    this.groundFrictionMultiplier = Math.max(0.05, Math.min(5.0, mult));
+  }
+
+  public getGroundFrictionMultiplier(): number {
+    return this.groundFrictionMultiplier;
+  }
+
+  public unlockWeapon(slot: WeaponSlot): void {
+    if (this.disposed) return;
+    this.unlockedBottles.add(slot);
+  }
+
+  public isWeaponUnlocked(slot: WeaponSlot): boolean {
+    return slot === 'shiv' || this.unlockedBottles.has(slot);
+  }
+
+  public getUnlockedWeapons(): WeaponSlot[] {
+    return WEAPON_SLOT_ORDER.filter((slot) => this.isWeaponUnlocked(slot));
+  }
+
   public selectWeaponSlot(slot: WeaponSlot): boolean {
     if (this.disposed) return false;
-    if (slot !== 'shiv' && !this.unlockedBottles.has(slot)) {
+    if (!this.isWeaponUnlocked(slot)) {
       return false;
+    }
+    if (this.weaponSlot !== slot) {
+      this.seltzerBurstRemaining = 0;
+      this.seltzerBurstTimer = 0;
     }
     this.weaponSlot = slot;
     if (slot === 'shiv') {
@@ -469,12 +521,25 @@ export class Player {
     return true;
   }
 
+  public cycleWeaponSlot(step: number): WeaponSlot {
+    const unlocked = this.getUnlockedWeapons();
+    if (unlocked.length === 0) return this.weaponSlot;
+    const curIdx = unlocked.indexOf(this.weaponSlot);
+    const startIdx = curIdx >= 0 ? curIdx : 0;
+    const dir = step >= 0 ? 1 : -1;
+    const nextIdx = (startIdx + dir + unlocked.length) % unlocked.length;
+    const nextSlot = unlocked[nextIdx];
+    this.selectWeaponSlot(nextSlot);
+    return nextSlot;
+  }
+
   public toggleWeaponSlot(): void {
     if (this.disposed) return;
     if (this.weaponSlot === 'shiv') {
-      const fallback = this.unlockedBottles.has(this.lastBottleSlot)
-        ? this.lastBottleSlot
-        : 'popgun';
+      const fallback =
+        this.lastBottleSlot !== 'shiv' && this.unlockedBottles.has(this.lastBottleSlot)
+          ? this.lastBottleSlot
+          : 'popgun';
       this.selectWeaponSlot(fallback);
     } else {
       this.selectWeaponSlot('shiv');
@@ -656,9 +721,10 @@ export class Player {
       return;
     }
     if (this.weaponSlot === 'shiv') {
-      const fallback = this.unlockedBottles.has(this.lastBottleSlot)
-        ? this.lastBottleSlot
-        : 'popgun';
+      const fallback =
+        this.lastBottleSlot !== 'shiv' && this.unlockedBottles.has(this.lastBottleSlot)
+          ? this.lastBottleSlot
+          : 'popgun';
       this.selectWeaponSlot(fallback);
     }
     if (this.fizzPressure > 0) {
@@ -684,6 +750,8 @@ export class Player {
     this.isChargingRailgun = false;
     this.isInfraredActive = false;
     this.railgunCharge = 0;
+    this.seltzerBurstRemaining = 0;
+    this.seltzerBurstTimer = 0;
     this.updateWeaponVisibility();
     if (!wasRushing) {
       this.callbacks?.onRushStart?.();
@@ -796,6 +864,36 @@ export class Player {
     return this.tryFireSnapPop();
   }
 
+  private getPrimaryFireCooldown(): number {
+    switch (this.weaponSlot) {
+      case 'scatter':
+        return 0.55;
+      case 'seltzer':
+        return 0.42;
+      case 'glacier':
+        return 0.28;
+      case 'prism':
+        return 0.32;
+      case 'archangel':
+        return 0.45;
+      default:
+        return GameConfig.combat.snapPopCooldown;
+    }
+  }
+
+  private fireSingleSeltzerShot(): void {
+    this.recoilPitch = Math.min(0.12, this.recoilPitch + 0.024);
+    this.viewmodel?.triggerFireKick();
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(this.tmpDir);
+    this.tmpOrigin.copy(this.camera.position).addScaledVector(this.tmpDir, 0.4);
+    if (this.callbacks) {
+      this.callbacks.onFireCork(this.tmpOrigin.clone(), this.tmpDir.clone(), 'seltzer');
+    } else if (this.legacyOnFireCork) {
+      this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpDir.clone());
+    }
+  }
+
   public tryFireSnapPop(): boolean {
     if (
       this.disposed ||
@@ -807,16 +905,30 @@ export class Player {
       return false;
     }
 
-    if (this.fizzPressure > 0 && this.snapPopCooldownTimer <= 0) {
+    if (
+      this.fizzPressure > 0 &&
+      this.snapPopCooldownTimer <= 0 &&
+      this.seltzerBurstRemaining <= 0
+    ) {
       const snapCost =
         this.bottomlessFizzTimer > 0 ? 0 : GameConfig.combat.snapPopCost;
       this.fizzPressure = Math.max(0, this.fizzPressure - snapCost);
       this.snapPopCooldownTimer =
-        GameConfig.combat.snapPopCooldown /
+        this.getPrimaryFireCooldown() /
         Math.max(0.1, this.weaponUpgrades.snapPopFireRateMult);
       this.isChargingRailgun = false;
       this.isInfraredActive = false;
       this.railgunCharge = 0;
+
+      if (this.weaponSlot === 'seltzer') {
+        this.fireSingleSeltzerShot();
+        this.seltzerBurstRemaining = SELTZER_BURST_SHOTS - 1;
+        this.seltzerBurstTimer = SELTZER_BURST_INTERVAL;
+        this.hasCork = true;
+        this.updateWeaponVisibility();
+        return true;
+      }
+
       this.triggerFireRecoil();
       this.viewmodel?.triggerFireKick();
 
@@ -824,30 +936,72 @@ export class Player {
       this.camera.getWorldDirection(this.tmpDir);
       this.tmpOrigin.copy(this.camera.position).addScaledVector(this.tmpDir, 0.4);
 
-      const spreadCount = Math.max(1, Math.round(this.weaponUpgrades.snapPopSpreadCount));
-      if (this.callbacks) {
-        if (spreadCount === 1) {
-          this.callbacks.onFireCork(this.tmpOrigin.clone(), this.tmpDir.clone(), 'snap');
-        } else {
-          const stepRad = 0.032;
-          const halfSpan = ((spreadCount - 1) * stepRad) * 0.5;
-          for (let i = 0; i < spreadCount; i++) {
-            const angle = i * stepRad - halfSpan;
-            const shotDir = this.tmpDir.clone();
-            if (angle !== 0) {
-              const cosA = Math.cos(angle);
-              const sinA = Math.sin(angle);
-              const nx = shotDir.x * cosA - shotDir.z * sinA;
-              const nz = shotDir.x * sinA + shotDir.z * cosA;
-              shotDir.x = nx;
-              shotDir.z = nz;
-              shotDir.normalize();
-            }
-            this.callbacks.onFireCork(this.tmpOrigin.clone(), shotDir, 'snap');
+      if (this.weaponSlot === 'scatter') {
+        this.tmpRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+        this.tmpUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
+        const tanCone = Math.tan(SCATTER_CONE_RAD);
+        for (let i = 0; i < SCATTER_PELLET_COUNT; i++) {
+          if (i === 0) {
+            this.tmpConeDir.copy(this.tmpDir);
+          } else {
+            const angle = ((i - 1) * Math.PI * 2) / (SCATTER_PELLET_COUNT - 1);
+            this.tmpConeDir
+              .copy(this.tmpDir)
+              .addScaledVector(this.tmpRight, Math.cos(angle) * tanCone)
+              .addScaledVector(this.tmpUp, Math.sin(angle) * tanCone)
+              .normalize();
+          }
+          if (this.callbacks) {
+            this.callbacks.onFireCork(
+              this.tmpOrigin.clone(),
+              this.tmpConeDir.clone(),
+              'scatter'
+            );
+          } else if (this.legacyOnFireCork) {
+            this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpConeDir.clone());
           }
         }
-      } else if (this.legacyOnFireCork) {
-        this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpDir.clone());
+      } else {
+        const fireMode: 'snap' | 'glacier' | 'prism' | 'archangel' =
+          this.weaponSlot === 'glacier'
+            ? 'glacier'
+            : this.weaponSlot === 'prism'
+              ? 'prism'
+              : this.weaponSlot === 'archangel'
+                ? 'archangel'
+                : 'snap';
+        const spreadCount = Math.max(
+          1,
+          Math.round(this.weaponUpgrades.snapPopSpreadCount)
+        );
+        if (this.callbacks) {
+          if (spreadCount === 1) {
+            this.callbacks.onFireCork(
+              this.tmpOrigin.clone(),
+              this.tmpDir.clone(),
+              fireMode
+            );
+          } else {
+            const stepRad = 0.032;
+            const halfSpan = (spreadCount - 1) * stepRad * 0.5;
+            for (let i = 0; i < spreadCount; i++) {
+              const angle = i * stepRad - halfSpan;
+              const shotDir = this.tmpDir.clone();
+              if (angle !== 0) {
+                const cosA = Math.cos(angle);
+                const sinA = Math.sin(angle);
+                const nx = shotDir.x * cosA - shotDir.z * sinA;
+                const nz = shotDir.x * sinA + shotDir.z * cosA;
+                shotDir.x = nx;
+                shotDir.z = nz;
+                shotDir.normalize();
+              }
+              this.callbacks.onFireCork(this.tmpOrigin.clone(), shotDir, fireMode);
+            }
+          }
+        } else if (this.legacyOnFireCork) {
+          this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpDir.clone());
+        }
       }
 
       if (this.fizzPressure <= 0) {
@@ -947,6 +1101,8 @@ export class Player {
     this.isChargingRailgun = false;
     this.isInfraredActive = false;
     this.railgunCharge = 0;
+    this.seltzerBurstRemaining = 0;
+    this.seltzerBurstTimer = 0;
     this.isStabbing = false;
     this.stabProgress = 0;
     this.toothpickMesh.position.z = -0.38;
@@ -1054,6 +1210,9 @@ export class Player {
     this.isStabbing = false;
     this.stabProgress = 0;
     this.snapPopCooldownTimer = 0;
+    this.seltzerBurstRemaining = 0;
+    this.seltzerBurstTimer = 0;
+    this.groundFrictionMultiplier = 1.0;
     this.wingGlideRemaining = GameConfig.player.wingGlideDuration;
     this.isGliding = false;
     this.wasGliding = false;
@@ -1145,27 +1304,55 @@ export class Player {
       this.bottomlessFizzTimer = Math.max(0, this.bottomlessFizzTimer - clampedDt);
     }
 
-    // Weapon slot switching (Digit1/2/3 for unlocked bottles, Q or mouse wheel for shiv toggle) at ANY Fizz %
+    if (
+      this.seltzerBurstRemaining > 0 &&
+      !this.isRushActive &&
+      this.gameMode !== 'classic'
+    ) {
+      this.seltzerBurstTimer -= clampedDt;
+      while (this.seltzerBurstTimer <= 0 && this.seltzerBurstRemaining > 0) {
+        this.seltzerBurstRemaining -= 1;
+        this.seltzerBurstTimer += SELTZER_BURST_INTERVAL;
+        this.fireSingleSeltzerShot();
+        if (this.seltzerBurstRemaining === 0 && this.fizzPressure <= 0) {
+          this.enterOverdrive();
+          break;
+        }
+      }
+    }
+
+    // Weapon slot switching (Digit1..Digit7 for unlocked slots, Q for shiv toggle, mouse wheel cycles unlocked slots)
     if (this.input.consumeKeyPress('Digit1')) {
       this.selectWeaponSlot('popgun');
     } else if (this.input.consumeKeyPress('Digit2')) {
-      this.selectWeaponSlot('glacier');
+      this.selectWeaponSlot('scatter');
     } else if (this.input.consumeKeyPress('Digit3')) {
+      this.selectWeaponSlot('seltzer');
+    } else if (this.input.consumeKeyPress('Digit4')) {
+      this.selectWeaponSlot('glacier');
+    } else if (this.input.consumeKeyPress('Digit5')) {
       this.selectWeaponSlot('prism');
+    } else if (this.input.consumeKeyPress('Digit6')) {
+      this.selectWeaponSlot('archangel');
+    } else if (this.input.consumeKeyPress('Digit7')) {
+      this.selectWeaponSlot('shiv');
     }
 
     const wheelDelta = this.input.consumeWheelDelta();
-    if (this.input.consumeKeyPress('KeyQ') || wheelDelta !== 0) {
+    if (this.input.consumeKeyPress('KeyQ')) {
       this.toggleWeaponSlot();
+    } else if (wheelDelta !== 0) {
+      this.cycleWeaponSlot(wheelDelta > 0 ? 1 : -1);
     }
 
     // Railgun charge progression + Prada Infrared + instant melee shortcut (F / V / E / Middle Mouse)
     if (this.gameMode === 'survival' && !this.isRushActive && this.fizzPressure > 0) {
       if (this.input.isRightMouseDown()) {
         if (this.weaponSlot === 'shiv') {
-          const fallback = this.unlockedBottles.has(this.lastBottleSlot)
-            ? this.lastBottleSlot
-            : 'popgun';
+          const fallback =
+            this.lastBottleSlot !== 'shiv' && this.unlockedBottles.has(this.lastBottleSlot)
+              ? this.lastBottleSlot
+              : 'popgun';
           this.selectWeaponSlot(fallback);
         }
         this.isChargingRailgun = true;
@@ -1243,8 +1430,14 @@ export class Player {
         ? GameConfig.player.shivStanceSpeedMul
         : 1.0;
     const maxSpeed = GameConfig.player.baseSpeed * speedMul;
-    const accel = this.isGrounded ? GameConfig.player.groundAccel : GameConfig.player.airAccel;
-    const decel = this.isGrounded ? GameConfig.player.groundDecel : GameConfig.player.airDecel;
+    const groundFriction = this.isGrounded ? this.groundFrictionMultiplier : 1.0;
+    const accel = this.isGrounded
+      ? GameConfig.player.groundAccel *
+        (groundFriction < 1.0 ? 0.35 + 0.65 * groundFriction : 1.0)
+      : GameConfig.player.airAccel;
+    const decel = this.isGrounded
+      ? GameConfig.player.groundDecel * groundFriction
+      : GameConfig.player.airDecel;
 
     // Pre-read jump timing so a fresh Space press on touchdown skips ground friction (skill bhop)
     const spaceDown = this.input.isKeyDown('Space');

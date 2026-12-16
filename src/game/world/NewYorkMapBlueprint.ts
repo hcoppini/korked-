@@ -75,7 +75,7 @@ const NEW_YORK_PROPS: readonly WorldPropPlacement[] = [
   // 8 glowing 45-degree Black-and-Chrome Art Deco Marquee Guild Mirrors mounted on roof corners & catwalk approaches
   { id: 'ny_neon_pizza_nw', kind: 'guild_sign', gx: 8, gz: 3, y: 2.25, yaw: Math.PI * 0.25, label: 'GRAND CENTRAL', neonColor: 0xffffff },
   { id: 'ny_neon_broadway_ne', kind: 'guild_sign', gx: 14, gz: 3, y: 2.25, yaw: -Math.PI * 0.25, label: 'METROPOLIS', neonColor: 0xffffff },
-  { id: 'ny_neon_bodega_sw', kind: 'guild_sign', gx: 8, gz: 19, y: 2.25, yaw: -Math.PI * 0.25, label: 'SKYWAY 1939', neonColor: 0xffffff },
+  { id: 'ny_neon_bodega_sw', kind: 'guild_sign', gx: 7, gz: 20, y: 2.25, yaw: -Math.PI * 0.25, label: 'SKYWAY 1939', neonColor: 0xffffff },
   { id: 'ny_neon_corked_se', kind: 'guild_sign', gx: 14, gz: 19, y: 2.25, yaw: Math.PI * 0.25, label: 'CORKED', neonColor: 0xffffff },
   { id: 'ny_neon_catwalk_nw', kind: 'guild_sign', gx: 4, gz: 9, y: 2.25, yaw: Math.PI * 0.25, label: 'METROPOLIS', neonColor: 0xffffff },
   { id: 'ny_neon_catwalk_ne', kind: 'guild_sign', gx: 18, gz: 9, y: 2.25, yaw: -Math.PI * 0.25, label: 'GRAND CENTRAL', neonColor: 0xffffff },
@@ -661,6 +661,114 @@ export function createNewYorkLandmarkGroup(): THREE.Group {
       faceBack.position.z = -0.46;
       faceBack.rotation.y = Math.PI;
       bb.add(frame, face, faceBack);
+
+      // Riveted steel lattice support tower anchored onto setback roof (roofTopY + 3.6 => local y = -4.9)
+      const upAxis = new THREE.Vector3(0, 1, 0);
+      const addTrussMember = (p1: THREE.Vector3, p2: THREE.Vector3, width: number, depth: number, mat: THREE.Material): void => {
+        const dir = new THREE.Vector3().subVectors(p2, p1);
+        const len = dir.length();
+        if (len < 0.01) return;
+        const member = new THREE.Mesh(new THREE.BoxGeometry(width, len, depth), mat);
+        member.position.copy(p1).addScaledVector(dir, 0.5);
+        member.quaternion.setFromUnitVectors(upAxis, dir.normalize());
+        bb.add(member);
+      };
+
+      const legXs = [-6.0, -2.0, 2.0, 6.0] as const;
+      const roofAnchorY = -4.9;
+      const frameBottomY = -3.8;
+      const frameTopY = 3.85;
+      const rearFootZ = -3.1;
+      const rearAttachY = 2.4;
+      const rearAttachZ = -0.46;
+
+      for (const lx of legXs) {
+        // Bolted baseplate & vertical I-beam leg running from roofTopY + 3.6 to top of billboard frame
+        const baseplate = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.34, 1.25), chromeMat);
+        baseplate.position.set(lx, roofAnchorY + 0.17, 0);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.44, frameTopY - roofAnchorY, 0.78), ironMat);
+        leg.position.set(lx, (frameTopY + roofAnchorY) * 0.5, 0);
+        const topCap = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.26, 1.05), chromeMat);
+        topCap.position.set(lx, frameTopY + 0.13, 0);
+        bb.add(baseplate, leg, topCap);
+
+        // Rear angled steel raker strut + bolted footplate anchoring frame to setback roof
+        const rearFoot = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.34, 0.96), chromeMat);
+        rearFoot.position.set(lx, roofAnchorY + 0.17, rearFootZ);
+        bb.add(rearFoot);
+        addTrussMember(
+          new THREE.Vector3(lx, roofAnchorY + 0.2, rearFootZ),
+          new THREE.Vector3(lx, rearAttachY, rearAttachZ),
+          0.36,
+          0.36,
+          ironMat
+        );
+      }
+
+      // Horizontal cross-beams across all 4 vertical & rear lattice legs
+      const sillBeam = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.36, 0.92), ironMat);
+      sillBeam.position.set(0, roofAnchorY + 0.28, 0);
+      const subFrameBeam = new THREE.Mesh(new THREE.BoxGeometry(13.6, 0.34, 1.02), chromeMat);
+      subFrameBeam.position.set(0, frameBottomY - 0.12, 0);
+      const rearFootTie = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.32, 0.55), ironMat);
+      rearFootTie.position.set(0, roofAnchorY + 0.28, rearFootZ);
+      const rearMidTie = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.3, 0.42), ironMat);
+      rearMidTie.position.set(0, -1.6, -1.91);
+      const rearTopTie = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.34, 0.46), chromeMat);
+      rearTopTie.position.set(0, rearAttachY, rearAttachZ);
+      bb.add(sillBeam, subFrameBeam, rearFootTie, rearMidTie, rearTopTie);
+
+      // Diagonal X-brace steel struts in lower substructure bays & sloped rear truss bays
+      for (let b = 0; b < legXs.length - 1; b++) {
+        const x0 = legXs[b];
+        const x1 = legXs[b + 1];
+        // Lower vertical bay X-brace (below billboard frame, clearly visible from front & back)
+        addTrussMember(
+          new THREE.Vector3(x0, roofAnchorY + 0.28, 0),
+          new THREE.Vector3(x1, frameBottomY - 0.12, 0),
+          0.24,
+          0.32,
+          ironMat
+        );
+        addTrussMember(
+          new THREE.Vector3(x1, roofAnchorY + 0.28, 0),
+          new THREE.Vector3(x0, frameBottomY - 0.12, 0),
+          0.24,
+          0.32,
+          ironMat
+        );
+
+        // Sloped rear lattice X-brace (lower tier & upper tier)
+        addTrussMember(
+          new THREE.Vector3(x0, roofAnchorY + 0.28, rearFootZ),
+          new THREE.Vector3(x1, -1.6, -1.91),
+          0.22,
+          0.22,
+          ironMat
+        );
+        addTrussMember(
+          new THREE.Vector3(x1, roofAnchorY + 0.28, rearFootZ),
+          new THREE.Vector3(x0, -1.6, -1.91),
+          0.22,
+          0.22,
+          ironMat
+        );
+        addTrussMember(
+          new THREE.Vector3(x0, -1.6, -1.91),
+          new THREE.Vector3(x1, rearAttachY, rearAttachZ),
+          0.22,
+          0.22,
+          ironMat
+        );
+        addTrussMember(
+          new THREE.Vector3(x1, -1.6, -1.91),
+          new THREE.Vector3(x0, rearAttachY, rearAttachZ),
+          0.22,
+          0.22,
+          ironMat
+        );
+      }
+
       root.add(bb);
     }
   }
