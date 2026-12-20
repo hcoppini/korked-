@@ -577,6 +577,16 @@ export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
     { id: 'stall_piazza_mid_s', gx: 28.4, gz: 22.4, y: 0.0, yaw: -0.18, color: 'teal', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
     { id: 'stall_piazza_mid_nw', gx: 24.0, gz: 13.8, y: 0.0, yaw: -0.34, color: 'olive', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
     { id: 'stall_piazza_mid_ne', gx: 30.2, gz: 13.4, y: 0.0, yaw: 0.42, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+
+    // 8 Tactical Cover & Bounce-Pad Market Stalls flanking Rialto approaches, Fountain ring, & West Mercato
+    { id: 'stall_piazza_rialto_n', gx: 24.5, gz: 15.0, y: 0.0, yaw: Math.PI * 0.22, color: 'teal', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_rialto_s', gx: 21.8, gz: 20.6, y: 0.0, yaw: -Math.PI * 0.22, color: 'red', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_fountain_e', gx: 31.0, gz: 17.0, y: 0.0, yaw: -Math.PI * 0.5, color: 'olive', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_north_court', gx: 25.5, gz: 8.2, y: 0.0, yaw: 0.15, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_south_court', gx: 27.2, gz: 27.2, y: 0.0, yaw: -0.15, color: 'teal', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_mercato_rialto_n', gx: 11.2, gz: 14.8, y: 0.0, yaw: -Math.PI * 0.2, color: 'olive', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_mercato_rialto_s', gx: 11.2, gz: 19.6, y: 0.0, yaw: Math.PI * 0.2, color: 'red', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_mercato_south', gx: 6.5, gz: 25.5, y: 0.0, yaw: 0.25, color: 'teal', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
   ],
 
   gondolas: [
@@ -699,6 +709,14 @@ export const VENICE_PROPS: readonly WorldPropPlacement[] = [
   { id: 'venice_sign_piazza_ne', kind: 'guild_sign', gx: 33, gz: 11, y: 2.6, yaw: Math.PI * 0.72 },
   { id: 'venice_sign_piazza_se', kind: 'guild_sign', gx: 33, gz: 23, y: 2.6, yaw: -Math.PI * 0.72 },
 
+  // 6 Central Plaza & Canal Quay 45-degree angled Guild Sign bank-shot mirrors
+  { id: 'venice_sign_quay_nw', kind: 'guild_sign', gx: 15, gz: 12, y: 2.3, yaw: Math.PI * 0.25 },
+  { id: 'venice_sign_quay_sw', kind: 'guild_sign', gx: 15, gz: 22, y: 2.3, yaw: -Math.PI * 0.25 },
+  { id: 'venice_sign_quay_ne', kind: 'guild_sign', gx: 20, gz: 12, y: 2.3, yaw: -Math.PI * 0.25 },
+  { id: 'venice_sign_quay_se', kind: 'guild_sign', gx: 20, gz: 22, y: 2.3, yaw: Math.PI * 0.25 },
+  { id: 'venice_sign_piazza_center_n', kind: 'guild_sign', gx: 26, gz: 13, y: 2.3, yaw: Math.PI * 0.75 },
+  { id: 'venice_sign_piazza_center_se', kind: 'guild_sign', gx: 29, gz: 20, y: 2.3, yaw: -Math.PI * 0.75 },
+
   // 3 Bronze Bell sonic knockback targets
   { id: 'venice_bell_nw_campanile', kind: 'bronze_bell', gx: 9, gz: 3, y: 2.0 },
   { id: 'venice_bell_ne_terrace', kind: 'bronze_bell', gx: 31, gz: 11, y: 7.8 },
@@ -711,6 +729,16 @@ export const VENICE_PROPS: readonly WorldPropPlacement[] = [
   { id: 'venice_keg_piazza_e', kind: 'fizz_cooler', gx: 32, gz: 15, y: 0.0 },
   { id: 'venice_keg_nw_roof', kind: 'fizz_cooler', gx: 9, gz: 11, y: 6.0 },
   { id: 'venice_keg_se_roof', kind: 'fizz_cooler', gx: 30, gz: 30, y: 0.0 },
+
+  // 8 Chain-Detonation Prosecco Keg clusters (~5.66m pairs) around Fountain ring, Rialto ramps & Mercato center
+  { id: 'venice_keg_fountain_nw', kind: 'fizz_cooler', gx: 25, gz: 15, y: 0.0 },
+  { id: 'venice_keg_fountain_n', kind: 'fizz_cooler', gx: 26, gz: 14, y: 0.0 },
+  { id: 'venice_keg_fountain_se1', kind: 'fizz_cooler', gx: 29, gz: 19, y: 0.0 },
+  { id: 'venice_keg_fountain_se2', kind: 'fizz_cooler', gx: 30, gz: 18, y: 0.0 },
+  { id: 'venice_keg_rialto_e1', kind: 'fizz_cooler', gx: 22, gz: 19, y: 0.0 },
+  { id: 'venice_keg_rialto_e2', kind: 'fizz_cooler', gx: 23, gz: 20, y: 0.0 },
+  { id: 'venice_keg_mercato_mid', kind: 'fizz_cooler', gx: 8, gz: 13, y: 0.0 },
+  { id: 'venice_keg_mercato_w2', kind: 'fizz_cooler', gx: 3, gz: 16, y: 0.0 },
 ];
 
 export const VENICE_MAP_BLUEPRINT: WorldGridBlueprint = {

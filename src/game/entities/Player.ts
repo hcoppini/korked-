@@ -496,6 +496,15 @@ export class Player {
     return slot === 'shiv' || this.unlockedBottles.has(slot);
   }
 
+  public getLoadoutSlots(): [WeaponSlot, WeaponSlot, WeaponSlot, 'shiv'] {
+    return [
+      this.unlockedBottles.has('archangel') ? 'archangel' : 'popgun',
+      this.unlockedBottles.has('glacier') ? 'glacier' : 'scatter',
+      this.unlockedBottles.has('prism') ? 'prism' : 'seltzer',
+      'shiv',
+    ];
+  }
+
   public getUnlockedWeapons(): WeaponSlot[] {
     return WEAPON_SLOT_ORDER.filter((slot) => this.isWeaponUnlocked(slot));
   }
@@ -522,13 +531,26 @@ export class Player {
   }
 
   public cycleWeaponSlot(step: number): WeaponSlot {
-    const unlocked = this.getUnlockedWeapons();
-    if (unlocked.length === 0) return this.weaponSlot;
-    const curIdx = unlocked.indexOf(this.weaponSlot);
-    const startIdx = curIdx >= 0 ? curIdx : 0;
+    const [slot0, slot1, slot2] = this.getLoadoutSlots();
+    const gunSlots = [slot0, slot1, slot2].filter((slot) =>
+      this.isWeaponUnlocked(slot)
+    );
+    if (gunSlots.length === 0) return this.weaponSlot;
+    const curIdx = gunSlots.indexOf(this.weaponSlot);
     const dir = step >= 0 ? 1 : -1;
-    const nextIdx = (startIdx + dir + unlocked.length) % unlocked.length;
-    const nextSlot = unlocked[nextIdx];
+    let nextIdx: number;
+    if (curIdx >= 0) {
+      nextIdx = (curIdx + dir + gunSlots.length) % gunSlots.length;
+    } else {
+      const lastIdx = gunSlots.indexOf(this.lastBottleSlot);
+      nextIdx =
+        lastIdx >= 0
+          ? (lastIdx + dir + gunSlots.length) % gunSlots.length
+          : dir >= 0
+            ? 0
+            : gunSlots.length - 1;
+    }
+    const nextSlot = gunSlots[nextIdx];
     this.selectWeaponSlot(nextSlot);
     return nextSlot;
   }
@@ -714,6 +736,13 @@ export class Player {
     collectFloorsIn(moveColliders);
   }
 
+  private canAffordRailgun(): boolean {
+    return (
+      this.bottomlessFizzTimer > 0 ||
+      this.fizzPressure >= GameConfig.combat.railgunFizzCost
+    );
+  }
+
   private handleAltFireStart(): void {
     if (this.disposed) return;
     if (this.gameMode === 'classic' || this.isRushActive) {
@@ -727,7 +756,7 @@ export class Player {
           : 'popgun';
       this.selectWeaponSlot(fallback);
     }
-    if (this.fizzPressure > 0) {
+    if (this.canAffordRailgun()) {
       this.isChargingRailgun = true;
       this.isInfraredActive = true;
       this.railgunCharge = Math.max(this.railgunCharge, 0.05);
@@ -759,8 +788,16 @@ export class Player {
   }
 
   private fireRailgun(): void {
-    this.fizzPressure = 0;
-    this.hasCork = false;
+    if (!this.canAffordRailgun()) {
+      this.isChargingRailgun = false;
+      this.isInfraredActive = false;
+      this.railgunCharge = 0;
+      return;
+    }
+    const railCost =
+      this.bottomlessFizzTimer > 0 ? 0 : GameConfig.combat.railgunFizzCost;
+    this.fizzPressure = Math.max(0, this.fizzPressure - railCost);
+    this.hasCork = this.fizzPressure > 0;
     this.isChargingRailgun = false;
     this.isInfraredActive = false;
     this.railgunCharge = 0;
@@ -777,8 +814,12 @@ export class Player {
       this.legacyOnFireCork(this.tmpOrigin.clone(), this.tmpDir.clone());
     }
 
-    // Zero IN_FLIGHT dead-clicks: immediately enter Toothpick Overdrive while cork ricochets 5x
-    this.enterOverdrive();
+    if (this.fizzPressure <= 0) {
+      // Zero IN_FLIGHT dead-clicks: immediately enter Toothpick Overdrive when tank hits 0
+      this.enterOverdrive();
+    } else {
+      this.updateWeaponVisibility();
+    }
   }
 
   public tryShoot(): boolean {
@@ -853,8 +894,12 @@ export class Player {
     }
 
     // Survival Mode: Dual-Function Champagne Popgun (hold RMB to aim/charge, click LMB to fire Railgun)
-    if (this.isChargingRailgun || this.input.isRightMouseDown()) {
-      if (this.isChargingRailgun && this.railgunCharge >= GameConfig.combat.railgunMinCharge) {
+    if (this.isChargingRailgun || (this.input.isRightMouseDown() && this.canAffordRailgun())) {
+      if (
+        this.isChargingRailgun &&
+        this.railgunCharge >= GameConfig.combat.railgunMinCharge &&
+        this.canAffordRailgun()
+      ) {
         this.fireRailgun();
         return true;
       }
@@ -1321,15 +1366,16 @@ export class Player {
       }
     }
 
-    // Weapon slot switching (Digit1..Digit7 for unlocked slots, Q for shiv toggle, mouse wheel cycles unlocked slots)
+    // Compact 4-slot arcade switching ([1]..[3] guns, [4]/[Q] Shiv; wheel cycles guns only)
+    const loadoutSlots = this.getLoadoutSlots();
     if (this.input.consumeKeyPress('Digit1')) {
-      this.selectWeaponSlot('popgun');
+      this.selectWeaponSlot(loadoutSlots[0]);
     } else if (this.input.consumeKeyPress('Digit2')) {
-      this.selectWeaponSlot('scatter');
+      this.selectWeaponSlot(loadoutSlots[1]);
     } else if (this.input.consumeKeyPress('Digit3')) {
-      this.selectWeaponSlot('seltzer');
+      this.selectWeaponSlot(loadoutSlots[2]);
     } else if (this.input.consumeKeyPress('Digit4')) {
-      this.selectWeaponSlot('glacier');
+      this.toggleWeaponSlot();
     } else if (this.input.consumeKeyPress('Digit5')) {
       this.selectWeaponSlot('prism');
     } else if (this.input.consumeKeyPress('Digit6')) {
@@ -1346,7 +1392,7 @@ export class Player {
     }
 
     // Railgun charge progression + Prada Infrared + instant melee shortcut (F / V / E / Middle Mouse)
-    if (this.gameMode === 'survival' && !this.isRushActive && this.fizzPressure > 0) {
+    if (this.gameMode === 'survival' && !this.isRushActive && this.canAffordRailgun()) {
       if (this.input.isRightMouseDown()) {
         if (this.weaponSlot === 'shiv') {
           const fallback =

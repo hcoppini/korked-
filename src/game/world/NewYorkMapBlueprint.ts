@@ -52,8 +52,8 @@ const NEW_YORK_TILES: readonly (readonly GridTileCode[])[] = [
   /* 3 */ [D,  C,  C,  T,  C,  C,  C,  C,  C,  C,  D,  D,  D,  C,  C,  C,  C,  H,  C,  C,  C,  C,  D],
   /* 4 */ [D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  S,  S,  S,  C,  C,  C,  C,  C,  C,  C,  C,  C,  D],
   /* 5 */ [D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  S,  S,  S,  C,  C,  C,  H,  C,  C,  A,  C,  C,  D],
-  /* 6 */ [D,  C,  H,  C,  C,  C,  C,  C,  C,  C,  D,  D,  D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  D],
-  /* 7 */ [D,  C,  C,  C,  C,  C,  C,  C,  C,  V,  D,  D,  D,  V,  C,  C,  C,  C,  C,  C,  C,  C,  D],
+  /* 6 */ [D,  C,  H,  C,  C,  C,  H,  C,  C,  C,  D,  D,  D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  D],
+  /* 7 */ [D,  C,  C,  C,  C,  C,  C,  C,  C,  V,  D,  D,  D,  V,  C,  C,  M,  C,  C,  C,  C,  C,  D],
   /* 8 */ [D,  C,  M,  C,  C,  C,  C,  C,  C,  C,  D,  D,  D,  C,  C,  C,  C,  C,  C,  M,  C,  C,  D],
   /* 9 */ [D,  C,  C,  C,  C,  C,  C,  V,  C,  C,  D,  D,  D,  C,  C,  V,  C,  C,  C,  C,  C,  C,  D],
   /*10 */ [D,  D,  D,  D,  S,  S,  D,  D,  D,  D,  D,  D,  D,  D,  D,  D,  D,  S,  S,  D,  D,  D,  D],
@@ -61,7 +61,7 @@ const NEW_YORK_TILES: readonly (readonly GridTileCode[])[] = [
   /*12 */ [D,  D,  D,  D,  S,  S,  D,  D,  D,  D,  D,  D,  D,  D,  D,  D,  D,  S,  S,  D,  D,  D,  D],
   /*13 */ [D,  C,  C,  C,  C,  C,  C,  V,  C,  C,  D,  D,  D,  C,  C,  V,  C,  C,  C,  C,  C,  C,  D],
   /*14 */ [D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  D,  D,  D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  D],
-  /*15 */ [D,  C,  C,  H,  C,  C,  C,  C,  C,  V,  D,  D,  D,  V,  C,  C,  C,  C,  C,  C,  C,  C,  D],
+  /*15 */ [D,  C,  C,  H,  C,  C,  M,  C,  C,  V,  D,  D,  D,  V,  C,  H,  C,  C,  C,  C,  C,  C,  D],
   /*16 */ [D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  D,  D,  D,  C,  C,  C,  P,  P,  P,  C,  C,  C,  D],
   /*17 */ [D,  C,  C,  C,  K,  C,  C,  C,  C,  C,  S,  S,  S,  C,  C,  C,  P,  P,  P,  C,  C,  C,  D],
   /*18 */ [D,  C,  C,  C,  C,  C,  C,  C,  C,  C,  S,  S,  S,  C,  C,  C,  P,  P,  P,  C,  C,  C,  D],
@@ -95,6 +95,12 @@ const NEW_YORK_PROPS: readonly WorldPropPlacement[] = [
   { id: 'ny_keg_sw_bodega', kind: 'fizz_cooler', gx: 6, gz: 17, y: 0.0 },
   { id: 'ny_keg_se_penthouse', kind: 'fizz_cooler', gx: 19, gz: 15, y: 0.0 },
   { id: 'ny_keg_se_canyon', kind: 'fizz_cooler', gx: 14, gz: 17, y: 0.0 },
+
+  // 4 Skybridge Chokepoint & Rooftop Center Chain-Detonation Kegs (~5.16m pairs)
+  { id: 'ny_keg_nw_center', kind: 'fizz_cooler', gx: 6, gz: 5, y: 0.0 },
+  { id: 'ny_keg_ne_choke', kind: 'fizz_cooler', gx: 15, gz: 5, y: 0.0 },
+  { id: 'ny_keg_sw_choke', kind: 'fizz_cooler', gx: 7, gz: 18, y: 0.0 },
+  { id: 'ny_keg_se_choke', kind: 'fizz_cooler', gx: 18, gz: 14, y: 0.0 },
 ];
 
 export const NEW_YORK_MAP_BLUEPRINT: WorldGridBlueprint = {

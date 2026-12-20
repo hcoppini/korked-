@@ -461,44 +461,85 @@ export class ParticleSystem implements IParticleSystem {
     if (this.disposed || !Number.isFinite(count) || count <= 0) return;
 
     const palette = GameConfig.colors.featherColors;
+    const popPalette = [0xffd32a, 0xff8a5b, 0x38bdf8, 0xfff3c4];
     const n = Math.min(Math.floor(count), this.maxParticles);
 
     for (let i = 0; i < n; i++) {
       const slot = this.allocateSlot();
       const angle = Math.random() * Math.PI * 2;
-      const horizSpeed = 2.5 + Math.random() * 3.0;
+      const horizSpeed = 3.4 + Math.random() * 4.8;
 
       slot.active = true;
       slot.kind = PARTICLE_KIND.FEATHER;
       slot.age = 0;
-      slot.maxLife = 0.9 + Math.random() * 0.45;
-      slot.px = position.x + (Math.random() - 0.5) * 0.22;
-      slot.py = position.y + (Math.random() - 0.5) * 0.22;
-      slot.pz = position.z + (Math.random() - 0.5) * 0.22;
+      slot.maxLife = 0.95 + Math.random() * 0.5;
+      slot.px = position.x + (Math.random() - 0.5) * 0.28;
+      slot.py = position.y + (Math.random() - 0.5) * 0.28;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.28;
       slot.vx = Math.cos(angle) * horizSpeed;
-      slot.vy = 2.2 + Math.random() * 2.6;
+      slot.vy = 3.0 + Math.random() * 4.0;
       slot.vz = Math.sin(angle) * horizSpeed;
       slot.rx = Math.random() * Math.PI * 2;
       slot.ry = Math.random() * Math.PI * 2;
       slot.rz = Math.random() * Math.PI * 2;
-      slot.avx = (Math.random() - 0.5) * 5.0;
-      slot.avy = (Math.random() - 0.5) * 6.0;
-      slot.avz = (Math.random() - 0.5) * 5.0;
-      const s = 0.85 + Math.random() * 0.55;
+      slot.avx = (Math.random() - 0.5) * 6.5;
+      slot.avy = (Math.random() - 0.5) * 7.5;
+      slot.avz = (Math.random() - 0.5) * 6.5;
+      const s = 1.0 + Math.random() * 0.72;
       slot.baseScaleX = s;
       slot.baseScaleY = s;
       slot.baseScaleZ = s;
-      slot.drag = 3.8;
-      slot.gravity = 3.2;
+      slot.drag = 3.4;
+      slot.gravity = 2.9;
       slot.bounce = 0;
-      slot.flutterAmp = 2.6 + Math.random() * 1.6;
-      slot.flutterFreq = 7.0 + Math.random() * 4.0;
+      slot.flutterAmp = 3.0 + Math.random() * 1.9;
+      slot.flutterFreq = 7.5 + Math.random() * 4.5;
       slot.flutterPhase = Math.random() * Math.PI * 2;
 
-      if (tint !== undefined && Math.random() < 0.6) {
+      if (tint !== undefined && Math.random() < 0.65) {
         slot.colorHex = tint;
+      } else if (n >= 12 && Math.random() < 0.35) {
+        slot.colorHex = popPalette[Math.floor(Math.random() * popPalette.length)];
       } else {
         slot.colorHex = palette[Math.floor(Math.random() * palette.length)];
+      }
+    }
+
+    // Add bright gold/confetti pop sparks on kill-scale feather bursts
+    if (n >= 12) {
+      const confettiCount = Math.min(6, Math.floor(n * 0.32));
+      for (let i = 0; i < confettiCount; i++) {
+        const slot = this.allocateSlot();
+        const theta = (i / confettiCount) * Math.PI * 2 + Math.random() * 0.4;
+        const speed = 5.2 + Math.random() * 5.2;
+
+        slot.active = true;
+        slot.kind = PARTICLE_KIND.SPARK;
+        slot.age = 0;
+        slot.maxLife = 0.24 + Math.random() * 0.14;
+        slot.px = position.x + (Math.random() - 0.5) * 0.18;
+        slot.py = position.y + (Math.random() - 0.5) * 0.18;
+        slot.pz = position.z + (Math.random() - 0.5) * 0.18;
+        slot.vx = Math.cos(theta) * speed;
+        slot.vy = 2.6 + Math.random() * 3.8;
+        slot.vz = Math.sin(theta) * speed;
+        slot.rx = 0;
+        slot.ry = 0;
+        slot.rz = 0;
+        slot.avx = 0;
+        slot.avy = 0;
+        slot.avz = 0;
+        const s = 1.05 + Math.random() * 0.55;
+        slot.baseScaleX = s;
+        slot.baseScaleY = s * 1.25;
+        slot.baseScaleZ = s;
+        slot.drag = 2.5;
+        slot.gravity = 7.5;
+        slot.bounce = 0;
+        slot.flutterAmp = 0;
+        slot.flutterFreq = 0;
+        slot.flutterPhase = 0;
+        slot.colorHex = popPalette[i % popPalette.length];
       }
     }
   }
@@ -512,40 +553,44 @@ export class ParticleSystem implements IParticleSystem {
     for (let i = 0; i < n; i++) {
       const slot = this.allocateSlot();
       const angle = Math.random() * Math.PI * 2;
-      const horizSpeed = 3.2 + Math.random() * 3.6;
+      const horizSpeed = 4.0 + Math.random() * 4.8;
 
       slot.active = true;
       slot.kind = PARTICLE_KIND.CRUMB;
       slot.age = 0;
-      slot.maxLife = 0.55 + Math.random() * 0.3;
-      slot.px = position.x + (Math.random() - 0.5) * 0.14;
-      slot.py = position.y + (Math.random() - 0.5) * 0.14;
-      slot.pz = position.z + (Math.random() - 0.5) * 0.14;
+      slot.maxLife = 0.58 + Math.random() * 0.34;
+      slot.px = position.x + (Math.random() - 0.5) * 0.18;
+      slot.py = position.y + (Math.random() - 0.5) * 0.18;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.18;
       slot.vx = Math.cos(angle) * horizSpeed;
-      slot.vy = 2.0 + Math.random() * 2.5;
+      slot.vy = 2.8 + Math.random() * 3.4;
       slot.vz = Math.sin(angle) * horizSpeed;
       slot.rx = Math.random() * Math.PI * 2;
       slot.ry = Math.random() * Math.PI * 2;
       slot.rz = Math.random() * Math.PI * 2;
       const signX = Math.random() < 0.5 ? -1 : 1;
       const signY = Math.random() < 0.5 ? -1 : 1;
-      slot.avx = signX * (6.0 + Math.random() * 8.0);
-      slot.avy = signY * (6.0 + Math.random() * 8.0);
-      slot.avz = (Math.random() - 0.5) * 12.0;
-      const s = 0.7 + Math.random() * 0.65;
+      slot.avx = signX * (6.5 + Math.random() * 9.0);
+      slot.avy = signY * (6.5 + Math.random() * 9.0);
+      slot.avz = (Math.random() - 0.5) * 14.0;
+      const s = 0.85 + Math.random() * 0.72;
       slot.baseScaleX = s;
       slot.baseScaleY = s;
       slot.baseScaleZ = s;
-      slot.drag = 1.2;
-      slot.gravity = 19.0;
-      slot.bounce = 0.42;
+      slot.drag = 1.15;
+      slot.gravity = 18.5;
+      slot.bounce = 0.45;
       slot.flutterAmp = 0;
       slot.flutterFreq = 0;
       slot.flutterPhase = 0;
 
-      const shade = 0.85 + Math.random() * 0.27;
-      this._color.setHex(baseHex).multiplyScalar(shade);
-      slot.colorHex = this._color.getHex();
+      if (Math.random() < 0.25) {
+        slot.colorHex = 0xffd32a;
+      } else {
+        const shade = 0.9 + Math.random() * 0.25;
+        this._color.setHex(baseHex).multiplyScalar(shade);
+        slot.colorHex = this._color.getHex();
+      }
     }
   }
 
@@ -1095,6 +1140,176 @@ export class ParticleSystem implements IParticleSystem {
       slot.flutterFreq = 0;
       slot.flutterPhase = 0;
       slot.colorHex = goldPalette[i % goldPalette.length];
+    }
+  }
+
+  public emitKegExplosion(
+    position: THREE.Vector3,
+    blastRadius: number = 7.5
+  ): void {
+    if (this.disposed) return;
+
+    const ringPos = this._pos.set(position.x, Math.max(0.08, position.y + 0.08), position.z);
+    this.spawnRing(ringPos, 0.6, blastRadius * 1.05, 0.36, 0x34d399);
+    this.spawnRing(ringPos, 0.35, blastRadius * 0.72, 0.24, 0xffd32a);
+
+    const foamPalette = [0xffffff, 0xa7f3d0, 0x6ee7b7, 0xfef3c7];
+    const puffCount = Math.min(10, this.maxParticles);
+    for (let i = 0; i < puffCount; i++) {
+      const slot = this.allocateSlot();
+      const theta = (i / puffCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const speed = 4.2 + Math.random() * 5.2;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.PUFF;
+      slot.age = 0;
+      slot.maxLife = 0.28 + Math.random() * 0.16;
+      slot.px = position.x + (Math.random() - 0.5) * 0.35;
+      slot.py = position.y + 0.15 + Math.random() * 0.3;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.35;
+      slot.vx = Math.cos(theta) * speed;
+      slot.vy = 2.0 + Math.random() * 3.8;
+      slot.vz = Math.sin(theta) * speed;
+      slot.rx = Math.random() * Math.PI;
+      slot.ry = Math.random() * Math.PI;
+      slot.rz = Math.random() * Math.PI;
+      slot.avx = (Math.random() - 0.5) * 5.0;
+      slot.avy = (Math.random() - 0.5) * 5.0;
+      slot.avz = 0;
+      const s = 1.2 + Math.random() * 0.75;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s;
+      slot.baseScaleZ = s;
+      slot.drag = 4.6;
+      slot.gravity = -1.2;
+      slot.bounce = 0;
+      slot.flutterAmp = 0;
+      slot.flutterFreq = 0;
+      slot.flutterPhase = 0;
+      slot.colorHex = foamPalette[i % foamPalette.length];
+    }
+
+    const sparkPalette = [0xffd32a, 0x34d399, 0xff9f1a, 0xffffff, 0x38bdf8];
+    const sparkCount = Math.min(12, this.maxParticles);
+    for (let i = 0; i < sparkCount; i++) {
+      const slot = this.allocateSlot();
+      const theta = (i / sparkCount) * Math.PI * 2 + Math.random() * 0.3;
+      const elev = 0.1 + Math.random() * 0.95;
+      const speed = 7.5 + Math.random() * 8.0;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.SPARK;
+      slot.age = 0;
+      slot.maxLife = 0.24 + Math.random() * 0.16;
+      slot.px = position.x + (Math.random() - 0.5) * 0.2;
+      slot.py = position.y + 0.12 + Math.random() * 0.2;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.2;
+      slot.vx = Math.cos(theta) * Math.cos(elev) * speed;
+      slot.vy = Math.sin(elev) * speed + 2.4;
+      slot.vz = Math.sin(theta) * Math.cos(elev) * speed;
+      slot.rx = 0;
+      slot.ry = 0;
+      slot.rz = 0;
+      slot.avx = 0;
+      slot.avy = 0;
+      slot.avz = 0;
+      const s = 1.15 + Math.random() * 0.65;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s * 1.35;
+      slot.baseScaleZ = s;
+      slot.drag = 2.4;
+      slot.gravity = 9.5;
+      slot.bounce = 0;
+      slot.flutterAmp = 0;
+      slot.flutterFreq = 0;
+      slot.flutterPhase = 0;
+      slot.colorHex = sparkPalette[i % sparkPalette.length];
+    }
+
+    this.emitBreadcrumbBurst(position, 6);
+  }
+
+  public emitFizzPopShockwave(
+    position: THREE.Vector3,
+    radius: number = 4.5
+  ): void {
+    if (this.disposed) return;
+
+    const ringPos = this._pos.set(position.x, Math.max(0.08, position.y + 0.08), position.z);
+    this.spawnRing(ringPos, 0.45, radius * 1.08, 0.3, 0xffd32a);
+    this.spawnRing(ringPos, 0.28, radius * 0.78, 0.22, 0x38bdf8);
+
+    const foamPalette = [0xffffff, 0xfff3c4, 0xbae6fd, 0xfde68a];
+    const puffCount = Math.min(8, this.maxParticles);
+    for (let i = 0; i < puffCount; i++) {
+      const slot = this.allocateSlot();
+      const theta = (i / puffCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const speed = 4.5 + Math.random() * 4.5;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.PUFF;
+      slot.age = 0;
+      slot.maxLife = 0.22 + Math.random() * 0.14;
+      slot.px = position.x + (Math.random() - 0.5) * 0.22;
+      slot.py = position.y + (Math.random() - 0.5) * 0.22;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.22;
+      slot.vx = Math.cos(theta) * speed;
+      slot.vy = 1.4 + Math.random() * 2.8;
+      slot.vz = Math.sin(theta) * speed;
+      slot.rx = Math.random() * Math.PI;
+      slot.ry = Math.random() * Math.PI;
+      slot.rz = 0;
+      slot.avx = (Math.random() - 0.5) * 5.0;
+      slot.avy = (Math.random() - 0.5) * 5.0;
+      slot.avz = 0;
+      const s = 1.05 + Math.random() * 0.6;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s;
+      slot.baseScaleZ = s;
+      slot.drag = 5.0;
+      slot.gravity = -0.8;
+      slot.bounce = 0;
+      slot.flutterAmp = 0;
+      slot.flutterFreq = 0;
+      slot.flutterPhase = 0;
+      slot.colorHex = foamPalette[i % foamPalette.length];
+    }
+
+    const confettiPalette = [0xffd32a, 0x00f5ff, 0xff5e7e, 0x34d399, 0xffffff];
+    const sparkCount = Math.min(12, this.maxParticles);
+    for (let i = 0; i < sparkCount; i++) {
+      const slot = this.allocateSlot();
+      const theta = (i / sparkCount) * Math.PI * 2 + Math.random() * 0.25;
+      const elev = -0.1 + Math.random() * 1.1;
+      const speed = 6.5 + Math.random() * 6.5;
+
+      slot.active = true;
+      slot.kind = PARTICLE_KIND.SPARK;
+      slot.age = 0;
+      slot.maxLife = 0.22 + Math.random() * 0.14;
+      slot.px = position.x + (Math.random() - 0.5) * 0.16;
+      slot.py = position.y + (Math.random() - 0.5) * 0.16;
+      slot.pz = position.z + (Math.random() - 0.5) * 0.16;
+      slot.vx = Math.cos(theta) * Math.cos(elev) * speed;
+      slot.vy = Math.sin(elev) * speed + 1.8;
+      slot.vz = Math.sin(theta) * Math.cos(elev) * speed;
+      slot.rx = 0;
+      slot.ry = 0;
+      slot.rz = 0;
+      slot.avx = 0;
+      slot.avy = 0;
+      slot.avz = 0;
+      const s = 1.05 + Math.random() * 0.55;
+      slot.baseScaleX = s;
+      slot.baseScaleY = s * 1.3;
+      slot.baseScaleZ = s;
+      slot.drag = 2.6;
+      slot.gravity = 7.5;
+      slot.bounce = 0;
+      slot.flutterAmp = 0;
+      slot.flutterFreq = 0;
+      slot.flutterPhase = 0;
+      slot.colorHex = confettiPalette[i % confettiPalette.length];
     }
   }
 

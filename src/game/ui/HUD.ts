@@ -143,77 +143,7 @@ export interface DamagePopupOptions {
   isFreeze?: boolean;
 }
 
-interface WeaponWheelSlotMeta {
-  slot: WeaponSlot;
-  keyLabel: string;
-  name: string;
-  tagline: string;
-  lockHint: string;
-  accent: string;
-}
-
-const WEAPON_WHEEL_SLOTS: readonly WeaponWheelSlotMeta[] = [
-  {
-    slot: 'popgun',
-    keyLabel: '[1]',
-    name: 'POPGUN',
-    tagline: 'SNAP-POP & RAILGUN',
-    lockHint: 'STARTER',
-    accent: '#ffd24c',
-  },
-  {
-    slot: 'scatter',
-    keyLabel: '[2]',
-    name: 'FIZZ SCATTER',
-    tagline: '6-PELLET SHRAPNEL CONE',
-    lockHint: 'STARTER',
-    accent: '#f97316',
-  },
-  {
-    slot: 'seltzer',
-    keyLabel: '[3]',
-    name: 'BURST SELTZER',
-    tagline: '3-ROUND HIGH-VEL BOLT',
-    lockHint: 'STARTER',
-    accent: '#34d399',
-  },
-  {
-    slot: 'glacier',
-    keyLabel: '[4]',
-    name: 'GLACIER ICE',
-    tagline: 'CRYO FREEZE + SHATTER',
-    lockHint: 'DEFEAT ICE PIGEON',
-    accent: '#38bdf8',
-  },
-  {
-    slot: 'prism',
-    keyLabel: '[5]',
-    name: 'NICOBAR PRISM',
-    tagline: 'REBOUND PRISM SPLITTER',
-    lockHint: 'DEFEAT NICOBAR',
-    accent: '#e879f9',
-  },
-  {
-    slot: 'archangel',
-    keyLabel: '[6]',
-    name: 'ARCHANGEL HALO',
-    tagline: 'CHAINING DIVINE BEAM',
-    lockHint: 'DEFEAT ARCHANGEL',
-    accent: '#fde047',
-  },
-  {
-    slot: 'shiv',
-    keyLabel: '[7]',
-    name: 'TOOTHPICK SHIV',
-    tagline: '+20% SPD • PARRY & LUNGE',
-    lockHint: 'ALWAYS EQUIPPED',
-    accent: '#fb7185',
-  },
-] as const;
-
 const MAX_DAMAGE_POPUPS = 28;
-const WHEEL_CENTER_DEADZONE_PX = 18;
-const WHEEL_CURSOR_CLAMP_PX = 145;
 
 const MAX_STRAGGLER_PIPS = 3;
 
@@ -366,7 +296,7 @@ svg.reticle-arcs > path,
   transition: width 0.06s linear, background-color 0.12s ease;
 }
 
-/* Remaining cork ammo strip directly above the bottom-left health/feathers bar */
+/* Remaining cork ammo / fizz 4-pip gauge directly above the bottom-left health card */
 #bottom-left-hud {
   overflow: visible !important;
 }
@@ -374,14 +304,26 @@ svg.reticle-arcs > path,
 #cork-ammo-strip {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 7px);
+  bottom: calc(100% + 8px);
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 8px;
-  background: rgba(15, 13, 12, 0.78);
-  border-left: 3px solid #ffd32a;
+  padding: 4px 9px;
+  background: rgba(12, 11, 10, 0.88);
+  border: 1px solid rgba(253, 246, 233, 0.16);
+  border-left: 3px solid #34d399;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   pointer-events: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+#cork-ammo-strip.rail-ready {
+  border-left-color: #ffd32a;
+  border-color: rgba(255, 211, 42, 0.34);
+  box-shadow:
+    0 0 14px rgba(255, 211, 42, 0.28),
+    0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
 .cork-pip {
@@ -393,25 +335,49 @@ svg.reticle-arcs > path,
   transition: transform 0.12s ease, opacity 0.12s ease, filter 0.12s ease;
 }
 
+.cork-pip.loaded {
+  filter: drop-shadow(0 0 4px rgba(255, 211, 42, 0.6));
+}
+
 .cork-pip.spent {
-  opacity: 0.2;
-  transform: scale(0.84);
-  filter: grayscale(0.8);
+  opacity: 0.18;
+  transform: scale(0.82);
+  filter: grayscale(0.9);
 }
 
 .cork-pip.rush {
-  filter: drop-shadow(0 0 4px rgba(255, 211, 42, 0.85));
-  transform: scale(1.06);
+  filter: drop-shadow(0 0 6px rgba(255, 211, 42, 0.95));
+  transform: scale(1.08);
 }
 
 .cork-ammo-tag {
   font-family: var(--font-mono, monospace);
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.08em;
   color: #fdf6e9;
   margin-left: 3px;
-  opacity: 0.85;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.cork-rail-badge {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(255, 211, 42, 0.18);
+  border: 1px solid rgba(255, 211, 42, 0.72);
+  color: #ffd32a;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  line-height: 1.25;
+  text-shadow: 0 0 6px rgba(255, 211, 42, 0.55);
+  box-shadow: 0 0 8px rgba(255, 211, 42, 0.28);
+}
+
+.cork-rail-badge[hidden] {
+  display: none !important;
 }
 
 /* Subtle speed-reactive radial edge motion blur (keeps center crosshair razor-sharp) */
@@ -1125,252 +1091,6 @@ svg.reticle-arcs > path,
   }
 }
 
-/* Radial Weapon Wheel & Slow-Mo Vignette */
-.weapon-wheel-vignette {
-  position: fixed;
-  inset: 0;
-  z-index: 27;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(circle at center, rgba(15, 13, 12, 0.12) 28%, rgba(8, 10, 14, 0.62) 100%);
-  transition: opacity 0.14s ease;
-}
-
-.weapon-wheel-vignette.is-open {
-  opacity: 1;
-}
-
-.weapon-wheel-vignette.is-slowmo {
-  backdrop-filter: saturate(0.55) contrast(1.06);
-  -webkit-backdrop-filter: saturate(0.55) contrast(1.06);
-  animation: wheel-slowmo-pulse 1.5s ease-in-out infinite alternate;
-}
-
-@keyframes wheel-slowmo-pulse {
-  from {
-    box-shadow: inset 0 0 70px rgba(56, 232, 255, 0.16), inset 0 0 120px rgba(255, 210, 76, 0.12);
-  }
-  to {
-    box-shadow: inset 0 0 110px rgba(56, 232, 255, 0.32), inset 0 0 160px rgba(255, 210, 76, 0.22);
-  }
-}
-
-.weapon-wheel-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 28;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.weapon-wheel-overlay[hidden],
-.weapon-wheel-vignette[hidden] {
-  display: none !important;
-}
-
-.weapon-wheel-container {
-  position: relative;
-  width: min(74vmin, 430px);
-  height: min(74vmin, 430px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: weapon-wheel-pop 0.14s cubic-bezier(0.2, 1.15, 0.35, 1) forwards;
-}
-
-@keyframes weapon-wheel-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.88);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.weapon-wheel-svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.6));
-}
-
-.ww-wedge {
-  transition: transform 0.08s ease, opacity 0.1s ease;
-  transform-origin: 215px 215px;
-}
-
-.ww-wedge-path {
-  fill: rgba(16, 14, 13, 0.86);
-  stroke: rgba(253, 246, 233, 0.22);
-  stroke-width: 1.5;
-  transition: fill 0.08s ease, stroke 0.08s ease, stroke-width 0.08s ease;
-}
-
-.ww-wedge.is-active .ww-wedge-path {
-  fill: rgba(34, 28, 20, 0.92);
-  stroke: var(--ww-accent, #ffd24c);
-  stroke-width: 2.2;
-}
-
-.ww-wedge.is-hovered {
-  transform: scale(1.045);
-}
-
-.ww-wedge.is-hovered .ww-wedge-path {
-  fill: rgba(28, 25, 22, 0.96);
-  stroke: var(--ww-accent, #ffd24c);
-  stroke-width: 3;
-  filter: drop-shadow(0 0 10px var(--ww-accent, #ffd24c));
-}
-
-.ww-wedge.is-locked .ww-wedge-path {
-  fill: rgba(12, 11, 11, 0.62);
-  stroke: rgba(148, 163, 184, 0.18);
-  stroke-dasharray: 4 3;
-}
-
-.ww-wedge.is-locked.is-hovered {
-  transform: scale(1.015);
-}
-
-.ww-wedge.is-locked.is-hovered .ww-wedge-path {
-  fill: rgba(20, 18, 18, 0.78);
-  stroke: rgba(148, 163, 184, 0.5);
-  stroke-width: 2;
-  filter: none;
-}
-
-.ww-wedge-key {
-  font-family: var(--font-mono, monospace);
-  font-size: 10px;
-  font-weight: 800;
-  fill: rgba(253, 246, 233, 0.65);
-  text-anchor: middle;
-}
-
-.ww-wedge-label {
-  font-family: var(--font-display, sans-serif);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  fill: #fdf6e9;
-  text-anchor: middle;
-}
-
-.ww-wedge.is-hovered .ww-wedge-label,
-.ww-wedge.is-active .ww-wedge-label {
-  fill: var(--ww-accent, #ffd24c);
-}
-
-.ww-wedge.is-locked .ww-wedge-key,
-.ww-wedge.is-locked .ww-wedge-label {
-  fill: rgba(148, 163, 184, 0.45);
-}
-
-.ww-wedge-lock {
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  font-weight: 800;
-  fill: rgba(148, 163, 184, 0.65);
-  text-anchor: middle;
-}
-
-.ww-center-hub {
-  position: absolute;
-  width: 146px;
-  height: 146px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(22, 18, 15, 0.96), rgba(11, 10, 9, 0.98));
-  border: 2px solid var(--ww-hub-accent, #ffd24c);
-  box-shadow:
-    0 0 24px rgba(0, 0, 0, 0.75),
-    inset 0 0 18px rgba(255, 210, 76, 0.12);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 12px;
-  gap: 3px;
-}
-
-.ww-hub-key {
-  font-family: var(--font-mono, monospace);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: var(--ww-hub-accent, #ffd24c);
-}
-
-.ww-hub-name {
-  font-family: var(--font-display, sans-serif);
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  line-height: 1.05;
-  color: #fdf6e9;
-  text-transform: uppercase;
-}
-
-.ww-hub-tagline {
-  font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1.2;
-  color: rgba(253, 246, 233, 0.76);
-  text-transform: uppercase;
-}
-
-.ww-hub-slowmo {
-  margin-top: 2px;
-  padding: 1px 6px;
-  background: rgba(56, 232, 255, 0.16);
-  border: 1px solid rgba(56, 232, 255, 0.55);
-  color: #38e8ff;
-  font-family: var(--font-mono, monospace);
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-}
-
-.ww-cursor-dot {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #fdf6e9;
-  border: 2px solid #0f0d0c;
-  box-shadow: 0 0 10px rgba(255, 210, 76, 0.9);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
-.stance-active-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 4px;
-  padding: 1px 6px;
-  background: rgba(255, 211, 42, 0.16);
-  border: 1px solid rgba(255, 211, 42, 0.65);
-  color: #ffd32a;
-  font-family: var(--font-mono, monospace);
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.stance-active-badge[hidden] {
-  display: none !important;
-}
 `;
 
 export interface WaveMutatorHudInfo {
@@ -1489,12 +1209,13 @@ export class HUD {
   private bossRewardNextEl: HTMLElement | null = null;
   private bossRewardProgressFillEl: HTMLElement | null = null;
 
+  private perkSlotsHudEl: HTMLElement | null;
   private perkSlotEls: HTMLElement[] = [];
 
   private weaponStanceHudEl: HTMLElement | null;
   private stancePopgunEl: HTMLElement | null;
-  private stanceGlacierEl: HTMLElement | null;
-  private stancePrismEl: HTMLElement | null;
+  private stanceScatterEl: HTMLElement | null;
+  private stanceSeltzerEl: HTMLElement | null;
   private stanceShivEl: HTMLElement | null;
   private quickShivPillEl: HTMLElement | null;
 
@@ -1522,28 +1243,10 @@ export class HUD {
   private infraredVignette: HTMLElement | null;
   private staminaBarEl: HTMLElement | null = null;
   private staminaFillEl: HTMLElement | null = null;
+  private corkStripEl: HTMLElement | null = null;
   private corkPipEls: HTMLElement[] = [];
   private corkTagEl: HTMLElement | null = null;
-  private stanceActiveBadgeEl: HTMLElement | null = null;
-
-  private weaponWheelVignetteEl: HTMLElement | null = null;
-  private weaponWheelOverlayEl: HTMLElement | null = null;
-  private weaponWheelWedgeEls: SVGGElement[] = [];
-  private weaponWheelHubEl: HTMLElement | null = null;
-  private weaponWheelHubKeyEl: HTMLElement | null = null;
-  private weaponWheelHubNameEl: HTMLElement | null = null;
-  private weaponWheelHubTaglineEl: HTMLElement | null = null;
-  private weaponWheelSlowMoTagEl: HTMLElement | null = null;
-  private weaponWheelCursorDotEl: HTMLElement | null = null;
-
-  private weaponWheelOpen: boolean = false;
-  private weaponWheelIsSlowMo: boolean = false;
-  private weaponWheelUnlocked: Set<WeaponSlot> = new Set();
-  private weaponWheelActiveSlot: WeaponSlot = 'popgun';
-  private weaponWheelHoveredSlot: WeaponSlot | null = null;
-  private weaponWheelHoveredIndex: number = -1;
-  private weaponWheelCursorX: number = 0;
-  private weaponWheelCursorY: number = 0;
+  private corkRailBadgeEl: HTMLElement | null = null;
 
   private damagePopupLayerEl: HTMLElement | null = null;
   private damagePopupPool: HTMLElement[] = [];
@@ -1659,14 +1362,15 @@ export class HUD {
     this.bossIntroNameEl = document.getElementById('boss-intro-name');
     this.bossIntroSubtitleEl = document.getElementById('boss-intro-subtitle');
 
+    this.perkSlotsHudEl = document.getElementById('perk-slots-hud');
     this.perkSlotEls = Array.from(
       document.querySelectorAll<HTMLElement>('#perk-slots-hud .perk-hud-slot')
     );
 
     this.weaponStanceHudEl = document.getElementById('weapon-stance-hud');
     this.stancePopgunEl = document.getElementById('stance-popgun');
-    this.stanceGlacierEl = document.getElementById('stance-glacier');
-    this.stancePrismEl = document.getElementById('stance-prism');
+    this.stanceScatterEl = document.getElementById('stance-scatter');
+    this.stanceSeltzerEl = document.getElementById('stance-seltzer');
     this.stanceShivEl = document.getElementById('stance-shiv');
     this.quickShivPillEl = document.getElementById('quick-shiv-pill');
 
@@ -1960,161 +1664,10 @@ export class HUD {
       this.hudOverlay.appendChild(popupLayer);
       this.damagePopupLayerEl = popupLayer;
     }
-
-    // Active weapon pill inside bottom-right weapon stance bar
-    if (this.weaponStanceHudEl && !document.getElementById('stance-active-badge')) {
-      const stanceRow = this.weaponStanceHudEl.querySelector('.stance-row');
-      if (stanceRow) {
-        const badge = document.createElement('span');
-        badge.id = 'stance-active-badge';
-        badge.className = 'stance-active-badge';
-        badge.hidden = true;
-        stanceRow.appendChild(badge);
-        this.stanceActiveBadgeEl = badge;
-      }
-    }
-
-    this.mountWeaponWheelElements();
   }
 
-  private mountWeaponWheelElements(): void {
-    if (typeof document === 'undefined' || !this.hudOverlay) return;
-
-    if (!document.getElementById('weapon-wheel-vignette')) {
-      const vignette = document.createElement('div');
-      vignette.id = 'weapon-wheel-vignette';
-      vignette.className = 'weapon-wheel-vignette';
-      vignette.hidden = true;
-      vignette.setAttribute('aria-hidden', 'true');
-      this.hudOverlay.appendChild(vignette);
-      this.weaponWheelVignetteEl = vignette;
-    } else {
-      this.weaponWheelVignetteEl = document.getElementById('weapon-wheel-vignette');
-    }
-
-    const existingWheel = document.getElementById('weapon-wheel-overlay');
-    if (existingWheel) {
-      this.weaponWheelOverlayEl = existingWheel;
-      return;
-    }
-
-    const overlay = document.createElement('div');
-    overlay.id = 'weapon-wheel-overlay';
-    overlay.className = 'weapon-wheel-overlay';
-    overlay.hidden = true;
-    overlay.setAttribute('aria-hidden', 'true');
-
-    const container = document.createElement('div');
-    container.className = 'weapon-wheel-container';
-
-    const svgNs = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNs, 'svg');
-    svg.setAttribute('viewBox', '0 0 430 430');
-    svg.setAttribute('class', 'weapon-wheel-svg');
-
-    const cx = 215;
-    const cy = 215;
-    const rIn = 82;
-    const rOut = 194;
-    const rText = 139;
-    const count = WEAPON_WHEEL_SLOTS.length;
-    const sector = (Math.PI * 2) / count;
-    const gap = 0.036;
-
-    this.weaponWheelWedgeEls = [];
-
-    for (let i = 0; i < count; i++) {
-      const meta = WEAPON_WHEEL_SLOTS[i];
-      const centerAngle = -Math.PI / 2 + i * sector;
-      const a0 = centerAngle - sector * 0.5 + gap * 0.5;
-      const a1 = centerAngle + sector * 0.5 - gap * 0.5;
-
-      const x0Out = cx + rOut * Math.cos(a0);
-      const y0Out = cy + rOut * Math.sin(a0);
-      const x1Out = cx + rOut * Math.cos(a1);
-      const y1Out = cy + rOut * Math.sin(a1);
-      const x1In = cx + rIn * Math.cos(a1);
-      const y1In = cy + rIn * Math.sin(a1);
-      const x0In = cx + rIn * Math.cos(a0);
-      const y0In = cy + rIn * Math.sin(a0);
-
-      const d = [
-        `M ${x0Out.toFixed(2)} ${y0Out.toFixed(2)}`,
-        `A ${rOut} ${rOut} 0 0 1 ${x1Out.toFixed(2)} ${y1Out.toFixed(2)}`,
-        `L ${x1In.toFixed(2)} ${y1In.toFixed(2)}`,
-        `A ${rIn} ${rIn} 0 0 0 ${x0In.toFixed(2)} ${y0In.toFixed(2)}`,
-        'Z',
-      ].join(' ');
-
-      const g = document.createElementNS(svgNs, 'g');
-      g.setAttribute('class', 'ww-wedge');
-      g.dataset.slot = meta.slot;
-      g.style.setProperty('--ww-accent', meta.accent);
-
-      const path = document.createElementNS(svgNs, 'path');
-      path.setAttribute('class', 'ww-wedge-path');
-      path.setAttribute('d', d);
-
-      const tx = cx + rText * Math.cos(centerAngle);
-      const ty = cy + rText * Math.sin(centerAngle);
-
-      const keyText = document.createElementNS(svgNs, 'text');
-      keyText.setAttribute('class', 'ww-wedge-key');
-      keyText.setAttribute('x', tx.toFixed(1));
-      keyText.setAttribute('y', (ty - 10).toFixed(1));
-      keyText.textContent = meta.keyLabel;
-
-      const labelText = document.createElementNS(svgNs, 'text');
-      labelText.setAttribute('class', 'ww-wedge-label');
-      labelText.setAttribute('x', tx.toFixed(1));
-      labelText.setAttribute('y', (ty + 5).toFixed(1));
-      labelText.textContent = meta.name.split(' ').slice(-1)[0];
-
-      const lockText = document.createElementNS(svgNs, 'text');
-      lockText.setAttribute('class', 'ww-wedge-lock');
-      lockText.setAttribute('x', tx.toFixed(1));
-      lockText.setAttribute('y', (ty + 19).toFixed(1));
-      lockText.textContent = 'LOCKED';
-      lockText.setAttribute('visibility', 'hidden');
-
-      g.append(path, keyText, labelText, lockText);
-      svg.appendChild(g);
-      this.weaponWheelWedgeEls.push(g);
-    }
-
-    const hub = document.createElement('div');
-    hub.className = 'ww-center-hub';
-
-    const hubKey = document.createElement('div');
-    hubKey.className = 'ww-hub-key';
-
-    const hubName = document.createElement('div');
-    hubName.className = 'ww-hub-name';
-
-    const hubTagline = document.createElement('div');
-    hubTagline.className = 'ww-hub-tagline';
-
-    const slowMoTag = document.createElement('div');
-    slowMoTag.className = 'ww-hub-slowmo';
-    slowMoTag.textContent = '0.22x SLOW-MO';
-    slowMoTag.hidden = true;
-
-    hub.append(hubKey, hubName, hubTagline, slowMoTag);
-
-    const cursorDot = document.createElement('div');
-    cursorDot.className = 'ww-cursor-dot';
-
-    container.append(svg, hub, cursorDot);
-    overlay.appendChild(container);
-    this.hudOverlay.appendChild(overlay);
-
-    this.weaponWheelOverlayEl = overlay;
-    this.weaponWheelHubEl = hub;
-    this.weaponWheelHubKeyEl = hubKey;
-    this.weaponWheelHubNameEl = hubName;
-    this.weaponWheelHubTaglineEl = hubTagline;
-    this.weaponWheelSlowMoTagEl = slowMoTag;
-    this.weaponWheelCursorDotEl = cursorDot;
+  public mountWeaponWheelElements(): void {
+    // Weapon wheel removed in Phase 3; kept as a no-op for compatibility.
   }
 
   private detectTouchDevice(): boolean {
@@ -2837,16 +2390,24 @@ export class HUD {
       }
     }
 
-    // Bottom-left strip of 4 cork bullets right above the health/feathers bar
+    // Bottom-left strip of 4 cork pips right above the health/feathers bar
     if (this.corkPipEls.length > 0) {
       const loadedCorks = isRush
         ? 4
         : Math.max(0, Math.min(4, Math.ceil(fizzPressure / 25)));
+      const railReady = fizzPressure >= 50;
       for (let i = 0; i < this.corkPipEls.length; i++) {
         const pip = this.corkPipEls[i];
         const isLoaded = i < loadedCorks;
+        pip.classList.toggle('loaded', isLoaded);
         pip.classList.toggle('spent', !isLoaded);
         pip.classList.toggle('rush', isRush);
+      }
+      if (this.corkStripEl) {
+        this.corkStripEl.classList.toggle('rail-ready', railReady);
+      }
+      if (this.corkRailBadgeEl) {
+        this.corkRailBadgeEl.hidden = !railReady;
       }
       if (this.corkTagEl) {
         this.corkTagEl.textContent = isRush ? 'RUSH' : `${loadedCorks}/4`;
@@ -3545,6 +3106,23 @@ export class HUD {
     this.perkClickHandler = handler;
   }
 
+  private applyHotbarTile(
+    tileEl: HTMLElement | null,
+    resolvedSlot: WeaponSlot,
+    label: string,
+    isActive: boolean,
+    isEvolved: boolean
+  ): void {
+    if (!tileEl) return;
+    tileEl.dataset.slot = resolvedSlot;
+    tileEl.classList.toggle('active', isActive);
+    tileEl.classList.toggle('is-evolved', isEvolved);
+    const nameEl = tileEl.querySelector<HTMLElement>('.hotbar-name');
+    if (nameEl && nameEl.textContent !== label) {
+      nameEl.textContent = label;
+    }
+  }
+
   public updateWeaponStance(
     slot: WeaponSlot,
     quickShivReady: boolean = true,
@@ -3555,177 +3133,68 @@ export class HUD {
       this.weaponStanceHudEl.dataset.weaponSlot = slot;
       this.weaponStanceHudEl.dataset.quickShivReady = String(quickShivReady);
     }
-    const glacierUnlocked = Boolean(unlockedBottles?.has('glacier')) || slot === 'glacier';
-    const prismUnlocked = Boolean(unlockedBottles?.has('prism')) || slot === 'prism';
 
-    this.stancePopgunEl?.classList.toggle('active', slot === 'popgun');
-    if (this.stanceGlacierEl) {
-      this.stanceGlacierEl.hidden = !glacierUnlocked;
-      this.stanceGlacierEl.classList.toggle('active', slot === 'glacier');
-    }
-    if (this.stancePrismEl) {
-      this.stancePrismEl.hidden = !prismUnlocked;
-      this.stancePrismEl.classList.toggle('active', slot === 'prism');
-    }
-    this.stanceShivEl?.classList.toggle('active', slot === 'shiv');
+    const archangelUnlocked =
+      Boolean(unlockedBottles?.has('archangel')) || slot === 'archangel';
+    const glacierUnlocked =
+      Boolean(unlockedBottles?.has('glacier')) || slot === 'glacier';
+    const prismUnlocked =
+      Boolean(unlockedBottles?.has('prism')) || slot === 'prism';
+
+    const slot1: WeaponSlot = archangelUnlocked ? 'archangel' : 'popgun';
+    const slot2: WeaponSlot = glacierUnlocked ? 'glacier' : 'scatter';
+    const slot3: WeaponSlot = prismUnlocked ? 'prism' : 'seltzer';
+
+    this.applyHotbarTile(
+      this.stancePopgunEl,
+      slot1,
+      archangelUnlocked ? 'ARCHANGEL' : 'POPGUN',
+      slot === slot1 || (slot === 'popgun' && !archangelUnlocked),
+      archangelUnlocked
+    );
+    this.applyHotbarTile(
+      this.stanceScatterEl,
+      slot2,
+      glacierUnlocked ? 'GLACIER' : 'SCATTER',
+      slot === slot2 || (slot === 'scatter' && !glacierUnlocked),
+      glacierUnlocked
+    );
+    this.applyHotbarTile(
+      this.stanceSeltzerEl,
+      slot3,
+      prismUnlocked ? 'PRISM' : 'SELTZER',
+      slot === slot3 || (slot === 'seltzer' && !prismUnlocked),
+      prismUnlocked
+    );
+    this.applyHotbarTile(
+      this.stanceShivEl,
+      'shiv',
+      'SHIV',
+      slot === 'shiv',
+      false
+    );
+
     this.quickShivPillEl?.classList.toggle('ready', quickShivReady);
-
-    if (this.stanceActiveBadgeEl) {
-      const meta = WEAPON_WHEEL_SLOTS.find((w) => w.slot === slot);
-      const showExtendedBadge =
-        slot === 'scatter' || slot === 'seltzer' || slot === 'archangel';
-      if (showExtendedBadge && meta) {
-        this.stanceActiveBadgeEl.hidden = false;
-        this.stanceActiveBadgeEl.textContent = `${meta.keyLabel} ${meta.name}`;
-        this.stanceActiveBadgeEl.style.borderColor = meta.accent;
-        this.stanceActiveBadgeEl.style.color = meta.accent;
-      } else {
-        this.stanceActiveBadgeEl.hidden = true;
-      }
-    }
   }
 
   public isWeaponWheelOpen(): boolean {
-    return this.weaponWheelOpen;
+    return false;
   }
 
   public openWeaponWheel(
-    unlockedSlots: Set<WeaponSlot>,
-    activeSlot: WeaponSlot,
-    isSlowMo: boolean
+    _unlockedSlots: Set<WeaponSlot>,
+    _activeSlot: WeaponSlot,
+    _isSlowMo: boolean
   ): void {
-    this.mountWeaponWheelElements();
-    this.weaponWheelOpen = true;
-    this.weaponWheelIsSlowMo = Boolean(isSlowMo);
-    this.weaponWheelUnlocked = new Set(unlockedSlots);
-    this.weaponWheelActiveSlot = activeSlot;
-    this.weaponWheelHoveredSlot = null;
-    this.weaponWheelHoveredIndex = -1;
-    this.weaponWheelCursorX = 0;
-    this.weaponWheelCursorY = 0;
-
-    if (this.weaponWheelOverlayEl) {
-      this.weaponWheelOverlayEl.hidden = false;
-      this.weaponWheelOverlayEl.setAttribute('aria-hidden', 'false');
-    }
-    if (this.weaponWheelVignetteEl) {
-      this.weaponWheelVignetteEl.hidden = false;
-      this.weaponWheelVignetteEl.classList.add('is-open');
-      this.weaponWheelVignetteEl.classList.toggle('is-slowmo', this.weaponWheelIsSlowMo);
-    }
-    if (this.weaponWheelSlowMoTagEl) {
-      this.weaponWheelSlowMoTagEl.hidden = !this.weaponWheelIsSlowMo;
-    }
-
-    this.refreshWeaponWheelVisuals();
+    // Weapon wheel removed in Phase 3; kept as a no-op for compatibility.
   }
 
-  public updateWeaponWheelCursor(dx: number, dy: number): WeaponSlot | null {
-    if (!this.weaponWheelOpen) return null;
-    if (Number.isFinite(dx)) {
-      this.weaponWheelCursorX += dx;
-    }
-    if (Number.isFinite(dy)) {
-      this.weaponWheelCursorY += dy;
-    }
-
-    const dist = Math.hypot(this.weaponWheelCursorX, this.weaponWheelCursorY);
-    if (dist > WHEEL_CURSOR_CLAMP_PX) {
-      const scale = WHEEL_CURSOR_CLAMP_PX / dist;
-      this.weaponWheelCursorX *= scale;
-      this.weaponWheelCursorY *= scale;
-    }
-
-    if (dist < WHEEL_CENTER_DEADZONE_PX) {
-      this.weaponWheelHoveredIndex = -1;
-      this.weaponWheelHoveredSlot = null;
-    } else {
-      const angle = Math.atan2(this.weaponWheelCursorY, this.weaponWheelCursorX);
-      const count = WEAPON_WHEEL_SLOTS.length;
-      const sector = (Math.PI * 2) / count;
-      const rel =
-        (((angle - (-Math.PI / 2) + sector * 0.5) % (Math.PI * 2)) + Math.PI * 2) %
-        (Math.PI * 2);
-      const idx = Math.floor(rel / sector) % count;
-      this.weaponWheelHoveredIndex = idx;
-      const candidate = WEAPON_WHEEL_SLOTS[idx].slot;
-      this.weaponWheelHoveredSlot = this.weaponWheelUnlocked.has(candidate)
-        ? candidate
-        : null;
-    }
-
-    this.refreshWeaponWheelVisuals();
-    return this.weaponWheelHoveredSlot;
+  public updateWeaponWheelCursor(_dx: number, _dy: number): WeaponSlot | null {
+    return null;
   }
 
   public closeWeaponWheel(): WeaponSlot | null {
-    if (!this.weaponWheelOpen) return null;
-    const selected = this.weaponWheelHoveredSlot;
-    this.weaponWheelOpen = false;
-    this.weaponWheelIsSlowMo = false;
-    this.weaponWheelHoveredSlot = null;
-    this.weaponWheelHoveredIndex = -1;
-    this.weaponWheelCursorX = 0;
-    this.weaponWheelCursorY = 0;
-
-    if (this.weaponWheelOverlayEl) {
-      this.weaponWheelOverlayEl.hidden = true;
-      this.weaponWheelOverlayEl.setAttribute('aria-hidden', 'true');
-    }
-    if (this.weaponWheelVignetteEl) {
-      this.weaponWheelVignetteEl.hidden = true;
-      this.weaponWheelVignetteEl.classList.remove('is-open', 'is-slowmo');
-    }
-    return selected;
-  }
-
-  private refreshWeaponWheelVisuals(): void {
-    for (let i = 0; i < this.weaponWheelWedgeEls.length; i++) {
-      const wedge = this.weaponWheelWedgeEls[i];
-      const meta = WEAPON_WHEEL_SLOTS[i];
-      const unlocked = this.weaponWheelUnlocked.has(meta.slot);
-      const isHovered = i === this.weaponWheelHoveredIndex;
-      const isActive = meta.slot === this.weaponWheelActiveSlot;
-
-      wedge.classList.toggle('is-locked', !unlocked);
-      wedge.classList.toggle('is-hovered', isHovered);
-      wedge.classList.toggle('is-active', isActive);
-
-      const lockEl = wedge.querySelector('.ww-wedge-lock');
-      if (lockEl) {
-        lockEl.setAttribute('visibility', unlocked ? 'hidden' : 'visible');
-      }
-    }
-
-    const displayIdx =
-      this.weaponWheelHoveredIndex >= 0
-        ? this.weaponWheelHoveredIndex
-        : WEAPON_WHEEL_SLOTS.findIndex((w) => w.slot === this.weaponWheelActiveSlot);
-    const meta = WEAPON_WHEEL_SLOTS[displayIdx >= 0 ? displayIdx : 0];
-    const displayUnlocked = this.weaponWheelUnlocked.has(meta.slot);
-
-    if (this.weaponWheelHubEl) {
-      this.weaponWheelHubEl.style.setProperty(
-        '--ww-hub-accent',
-        displayUnlocked ? meta.accent : '#64748b'
-      );
-    }
-    if (this.weaponWheelHubKeyEl) {
-      this.weaponWheelHubKeyEl.textContent = displayUnlocked
-        ? `${meta.keyLabel} ${meta.slot === this.weaponWheelActiveSlot && this.weaponWheelHoveredIndex < 0 ? 'EQUIPPED' : 'UNLOCKED'}`
-        : `${meta.keyLabel} LOCKED`;
-    }
-    if (this.weaponWheelHubNameEl) {
-      this.weaponWheelHubNameEl.textContent = meta.name;
-    }
-    if (this.weaponWheelHubTaglineEl) {
-      this.weaponWheelHubTaglineEl.textContent = displayUnlocked
-        ? meta.tagline
-        : meta.lockHint;
-    }
-    if (this.weaponWheelCursorDotEl) {
-      this.weaponWheelCursorDotEl.style.transform = `translate(calc(-50% + ${this.weaponWheelCursorX.toFixed(1)}px), calc(-50% + ${this.weaponWheelCursorY.toFixed(1)}px))`;
-    }
+    return null;
   }
 
   public updateMetaShortcuts(
@@ -3943,7 +3412,15 @@ export class HUD {
     return Boolean(this.bossRewardOverlayEl && !this.bossRewardOverlayEl.hidden);
   }
 
+  public updateEquippedPerks(perks: readonly EquippedPerk[]): void {
+    this.updatePerkSlots(perks);
+  }
+
   public updatePerkSlots(equipped: readonly EquippedPerk[]): void {
+    if (this.perkSlotsHudEl) {
+      this.perkSlotsHudEl.hidden = equipped.length === 0;
+    }
+
     for (let i = 0; i < this.perkSlotEls.length; i++) {
       const slotEl = this.perkSlotEls[i];
       if (!slotEl) continue;
@@ -3952,16 +3429,18 @@ export class HUD {
       const perk = equipped[i];
 
       if (!perk) {
+        slotEl.hidden = true;
         slotEl.classList.add('empty');
         slotEl.classList.remove('is-rank-2');
         delete slotEl.dataset.perkId;
         delete slotEl.dataset.category;
-        if (badgeEl) badgeEl.textContent = 'EMPTY';
+        if (badgeEl) badgeEl.textContent = '';
         if (rankEl) rankEl.hidden = true;
         continue;
       }
 
       const meta = FIZZ_PERK_CATALOG.find((p) => p.id === perk.id);
+      slotEl.hidden = false;
       slotEl.classList.remove('empty');
       slotEl.classList.toggle('is-rank-2', perk.rank === 2);
       slotEl.dataset.perkId = perk.id;
@@ -4443,20 +3922,21 @@ export class HUD {
       this.staminaFillEl = fill;
     }
 
-    // Mount remaining cork ammo strip directly above the bottom-left health/feathers bar
+    // Mount remaining cork ammo / 4-pip fizz gauge directly above the bottom-left health/feathers bar
     if (this.bottomLeftHudEl && !document.getElementById('cork-ammo-strip')) {
       const strip = document.createElement('div');
       strip.id = 'cork-ammo-strip';
-      strip.setAttribute('aria-label', 'Cork Ammo');
+      strip.className = 'rail-ready';
+      strip.setAttribute('aria-label', 'Fizz Cork Pips');
       const corkSvg = `<svg viewBox="0 0 12 18" width="11" height="17" aria-hidden="true">
-        <path d="M2 5 C2 2 10 2 10 5 L9.4 7.5 L2.6 7.5 Z" fill="#e8c896" stroke="#1c1510" stroke-width="1.1"/>
-        <rect x="2.6" y="7.5" width="6.8" height="2" fill="#ffd32a" stroke="#1c1510" stroke-width="0.9"/>
-        <path d="M3 9.5 L9 9.5 L8.2 16.5 L3.8 16.5 Z" fill="#c8965a" stroke="#1c1510" stroke-width="1.1"/>
+        <path d="M2 5 C2 2 10 2 10 5 L9.4 7.5 L2.6 7.5 Z" fill="#f5d59c" stroke="#14100d" stroke-width="1.1"/>
+        <rect x="2.6" y="7.5" width="6.8" height="2.2" fill="#ffd32a" stroke="#14100d" stroke-width="0.9"/>
+        <path d="M3 9.7 L9 9.7 L8.2 16.5 L3.8 16.5 Z" fill="#d9a162" stroke="#14100d" stroke-width="1.1"/>
       </svg>`;
       this.corkPipEls = [];
       for (let i = 0; i < 4; i++) {
         const pip = document.createElement('span');
-        pip.className = 'cork-pip';
+        pip.className = 'cork-pip loaded';
         pip.innerHTML = corkSvg;
         strip.appendChild(pip);
         this.corkPipEls.push(pip);
@@ -4465,7 +3945,13 @@ export class HUD {
       tag.className = 'cork-ammo-tag';
       tag.textContent = '4/4';
       strip.appendChild(tag);
+      const railBadge = document.createElement('span');
+      railBadge.className = 'cork-rail-badge';
+      railBadge.textContent = 'RMB RAIL';
+      strip.appendChild(railBadge);
+      this.corkStripEl = strip;
       this.corkTagEl = tag;
+      this.corkRailBadgeEl = railBadge;
       this.bottomLeftHudEl.appendChild(strip);
     }
   }

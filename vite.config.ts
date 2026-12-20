@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  // Use relative asset paths for Poki iframe CDN builds when POKI_BUILD=1
-  base: process.env.POKI_BUILD === '1' ? './' : '/',
+  // Use relative asset paths so builds work on Poki subpath CDN, Vercel, and local preview
+  base: './',
   server: {
     proxy: {
       '/ws': {

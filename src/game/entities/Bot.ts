@@ -531,6 +531,9 @@ export class Bot {
   private hpBarFillMat!: THREE.MeshBasicMaterial;
   private hpBarBgMesh!: THREE.Mesh;
   private hpBarFillMesh!: THREE.Mesh;
+  private hpBarTickGeo: THREE.PlaneGeometry | null = null;
+  private hpBarTickMat: THREE.MeshBasicMaterial | null = null;
+  private hpBarTickMeshes: THREE.Mesh[] = [];
   private eyeMeshes: THREE.Mesh[] = [];
   private browMeshes: THREE.Mesh[] = [];
   private wingLeftPivot!: THREE.Group;
@@ -599,19 +602,19 @@ export class Bot {
       this.hasCork = false;
       this.isRushing = false;
     } else if (this.role === 'enforcer') {
-      this.maxHp = this.isBoss ? 240 : 160;
-      this.initialFeathers = this.isBoss ? 3 : 2;
+      this.maxHp = this.isBoss ? 220 : 150;
+      this.initialFeathers = this.isBoss ? 4 : 3;
       this.hasHelmet = true;
       this.hasCork = false;
       this.isRushing = true;
     } else if (this.role === 'sniper') {
-      this.maxHp = 75;
-      this.initialFeathers = 1;
+      this.maxHp = 80;
+      this.initialFeathers = 2;
       this.hasCork = true;
       this.isRushing = false;
     } else if (this.role === 'lobber') {
-      this.maxHp = 90;
-      this.initialFeathers = 1;
+      this.maxHp = 80;
+      this.initialFeathers = 2;
       this.hasCork = true;
       this.isRushing = false;
     } else {
@@ -1094,6 +1097,28 @@ export class Bot {
     this.hpBarFillMesh.renderOrder = 13;
     this.hpBarGroup.add(this.hpBarFillMesh);
 
+    const segments = Math.max(1, Math.round(this.maxHp / 50));
+    if (segments > 1) {
+      this.hpBarTickGeo = new THREE.PlaneGeometry(0.018, 0.078);
+      this.hpBarTickMat = new THREE.MeshBasicMaterial({
+        color: 0x090d16,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      for (let i = 1; i < segments; i++) {
+        const tickMesh = new THREE.Mesh(this.hpBarTickGeo, this.hpBarTickMat);
+        tickMesh.position.set(-0.44 + (i / segments) * 0.88, 0, 0.008);
+        tickMesh.castShadow = false;
+        tickMesh.receiveShadow = false;
+        tickMesh.raycast = NOOP_RAYCAST;
+        tickMesh.renderOrder = 14;
+        this.hpBarGroup.add(tickMesh);
+        this.hpBarTickMeshes.push(tickMesh);
+      }
+    }
+
     root.add(this.hpBarGroup);
 
     return root;
@@ -1334,7 +1359,10 @@ export class Bot {
     const pierceArmor = Boolean(meta?.pierceArmor);
     const isHeadshot = Boolean(meta?.isHeadshot);
 
-    // Armored Enforcer front tin-can helmet blocks direct Snap-Pop hipfire!
+    let armorClanged = false;
+    let effectiveDamage = damage;
+
+    // Armored Enforcer front tin-can helmet softens the first direct front Snap-Pop hit, then shatters
     if (
       this.role === 'enforcer' &&
       this.hasHelmet &&
@@ -1351,18 +1379,9 @@ export class Bot {
         _botForwardXZ.normalize();
         const frontDot = _botForwardXZ.x * meta.direction.x + _botForwardXZ.z * meta.direction.z;
         if (frontDot < -0.22) {
-          this.flinchTimer = 0.16;
+          armorClanged = true;
+          effectiveDamage = damage * 0.5;
           audioSynth.playArmorClang();
-          return {
-            killed: false,
-            armorBroken: false,
-            armorClanged: true,
-            damageDealt: 0,
-            remainingHp: Math.max(0, this.hp),
-            maxHp: this.maxHp,
-            isHeadshot,
-            frozen: this.isFrozen(),
-          };
         }
       }
     }
@@ -1380,7 +1399,7 @@ export class Bot {
     }
 
     const prevHp = this.hp;
-    const targetDamage = Math.max(0, Math.round(damage));
+    const targetDamage = Math.max(0, Math.round(effectiveDamage));
     this.hp = Math.max(0, prevHp - targetDamage);
     const damageDealt = prevHp - this.hp;
 
@@ -1394,7 +1413,7 @@ export class Bot {
       return {
         killed: true,
         armorBroken,
-        armorClanged: false,
+        armorClanged,
         damageDealt,
         remainingHp: 0,
         maxHp: this.maxHp,
@@ -1415,7 +1434,7 @@ export class Bot {
     return {
       killed: false,
       armorBroken,
-      armorClanged: false,
+      armorClanged,
       damageDealt,
       remainingHp: Math.max(0, this.hp),
       maxHp: this.maxHp,
@@ -1505,6 +1524,14 @@ export class Bot {
     this.hpBarFillGeo.dispose();
     this.hpBarBgMat.dispose();
     this.hpBarFillMat.dispose();
+    for (let i = 0; i < this.hpBarTickMeshes.length; i++) {
+      this.hpBarTickMeshes[i].removeFromParent();
+    }
+    this.hpBarTickMeshes.length = 0;
+    this.hpBarTickGeo?.dispose();
+    this.hpBarTickGeo = null;
+    this.hpBarTickMat?.dispose();
+    this.hpBarTickMat = null;
     this.mesh.removeFromParent();
     this.muzzleRingMat.dispose();
   }

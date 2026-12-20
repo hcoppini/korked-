@@ -1005,6 +1005,7 @@ export class BossBot implements ProjectileTarget {
         emissiveIntensity: 0.45,
         transparent: true,
         opacity: 0.9,
+        flatShading: true,
       });
       const pillar = new THREE.Mesh(this.icePillarGeo, mat);
       const px = this.position.x + Math.cos(angle) * radius;
@@ -2097,33 +2098,6 @@ export class BossBot implements ProjectileTarget {
     return geo;
   }
 
-  private createLambertMat(
-    color: number,
-    emissive: number = 0x000000,
-    emissiveIntensity: number = 0.2,
-    transparent: boolean = false,
-    opacity: number = 1.0,
-    flatShading: boolean = false,
-    vertexColors: boolean = false
-  ): THREE.MeshLambertMaterial {
-    const material = new THREE.MeshLambertMaterial({
-      color,
-      emissive,
-      emissiveIntensity,
-      transparent,
-      opacity,
-      flatShading,
-      vertexColors,
-    });
-    this.materialRecords.push({
-      material,
-      baseColor: color,
-      baseEmissive: emissive,
-      baseEmissiveIntensity: emissiveIntensity,
-    });
-    return material;
-  }
-
   private createFacetedMat(
     color: number,
     emissive: number = 0x000000,
@@ -2281,100 +2255,208 @@ export class BossBot implements ProjectileTarget {
   }
 
   private buildBreedMesh(twinIndex: number): void {
-    const beakMat = this.createLambertMat(0xf59e0b, 0x78350f, 0.25);
-    const eyeMat = this.createLambertMat(0x111827, 0xffd32a, 0.35);
-    const legMat = this.createLambertMat(0xbe123c, 0x4c0519, 0.2);
+    const beakMat = this.createFacetedMat(0xf59e0b, 0x92400e, 0.28);
+    const eyeMat = this.createFacetedMat(0xffb703, 0xf59e0b, 1.3);
+    const legMat = this.createFacetedMat(0xbe123c, 0x4c0519, 0.22);
 
-    const legGeo = this.trackGeometry(new THREE.CylinderGeometry(0.032, 0.028, 0.42, 6));
-    const beakGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.16, 6));
+    const beakGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.18, 4));
     beakGeo.rotateX(Math.PI / 2);
-    const eyeGeo = this.trackGeometry(new THREE.SphereGeometry(0.032, 6, 6));
+    const eyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.036, 0));
 
     if (this.breed === 'jacobin') {
-      const capoMat = this.createLambertMat(0x1f2937, 0x111827, 0.25);
-      const hoodMat = this.createLambertMat(0xf8fafc, 0x94a3b8, 0.2);
-      const hoodTipMat = this.createLambertMat(0x334155, 0x1e293b, 0.2);
-      const crimsonCapeMat = this.createLambertMat(0x991b1b, 0x450a0a, 0.32);
-      const crimsonTrimMat = this.createLambertMat(0xdc2626, 0x7f1d1d, 0.35);
-      const goldChainMat = this.createLambertMat(0xfacc15, 0xca8a04, 0.45);
+      const capoPalette = [0x111827, 0x1e293b, 0x0f172a, 0x334155];
+      const capoMosaicMat = this.createFacetedMat(0xffffff, 0x0f172a, 0.22, {
+        vertexColors: true,
+      });
+      const capoMat = this.createFacetedMat(0x1e293b, 0x0f172a, 0.24);
+      const hoodMat = this.createFacetedMat(0xf8fafc, 0x94a3b8, 0.2);
+      const hoodTipMat = this.createFacetedMat(0x334155, 0x1e293b, 0.22);
+      const crimsonCapeMat = this.createFacetedMat(0x991b1b, 0x450a0a, 0.34);
+      const crimsonTrimMat = this.createFacetedMat(0xdc2626, 0x7f1d1d, 0.38);
+      const goldChainMat = this.createFacetedMat(0xfacc15, 0xca8a04, 0.52);
+      const coreGlowMat = this.createFacetedMat(0xfbbf24, 0xf59e0b, 1.25);
 
-      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.1, 0.22, 0);
-      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.1, 0.22, 0);
+      this.addArmoredTalonPair(legMat, goldChainMat, capoMat, 0.11, 0.42);
 
-      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.28, 10, 8));
-      torsoGeo.scale(0.95, 1.0, 1.3);
-      this.addBodyPart(this.visualRoot, torsoGeo, capoMat, 0, 0.6, 0);
+      // Bold faceted octahedral/angular tuxedo torso
+      const rawTorso = new THREE.IcosahedronGeometry(0.31, 0);
+      rawTorso.scale(1.02, 1.08, 1.24);
+      const torsoGeo = this.colorizeFacetedGeometry(rawTorso, capoPalette, 2.1);
+      this.addBodyPart(this.visualRoot, torsoGeo, capoMosaicMat, 0, 0.64, 0);
 
-      // Crimson velvet mafia cape draped behind shoulders
-      const capeGeo = this.trackGeometry(new THREE.BoxGeometry(0.68, 0.68, 0.055));
-      capeGeo.translate(0, -0.32, 0);
+      // Crisp ivory tuxedo breastplate + glowing gold/crimson capo tie-diamond core
+      const shirtGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.21, 0));
+      shirtGeo.scale(0.84, 1.12, 0.58);
+      this.addBodyPart(this.visualRoot, shirtGeo, hoodMat, 0, 0.68, 0.21);
+
+      const coreGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.088, 0));
+      coreGeo.scale(0.68, 1.38, 0.55);
+      this.addBodyPart(this.visualRoot, coreGeo, coreGlowMat, 0, 0.68, 0.32, true);
+
+      // Sculpted angular shoulder lapels / mantle plates
+      const shoulderGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.145, 0));
+      shoulderGeo.scale(1.25, 0.6, 1.1);
+      for (const side of [-1, 1] as const) {
+        const lapel = this.addBodyPart(
+          this.visualRoot,
+          shoulderGeo,
+          capoMat,
+          side * 0.24,
+          0.83,
+          0.06,
+          true
+        );
+        lapel.rotation.z = -side * 0.28;
+        lapel.rotation.y = side * 0.2;
+      }
+
+      // Gold-trimmed flared crimson cape draped behind shoulders
+      const capeGeo = this.trackGeometry(
+        new THREE.CylinderGeometry(0.26, 0.42, 0.76, 4, 1)
+      );
+      capeGeo.rotateY(Math.PI / 4);
+      capeGeo.scale(1.24, 1.0, 0.12);
+      capeGeo.translate(0, -0.36, 0);
       this.capeMesh = this.addBodyPart(
         this.visualRoot,
         capeGeo,
         crimsonCapeMat,
         0,
-        0.84,
-        -0.24,
+        0.86,
+        -0.22,
         true
       );
       this.capeMesh.rotation.x = 0.26;
-      const capeTrimGeo = this.trackGeometry(new THREE.BoxGeometry(0.7, 0.08, 0.065));
+
+      const capeGoldHemGeo = this.trackGeometry(new THREE.BoxGeometry(0.76, 0.07, 0.085));
       const capeTrim = this.addBodyPart(
         this.capeMesh,
-        capeTrimGeo,
-        crimsonTrimMat,
+        capeGoldHemGeo,
+        goldChainMat,
         0,
-        -0.62,
+        -0.71,
         0,
         true
       );
       capeTrim.castShadow = false;
-      const claspGeo = this.trackGeometry(new THREE.SphereGeometry(0.055, 8, 6));
-      this.addBodyPart(this.visualRoot, claspGeo, goldChainMat, -0.22, 0.84, 0.04, true);
-      this.addBodyPart(this.visualRoot, claspGeo, goldChainMat, 0.22, 0.84, 0.04, true);
 
-      // Gold Capo chain across chest
-      const chainGeo = this.trackGeometry(new THREE.TorusGeometry(0.21, 0.025, 6, 14));
-      const chainMesh = this.addBodyPart(this.visualRoot, chainGeo, goldChainMat, 0, 0.68, 0.14);
-      chainMesh.rotation.x = Math.PI * 0.35;
-
-      // Dramatic flared feather hood collar framing head
-      const hoodRuffGeo = this.trackGeometry(
-        new THREE.CylinderGeometry(0.36, 0.24, 0.44, 14, 1, true)
-      );
-      this.addBodyPart(this.visualRoot, hoodRuffGeo, hoodMat, 0, 0.96, 0.04);
-
-      const plumeGeo = this.trackGeometry(new THREE.ConeGeometry(0.07, 0.34, 5));
-      for (let i = 0; i < 12; i++) {
-        const angle = (i / 12) * Math.PI * 2;
-        if (Math.cos(angle) > 0.72) continue; // Keep front sightline open around beak
-        const plume = this.addBodyPart(
-          this.visualRoot,
-          plumeGeo,
-          i % 2 === 0 ? hoodMat : hoodTipMat,
-          Math.sin(angle) * 0.32,
-          1.06,
-          0.02 + Math.cos(angle) * 0.24,
+      const capeSideTrimGeo = this.trackGeometry(new THREE.BoxGeometry(0.055, 0.74, 0.08));
+      for (const side of [-1, 1] as const) {
+        const sideRail = this.addBodyPart(
+          this.capeMesh,
+          capeSideTrimGeo,
+          goldChainMat,
+          side * 0.3,
+          -0.36,
+          0,
           true
         );
-        plume.rotation.z = -Math.sin(angle) * 0.68;
-        plume.rotation.x = Math.cos(angle) * 0.55;
+        sideRail.rotation.z = side * 0.16;
+        sideRail.castShadow = false;
       }
 
-      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.14, 10, 8));
-      this.addBodyPart(this.visualRoot, headGeo, capoMat, 0, 0.98, 0.14);
-      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 0.96, 0.28);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.07, 1.0, 0.24);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.07, 1.0, 0.24);
+      const claspGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.062, 0));
+      this.addBodyPart(this.visualRoot, claspGeo, goldChainMat, -0.22, 0.85, 0.1, true);
+      this.addBodyPart(this.visualRoot, claspGeo, goldChainMat, 0.22, 0.85, 0.1, true);
 
-      // Brass monocle & feathered mob-boss crest
-      const monocleGeo = this.trackGeometry(new THREE.TorusGeometry(0.045, 0.009, 6, 12));
-      this.addBodyPart(this.visualRoot, monocleGeo, goldChainMat, 0.075, 1.0, 0.265, true);
-      const crestGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.24, 6));
-      const crest = this.addBodyPart(this.visualRoot, crestGeo, crimsonTrimMat, 0, 1.18, 0.12, true);
-      crest.rotation.x = -0.35;
+      // Gold Capo chain V-drape across chest
+      const chainGeo = this.trackGeometry(new THREE.TorusGeometry(0.21, 0.022, 4, 8));
+      const chainMesh = this.addBodyPart(this.visualRoot, chainGeo, goldChainMat, 0, 0.72, 0.15);
+      chainMesh.rotation.x = Math.PI * 0.36;
 
-      this.buildStandardWingPair(capoMat, crimsonTrimMat, 0.62);
+      // Dramatic layered crimson-and-ivory flared fan-ruff collar
+      const outerRuffGeo = this.trackGeometry(
+        new THREE.CylinderGeometry(0.4, 0.23, 0.4, 8, 1, true)
+      );
+      this.addBodyPart(this.visualRoot, outerRuffGeo, hoodMat, 0, 0.96, 0.04);
+
+      const innerRuffGeo = this.trackGeometry(
+        new THREE.CylinderGeometry(0.36, 0.2, 0.36, 8, 1, true)
+      );
+      this.addBodyPart(this.visualRoot, innerRuffGeo, crimsonCapeMat, 0, 0.95, 0.05, true);
+
+      const finGeo = this.trackGeometry(new THREE.ConeGeometry(0.072, 0.38, 4));
+      finGeo.scale(0.55, 1.0, 1.38);
+      for (let i = 0; i < 12; i++) {
+        const angle = (i / 12) * Math.PI * 2;
+        if (Math.cos(angle) > 0.68) continue; // Keep front sightline open around beak
+        const finMat = i % 3 === 0 ? crimsonTrimMat : i % 2 === 0 ? hoodMat : hoodTipMat;
+        const fin = this.addBodyPart(
+          this.visualRoot,
+          finGeo,
+          finMat,
+          Math.sin(angle) * 0.35,
+          1.08,
+          0.02 + Math.cos(angle) * 0.25,
+          true
+        );
+        fin.rotation.z = -Math.sin(angle) * 0.72;
+        fin.rotation.x = Math.cos(angle) * 0.52;
+      }
+
+      // Faceted head, sharp beak & glowing amber visor eyes
+      const headGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.15, 0));
+      headGeo.scale(0.96, 0.96, 1.15);
+      this.addBodyPart(this.visualRoot, headGeo, capoMat, 0, 0.99, 0.16);
+      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 0.965, 0.32);
+
+      // Glowing amber visor eyes + angled brow plates
+      const visorBarGeo = this.trackGeometry(new THREE.BoxGeometry(0.088, 0.028, 0.05));
+      for (const side of [-1, 1] as const) {
+        const visor = this.addBodyPart(
+          this.visualRoot,
+          visorBarGeo,
+          eyeMat,
+          side * 0.068,
+          1.015,
+          0.275,
+          true
+        );
+        visor.rotation.z = side * 0.22;
+        visor.rotation.y = -side * 0.24;
+        this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, side * 0.072, 1.01, 0.28, true);
+      }
+
+      // Brass monocle
+      const monocleGeo = this.trackGeometry(new THREE.TorusGeometry(0.046, 0.01, 4, 8));
+      this.addBodyPart(this.visualRoot, monocleGeo, goldChainMat, 0.078, 1.01, 0.3, true);
+
+      // Sleek tilted mob-boss brimmed hat/crown with gold hatband
+      const hatGroup = new THREE.Group();
+      hatGroup.position.set(0, 1.15, 0.15);
+      hatGroup.rotation.set(-0.12, 0.08, -0.18);
+      const brimGeo = this.trackGeometry(new THREE.CylinderGeometry(0.28, 0.3, 0.026, 8));
+      this.addBodyPart(hatGroup, brimGeo, capoMat, 0, 0, 0, true);
+      const hatCrownGeo = this.trackGeometry(new THREE.CylinderGeometry(0.13, 0.175, 0.16, 6));
+      this.addBodyPart(hatGroup, hatCrownGeo, capoMat, 0, 0.09, 0, true);
+      const bandGeo = this.trackGeometry(new THREE.CylinderGeometry(0.174, 0.182, 0.042, 6));
+      this.addBodyPart(hatGroup, bandGeo, goldChainMat, 0, 0.036, 0, true);
+      const hatFeatherGeo = this.trackGeometry(new THREE.ConeGeometry(0.035, 0.2, 4));
+      hatFeatherGeo.scale(0.5, 1.0, 1.3);
+      const hatFeather = this.addBodyPart(hatGroup, hatFeatherGeo, crimsonTrimMat, -0.15, 0.13, 0.02, true);
+      hatFeather.rotation.z = 0.45;
+      hatFeather.rotation.x = -0.25;
+      this.visualRoot.add(hatGroup);
+
+      // Angular tail fan
+      const tailBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.52, 4));
+      tailBladeGeo.scale(1.25, 1.0, 0.3);
+      for (let i = 0; i < 5; i++) {
+        const fan = (i - 2) * 0.22;
+        const tail = this.addBodyPart(
+          this.visualRoot,
+          tailBladeGeo,
+          i % 2 === 0 ? capoMat : crimsonCapeMat,
+          Math.sin(fan) * 0.2,
+          0.54 + Math.cos(fan) * 0.06,
+          -0.4,
+          true
+        );
+        tail.rotation.x = -Math.PI * 0.65;
+        tail.rotation.z = -fan * 0.78;
+      }
+
+      this.buildStandardWingPair(capoMat, crimsonTrimMat, 0.64, goldChainMat);
       return;
     }
 
@@ -2384,77 +2466,164 @@ export class BossBot implements ProjectileTarget {
     }
 
     if (this.breed === 'english_pouter') {
-      const bodyMat = this.createLambertMat(0x1e293b, 0x0f172a, 0.2);
-      const collarMat = this.createLambertMat(0xf8fafc, 0x334155, 0.15);
-      const cropMat = this.createLambertMat(0xecfdf5, 0x2dd4bf, 0.22);
-      const brassEpauletMat = this.createLambertMat(0xfbbf24, 0xb45309, 0.5);
+      const coatPalette = [0x1e293b, 0x0f172a, 0x1e3a8a, 0x334155];
+      const coatMosaicMat = this.createFacetedMat(0xffffff, 0x0f172a, 0.2, {
+        vertexColors: true,
+      });
+      const bodyMat = this.createFacetedMat(0x1e293b, 0x0f172a, 0.22);
+      const royalCrimsonMat = this.createFacetedMat(0x9f1239, 0x4c0519, 0.28);
+      const collarMat = this.createFacetedMat(0xf8fafc, 0x475569, 0.18);
+      const cropMat = this.createFacetedMat(0xa7f3d0, 0x2dd4bf, 0.42);
+      const brassEpauletMat = this.createFacetedMat(0xfbbf24, 0xb45309, 0.55);
       this.chestMat = cropMat;
 
-      // Upright Victorian Pouter legs & tall torso
-      const tallLegGeo = this.trackGeometry(new THREE.CylinderGeometry(0.038, 0.032, 0.56, 6));
-      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, -0.12, 0.28, 0);
-      this.addBodyPart(this.visualRoot, tallLegGeo, legMat, 0.12, 0.28, 0);
+      // Tall aristocratic armored boots & talons
+      this.addArmoredTalonPair(legMat, brassEpauletMat, bodyMat, 0.13, 0.56);
 
-      const torsoGeo = this.trackGeometry(new THREE.CylinderGeometry(0.24, 0.18, 0.72, 10));
-      const torso = this.addBodyPart(this.visualRoot, torsoGeo, bodyMat, 0, 0.76, -0.04);
-      torso.rotation.x = 0.24;
+      // Crisp faceted golden-belted royal coat torso
+      const rawTorso = new THREE.CylinderGeometry(0.25, 0.2, 0.74, 7);
+      const torsoGeo = this.colorizeFacetedGeometry(rawTorso, coatPalette, 4.7);
+      const torso = this.addBodyPart(this.visualRoot, torsoGeo, coatMosaicMat, 0, 0.76, -0.04);
+      torso.rotation.x = 0.22;
 
-      // Massive puffed iridescent chest crop sphere
-      const cropGeo = this.trackGeometry(new THREE.SphereGeometry(0.36, 16, 14));
+      // Flared royal coat-tails
+      const coatSkirtGeo = this.trackGeometry(
+        new THREE.CylinderGeometry(0.21, 0.32, 0.3, 7, 1, true, Math.PI * 0.45, Math.PI * 1.1)
+      );
+      const coatSkirt = this.addBodyPart(this.visualRoot, coatSkirtGeo, royalCrimsonMat, 0, 0.52, -0.1, true);
+      coatSkirt.rotation.x = 0.26;
+
+      // Crisp golden belt & octagonal buckle
+      const beltGeo = this.trackGeometry(new THREE.CylinderGeometry(0.242, 0.232, 0.085, 7));
+      const belt = this.addBodyPart(this.visualRoot, beltGeo, brassEpauletMat, 0, 0.62, -0.01, true);
+      belt.rotation.x = 0.22;
+      const buckleGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.072, 0));
+      buckleGeo.scale(1.1, 1.1, 0.45);
+      this.addBodyPart(this.visualRoot, buckleGeo, brassEpauletMat, 0, 0.62, 0.21, true);
+
+      // Bold oversized faceted glowing brass-banded chest-globe (animated by syncChestVisual)
+      const cropGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.36, 1));
       cropGeo.scale(1.06, 1.02, 1.12);
       this.chestMesh = this.addBodyPart(
         this.visualRoot,
         cropGeo,
         cropMat,
         0,
-        0.8,
+        0.82,
         0.26
       );
 
-      // Gilded brass epaulets on shoulders
-      const epauletBaseGeo = this.trackGeometry(new THREE.BoxGeometry(0.22, 0.06, 0.24));
-      const tasselGeo = this.trackGeometry(new THREE.CylinderGeometry(0.018, 0.014, 0.12, 5));
+      const bandHorizGeo = this.trackGeometry(new THREE.TorusGeometry(0.368, 0.022, 4, 8));
+      const bandHoriz = this.addBodyPart(this.chestMesh, bandHorizGeo, brassEpauletMat, 0, 0, 0, true);
+      bandHoriz.rotation.x = Math.PI / 2;
+      const bandVertGeo = this.trackGeometry(new THREE.TorusGeometry(0.368, 0.02, 4, 8));
+      this.addBodyPart(this.chestMesh, bandVertGeo, brassEpauletMat, 0, 0, 0, true);
+      const chestSealGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.075, 0));
+      chestSealGeo.scale(1.0, 1.2, 0.55);
+      this.addBodyPart(this.chestMesh, chestSealGeo, brassEpauletMat, 0, 0, 0.37, true);
+
+      // Sculpted shoulder epaulets with faceted brass shoulder shields & tassels
+      const epauletBaseGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.14, 0));
+      epauletBaseGeo.scale(1.35, 0.5, 1.25);
+      const tasselGeo = this.trackGeometry(new THREE.ConeGeometry(0.022, 0.14, 4));
+      tasselGeo.rotateX(Math.PI);
       for (const side of [-1, 1] as const) {
         const ep = this.addBodyPart(
           this.visualRoot,
           epauletBaseGeo,
           brassEpauletMat,
-          side * 0.28,
-          0.95,
+          side * 0.3,
+          0.98,
           0.02,
           true
         );
-        ep.rotation.z = -side * 0.22;
+        ep.rotation.z = -side * 0.25;
         for (let t = -1; t <= 1; t++) {
           this.addBodyPart(
             ep,
             tasselGeo,
             brassEpauletMat,
-            side * 0.1,
+            side * 0.12,
             -0.08,
-            t * 0.07,
+            t * 0.075,
             true
           );
         }
       }
 
-      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.16, 10, 8));
-      this.addBodyPart(this.visualRoot, headGeo, bodyMat, 0, 1.2, 0.1);
-      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 1.18, 0.26);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 1.23, 0.21);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 1.23, 0.21);
+      // High gold-trimmed regal collar framing neck & head
+      const highCollarGeo = this.trackGeometry(
+        new THREE.CylinderGeometry(0.31, 0.22, 0.28, 7, 1, true, Math.PI * 0.35, Math.PI * 1.3)
+      );
+      this.addBodyPart(this.visualRoot, highCollarGeo, collarMat, 0, 1.15, 0.05, true);
+      const collarRimGeo = this.trackGeometry(
+        new THREE.TorusGeometry(0.3, 0.022, 4, 7, Math.PI * 1.3)
+      );
+      const collarRim = this.addBodyPart(this.visualRoot, collarRimGeo, brassEpauletMat, 0, 1.29, 0.05, true);
+      collarRim.rotation.x = Math.PI / 2;
+      collarRim.rotation.z = -Math.PI * 0.85;
 
-      // Monocle ring & aristocratic crest
-      const monocleGeo = this.trackGeometry(new THREE.TorusGeometry(0.048, 0.01, 6, 12));
-      this.addBodyPart(this.visualRoot, monocleGeo, brassEpauletMat, 0.1, 1.23, 0.23, true);
-      const crestGeo = this.trackGeometry(new THREE.ConeGeometry(0.06, 0.22, 6));
-      this.addBodyPart(this.visualRoot, crestGeo, collarMat, 0, 1.4, 0.06, true);
+      // Faceted head, beak, glowing eyes & monocle
+      const headGeo = this.trackGeometry(new THREE.IcosahedronGeometry(0.16, 0));
+      headGeo.scale(0.96, 0.98, 1.15);
+      this.addBodyPart(this.visualRoot, headGeo, bodyMat, 0, 1.22, 0.12);
+      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 1.2, 0.28);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.09, 1.25, 0.23);
+      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.09, 1.25, 0.23);
 
-      // Tail & folded wings
-      const tailGeo = this.trackGeometry(new THREE.BoxGeometry(0.28, 0.05, 0.45));
-      const tail = this.addBodyPart(this.visualRoot, tailGeo, collarMat, 0, 0.45, -0.34);
-      tail.rotation.x = 0.45;
-      this.buildStandardWingPair(bodyMat, brassEpauletMat, 0.78);
+      const monocleGeo = this.trackGeometry(new THREE.TorusGeometry(0.048, 0.011, 4, 8));
+      this.addBodyPart(this.visualRoot, monocleGeo, brassEpauletMat, 0.1, 1.25, 0.25, true);
+
+      // Tall plumed crown crest (faceted golden coronet + 3 sweeping royal plumes)
+      const coronetGeo = this.trackGeometry(new THREE.CylinderGeometry(0.135, 0.105, 0.1, 6));
+      this.addBodyPart(this.visualRoot, coronetGeo, brassEpauletMat, 0, 1.39, 0.11, true);
+      const crownPointGeo = this.trackGeometry(new THREE.ConeGeometry(0.032, 0.1, 4));
+      for (let c = 0; c < 6; c++) {
+        const ang = (c / 6) * Math.PI * 2;
+        this.addBodyPart(
+          this.visualRoot,
+          crownPointGeo,
+          brassEpauletMat,
+          Math.sin(ang) * 0.115,
+          1.47,
+          0.11 + Math.cos(ang) * 0.115,
+          true
+        );
+      }
+      const royalPlumeGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.34, 4));
+      royalPlumeGeo.scale(0.65, 1.0, 1.35);
+      for (let p = -1; p <= 1; p++) {
+        const plume = this.addBodyPart(
+          this.visualRoot,
+          royalPlumeGeo,
+          p === 0 ? royalCrimsonMat : collarMat,
+          p * 0.06,
+          1.56 - Math.abs(p) * 0.04,
+          0.08,
+          true
+        );
+        plume.rotation.x = -0.32;
+        plume.rotation.z = -p * 0.26;
+      }
+
+      // Faceted tail fan & layered golden-trimmed wings
+      const tailBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.066, 0.56, 4));
+      tailBladeGeo.scale(1.25, 1.0, 0.32);
+      for (let i = 0; i < 5; i++) {
+        const fan = (i - 2) * 0.22;
+        const tail = this.addBodyPart(
+          this.visualRoot,
+          tailBladeGeo,
+          i % 2 === 0 ? collarMat : royalCrimsonMat,
+          Math.sin(fan) * 0.22,
+          0.46 + Math.cos(fan) * 0.06,
+          -0.38,
+          true
+        );
+        tail.rotation.x = -Math.PI * 0.62;
+        tail.rotation.z = -fan * 0.8;
+      }
+      this.buildStandardWingPair(bodyMat, brassEpauletMat, 0.8, collarMat);
       return;
     }
 
@@ -2464,52 +2633,113 @@ export class BossBot implements ProjectileTarget {
     }
 
     if (this.breed === 'twin_roller') {
-      const pearlMat = this.createLambertMat(0xf8fafc, 0x94a3b8, 0.2);
-      const rubyMat = this.createLambertMat(
-        twinIndex % 2 === 0 ? 0xe11d48 : 0xf43f5e,
-        0x881337,
-        0.35
+      const isAlphaTwin = twinIndex % 2 === 0;
+      const stealthPalette = isAlphaTwin
+        ? [0xf8fafc, 0xe2e8f0, 0x334155, 0x1e293b]
+        : [0x1e293b, 0x0f172a, 0x334155, 0xcbd5e1];
+      const fuselageMat = this.createFacetedMat(0xffffff, 0x1e293b, 0.2, {
+        vertexColors: true,
+      });
+      const stealthArmorMat = this.createFacetedMat(
+        isAlphaTwin ? 0x1e293b : 0x0f172a,
+        0x020617,
+        0.24
       );
-      const amberJetMat = this.createLambertMat(0xfbbf24, 0xf97316, 1.1, true, 0.86);
+      const wingPrimaryMat = this.createFacetedMat(
+        isAlphaTwin ? 0xf8fafc : 0x334155,
+        0x1e293b,
+        0.22
+      );
+      const neonAccentMat = this.createFacetedMat(
+        isAlphaTwin ? 0xf43f5e : 0x06b6d4,
+        isAlphaTwin ? 0xe11d48 : 0x0891b2,
+        1.1
+      );
+      const jetFlameMat = this.createFacetedMat(
+        isAlphaTwin ? 0xfbbf24 : 0x67e8f9,
+        isAlphaTwin ? 0xf97316 : 0x06b6d4,
+        1.35,
+        { transparent: true, opacity: 0.9 }
+      );
 
-      this.addBodyPart(this.visualRoot, legGeo, legMat, -0.09, 0.21, 0);
-      this.addBodyPart(this.visualRoot, legGeo, legMat, 0.09, 0.21, 0);
+      this.addArmoredTalonPair(legMat, neonAccentMat, stealthArmorMat, 0.1, 0.38);
 
-      const torsoGeo = this.trackGeometry(new THREE.SphereGeometry(0.24, 10, 8));
-      torsoGeo.scale(0.88, 0.88, 1.38);
-      this.addBodyPart(this.visualRoot, torsoGeo, pearlMat, 0, 0.56, 0);
+      // Sleek angular stealth-jet fuselage torso
+      const rawFuselage = new THREE.OctahedronGeometry(0.27, 0);
+      rawFuselage.scale(0.96, 0.72, 1.68);
+      const fuselageGeo = this.colorizeFacetedGeometry(rawFuselage, stealthPalette, 6.4);
+      this.addBodyPart(this.visualRoot, fuselageGeo, fuselageMat, 0, 0.56, 0);
 
-      const breastGeo = this.trackGeometry(new THREE.SphereGeometry(0.18, 10, 8));
-      this.addBodyPart(this.visualRoot, breastGeo, rubyMat, 0, 0.58, 0.16);
+      // Dorsal intake spine & glowing twin-reactor chest core
+      const spineGeo = this.trackGeometry(new THREE.BoxGeometry(0.12, 0.11, 0.54));
+      this.addBodyPart(this.visualRoot, spineGeo, stealthArmorMat, 0, 0.72, -0.02, true);
 
-      const headGeo = this.trackGeometry(new THREE.SphereGeometry(0.14, 10, 8));
-      this.addBodyPart(this.visualRoot, headGeo, pearlMat, 0, 0.84, 0.22);
-      this.addBodyPart(this.visualRoot, beakGeo, beakMat, 0, 0.83, 0.36);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, -0.07, 0.86, 0.31);
-      this.addBodyPart(this.visualRoot, eyeGeo, eyeMat, 0.07, 0.86, 0.31);
+      const reactorGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.13, 0));
+      reactorGeo.scale(1.12, 0.72, 0.88);
+      this.addBodyPart(this.visualRoot, reactorGeo, neonAccentMat, 0, 0.58, 0.22, true);
 
-      // Sleek aerobatic twin-wing silhouettes + tail fin
-      const mainSweepGeo = this.trackGeometry(new THREE.BoxGeometry(0.6, 0.036, 0.22));
-      const subSweepGeo = this.trackGeometry(new THREE.BoxGeometry(0.42, 0.028, 0.15));
-      const jetConeGeo = this.trackGeometry(new THREE.ConeGeometry(0.052, 0.42, 7));
+      // Sharp stealth head, wedge nose/beak & wrap-around glowing neon visor
+      const jetHeadGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.145, 0));
+      jetHeadGeo.scale(0.95, 0.78, 1.38);
+      this.addBodyPart(this.visualRoot, jetHeadGeo, wingPrimaryMat, 0, 0.82, 0.25);
+
+      const wedgeBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.068, 0.24, 4));
+      wedgeBeakGeo.rotateX(Math.PI / 2);
+      wedgeBeakGeo.scale(1.18, 0.7, 1.0);
+      this.addBodyPart(this.visualRoot, wedgeBeakGeo, stealthArmorMat, 0, 0.81, 0.44);
+
+      const visorGeo = this.trackGeometry(
+        new THREE.CylinderGeometry(0.138, 0.148, 0.045, 6, 1, false, -Math.PI * 0.42, Math.PI * 0.84)
+      );
+      this.addBodyPart(this.visualRoot, visorGeo, neonAccentMat, 0, 0.84, 0.28, true);
+
+      const headCrestGeo = this.trackGeometry(new THREE.ConeGeometry(0.04, 0.22, 4));
+      headCrestGeo.scale(0.45, 1.0, 1.4);
+      const headCrest = this.addBodyPart(this.visualRoot, headCrestGeo, neonAccentMat, 0, 0.94, 0.16, true);
+      headCrest.rotation.x = -0.85;
+
+      // Swept-back angular delta wings with bright neon racing chevrons & jet-thruster cones
+      const deltaWingGeo = this.trackGeometry(new THREE.ConeGeometry(0.24, 0.68, 4));
+      deltaWingGeo.scale(0.15, 1.0, 1.45);
+      const chevronBarGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.024, 0.075));
+      const canardGeo = this.trackGeometry(new THREE.BoxGeometry(0.28, 0.024, 0.12));
+      const nacelleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.056, 0.068, 0.24, 6));
+      nacelleGeo.rotateX(Math.PI / 2);
+      const jetConeGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.46, 6));
       jetConeGeo.rotateX(-Math.PI / 2);
 
       for (const side of [-1, 1] as const) {
         const pivot = new THREE.Group();
         pivot.position.set(side * 0.2, 0.6, 0.04);
 
-        const mainWing = new THREE.Mesh(mainSweepGeo, pearlMat);
-        mainWing.position.set(side * 0.28, 0.04, -0.04);
-        mainWing.rotation.y = -side * 0.26;
-        pivot.add(mainWing);
+        // Swept-back delta primary wing
+        const deltaWing = new THREE.Mesh(deltaWingGeo, wingPrimaryMat);
+        deltaWing.position.set(side * 0.34, 0.03, -0.08);
+        deltaWing.rotation.z = -side * Math.PI * 0.5;
+        deltaWing.rotation.y = side * 0.34;
+        pivot.add(deltaWing);
 
-        const subWing = new THREE.Mesh(subSweepGeo, rubyMat);
-        subWing.position.set(side * 0.22, -0.08, -0.1);
-        subWing.rotation.y = -side * 0.32;
-        pivot.add(subWing);
+        // Bright neon racing chevron on top of delta wing
+        const chevron = new THREE.Mesh(chevronBarGeo, neonAccentMat);
+        chevron.position.set(side * 0.32, 0.052, -0.04);
+        chevron.rotation.y = -side * 0.38;
+        chevron.raycast = NOOP_RAYCAST;
+        pivot.add(chevron);
 
-        const jet = new THREE.Mesh(jetConeGeo, amberJetMat);
-        jet.position.set(side * 0.46, 0.02, -0.28);
+        // Lower stealth canard wing
+        const canard = new THREE.Mesh(canardGeo, stealthArmorMat);
+        canard.position.set(side * 0.2, -0.07, 0.06);
+        canard.rotation.y = -side * 0.34;
+        pivot.add(canard);
+
+        // Thruster nacelle + glowing jet cone
+        const nacelle = new THREE.Mesh(nacelleGeo, stealthArmorMat);
+        nacelle.position.set(side * 0.26, 0.02, -0.2);
+        nacelle.raycast = NOOP_RAYCAST;
+        pivot.add(nacelle);
+
+        const jet = new THREE.Mesh(jetConeGeo, jetFlameMat);
+        jet.position.set(side * 0.26, 0.02, -0.46);
         jet.raycast = NOOP_RAYCAST;
         pivot.add(jet);
         this.jetTrails.push(jet);
@@ -2519,28 +2749,40 @@ export class BossBot implements ProjectileTarget {
         else this.rightWings.push(pivot);
       }
 
-      const finGeo = this.trackGeometry(new THREE.BoxGeometry(0.032, 0.22, 0.26));
-      const tailFin = this.addBodyPart(this.visualRoot, finGeo, rubyMat, 0, 0.72, -0.34, true);
-      tailFin.rotation.x = -0.32;
+      // Twin canted V-tail stealth stabilizers
+      const vTailGeo = this.trackGeometry(new THREE.BoxGeometry(0.028, 0.24, 0.26));
+      for (const side of [-1, 1] as const) {
+        const vTail = this.addBodyPart(
+          this.visualRoot,
+          vTailGeo,
+          neonAccentMat,
+          side * 0.14,
+          0.7,
+          -0.36,
+          true
+        );
+        vTail.rotation.x = -0.35;
+        vTail.rotation.z = -side * 0.42;
+      }
 
       // Acrobat ribbon streamers
-      const ribbonGeo = this.trackGeometry(new THREE.BoxGeometry(0.05, 0.018, 0.68));
+      const ribbonGeo = this.trackGeometry(new THREE.BoxGeometry(0.052, 0.018, 0.72));
       const leftRibbon = this.addBodyPart(
         this.visualRoot,
         ribbonGeo,
-        amberJetMat,
-        -0.38,
+        jetFlameMat,
+        -0.44,
         0.58,
-        -0.38,
+        -0.42,
         true
       );
       const rightRibbon = this.addBodyPart(
         this.visualRoot,
         ribbonGeo,
-        amberJetMat,
-        0.38,
+        jetFlameMat,
+        0.44,
         0.58,
-        -0.38,
+        -0.42,
         true
       );
       this.ribbonStreamers.push(leftRibbon, rightRibbon);
@@ -2553,107 +2795,136 @@ export class BossBot implements ProjectileTarget {
 
   /**
    * World 1: Venice — Ice Pigeon / Glacier Sovereign
-   * Faceted crystalline ice-armored pigeon with translucent frost crest,
-   * jagged ice crystal wingtips, cyan frost aura, frost-nova ground telegraph,
-   * and exposed glowing cyan Frozen Heart Core weakpoint.
+   * Towering jagged crystalline glacier monarch with faceted crystal torso plates,
+   * multi-tiered jagged ice crown, glowing cyan diamond core weakpoint,
+   * sleek ice-blade wings, and floating faceted crystal obelisks.
    */
   private buildIcePigeonMesh(): void {
     const carapacePalette = [0xe0f2fe, 0xbae6fd, 0x7dd3fc, 0x93c5fd, 0xcffafe];
-    const iceCarapaceMat = this.createFacetedMat(0xffffff, 0x0284c7, 0.25, {
+    const iceCarapaceMat = this.createFacetedMat(0xffffff, 0x0284c7, 0.26, {
       vertexColors: true,
     });
-    const cryoArmorMat = this.createFacetedMat(0x0c4a6e, 0x0369a1, 0.32);
-    const iceCrystalMat = this.createFacetedMat(0xbae6fd, 0x38bdf8, 0.72, {
+    const cryoArmorMat = this.createFacetedMat(0x0c4a6e, 0x0369a1, 0.34);
+    const iceCrystalMat = this.createFacetedMat(0xbae6fd, 0x38bdf8, 0.76, {
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.85,
     });
     const talonMat = this.createFacetedMat(0x38bdf8, 0x0c4a6e, 0.28);
     const clawMat = this.createFacetedMat(0xe0f2fe, 0x7dd3fc, 0.55);
-    const cryoEyeMat = this.createFacetedMat(0x22d3ee, 0x06b6d4, 1.35);
-    const frozenHeartMat = this.createFacetedMat(0x67e8f9, 0x06b6d4, 1.15);
+    const cryoEyeMat = this.createFacetedMat(0x22d3ee, 0x06b6d4, 1.38);
+    const frozenHeartMat = this.createFacetedMat(0x67e8f9, 0x06b6d4, 1.25);
 
-    this.addArmoredTalonPair(talonMat, clawMat, cryoArmorMat, 0.12, 0.4);
+    this.addArmoredTalonPair(talonMat, clawMat, cryoArmorMat, 0.13, 0.44);
 
-    // Faceted icy white-blue carapace torso
-    const rawTorso = new THREE.IcosahedronGeometry(0.32, 1);
-    rawTorso.scale(0.98, 1.0, 1.34);
+    // Towering jagged glacier carapace torso
+    const rawTorso = new THREE.IcosahedronGeometry(0.34, 1);
+    rawTorso.scale(1.0, 1.04, 1.34);
     const torsoGeo = this.colorizeFacetedGeometry(rawTorso, carapacePalette, 1.1);
-    this.addBodyPart(this.visualRoot, torsoGeo, iceCarapaceMat, 0, 0.64, 0);
+    this.addBodyPart(this.visualRoot, torsoGeo, iceCarapaceMat, 0, 0.68, 0);
 
-    // Angular cryo-navy shoulder & back armor plates
-    const mantleGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.24, 0));
-    mantleGeo.scale(1.18, 0.72, 1.15);
-    const mantle = this.addBodyPart(this.visualRoot, mantleGeo, cryoArmorMat, 0, 0.78, -0.02);
-    mantle.rotation.x = -0.18;
+    // Angular cryo-navy shoulder & dorsal crystal armor mantle + dorsal glacier spines
+    const mantleGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.26, 0));
+    mantleGeo.scale(1.25, 0.68, 1.18);
+    const mantle = this.addBodyPart(this.visualRoot, mantleGeo, cryoArmorMat, 0, 0.84, -0.04);
+    mantle.rotation.x = -0.2;
 
-    // Framing chest ice collar (split around the Frozen Heart Core)
-    const chestCollarGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.14, 0));
-    chestCollarGeo.scale(0.75, 1.15, 0.7);
-    const leftChestArmor = this.addBodyPart(
-      this.visualRoot,
-      chestCollarGeo,
-      cryoArmorMat,
-      -0.17,
-      0.7,
-      0.24,
-      true
-    );
-    leftChestArmor.rotation.set(0.2, 0.35, 0.25);
-    const rightChestArmor = this.addBodyPart(
-      this.visualRoot,
-      chestCollarGeo,
-      cryoArmorMat,
-      0.17,
-      0.7,
-      0.24,
-      true
-    );
-    rightChestArmor.rotation.set(0.2, -0.35, -0.25);
+    const shoulderShardGeo = this.trackGeometry(new THREE.ConeGeometry(0.085, 0.34, 4));
+    for (const side of [-1, 1] as const) {
+      const shard = this.addBodyPart(
+        this.visualRoot,
+        shoulderShardGeo,
+        iceCrystalMat,
+        side * 0.32,
+        0.96,
+        -0.02,
+        true
+      );
+      shard.rotation.z = -side * 0.58;
+      shard.rotation.x = -0.22;
+    }
 
-    // Weakpoint: Exposed glowing cyan Frozen Heart Core on chest
-    const heartGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.165, 0));
-    heartGeo.scale(0.95, 1.25, 0.82);
+    const dorsalSpineGeo = this.trackGeometry(new THREE.ConeGeometry(0.065, 0.32, 4));
+    for (let d = 0; d < 3; d++) {
+      const spine = this.addBodyPart(
+        this.visualRoot,
+        dorsalSpineGeo,
+        d === 0 ? iceCrystalMat : cryoArmorMat,
+        0,
+        0.92 - d * 0.12,
+        -0.2 - d * 0.11,
+        true
+      );
+      spine.rotation.x = -0.68 - d * 0.12;
+    }
+
+    // Framing angular chest armor plates around the Frozen Heart Core
+    const chestCollarGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.15, 0));
+    chestCollarGeo.scale(0.72, 1.22, 0.65);
+    for (const side of [-1, 1] as const) {
+      const chestArmor = this.addBodyPart(
+        this.visualRoot,
+        chestCollarGeo,
+        cryoArmorMat,
+        side * 0.19,
+        0.72,
+        0.24,
+        true
+      );
+      chestArmor.rotation.set(0.2, -side * 0.38, -side * 0.28);
+    }
+
+    // Weakpoint: Exposed glowing cyan Diamond Core in chest
+    const heartGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.175, 0));
+    heartGeo.scale(0.95, 1.32, 0.85);
     const frozenHeart = this.addBodyPart(
       this.visualRoot,
       heartGeo,
       frozenHeartMat,
       0,
-      0.68,
-      0.32,
+      0.7,
+      0.34,
       false
     );
     this.registerWeakpoint(frozenHeart, 'frozen_heart_core', frozenHeartMat, 0.26);
 
-    // Faceted crystalline head, beak & fierce glowing cyan eyes
-    const rawHead = new THREE.IcosahedronGeometry(0.165, 1);
-    rawHead.scale(0.95, 0.96, 1.14);
+    const innerDiamondGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.088, 0));
+    this.addBodyPart(frozenHeart, innerDiamondGeo, cryoEyeMat, 0, 0, 0.05, true);
+
+    // Faceted crystalline head, sharp crystal beak & fierce glowing cyan eyes
+    const rawHead = new THREE.IcosahedronGeometry(0.17, 1);
+    rawHead.scale(0.95, 0.96, 1.15);
     const headGeo = this.colorizeFacetedGeometry(rawHead, carapacePalette, 2.7);
-    this.addBodyPart(this.visualRoot, headGeo, iceCarapaceMat, 0, 1.0, 0.2);
+    this.addBodyPart(this.visualRoot, headGeo, iceCarapaceMat, 0, 1.06, 0.2);
 
-    const iceBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.18, 4));
+    const iceBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.2, 4));
     iceBeakGeo.rotateX(Math.PI / 2);
-    this.addBodyPart(this.visualRoot, iceBeakGeo, iceCrystalMat, 0, 0.98, 0.36);
+    this.addBodyPart(this.visualRoot, iceBeakGeo, iceCrystalMat, 0, 1.04, 0.37);
 
-    const eyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.036, 0));
-    this.addBodyPart(this.visualRoot, eyeGeo, cryoEyeMat, -0.085, 1.02, 0.31, true);
-    this.addBodyPart(this.visualRoot, eyeGeo, cryoEyeMat, 0.085, 1.02, 0.31, true);
+    const eyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.038, 0));
+    this.addBodyPart(this.visualRoot, eyeGeo, cryoEyeMat, -0.088, 1.08, 0.32, true);
+    this.addBodyPart(this.visualRoot, eyeGeo, cryoEyeMat, 0.088, 1.08, 0.32, true);
 
-    // Translucent frost crest (7 swept crystalline spires)
-    const mainCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.34, 4));
-    const sideCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.04, 0.26, 4));
+    // Multi-tiered jagged glacier monarch ice crown
+    const crownBandGeo = this.trackGeometry(new THREE.CylinderGeometry(0.175, 0.145, 0.068, 6));
+    this.addBodyPart(this.visualRoot, crownBandGeo, cryoArmorMat, 0, 1.2, 0.18, true);
+
+    const mainCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.4, 4));
+    const midCrownGeo = this.trackGeometry(new THREE.ConeGeometry(0.044, 0.3, 4));
     const crownSpecs = [
-      { x: 0, y: 1.25, z: 0.15, rx: -0.22, rz: 0, geo: mainCrownGeo },
-      { x: -0.095, y: 1.2, z: 0.13, rx: -0.18, rz: 0.38, geo: sideCrownGeo },
-      { x: 0.095, y: 1.2, z: 0.13, rx: -0.18, rz: -0.38, geo: sideCrownGeo },
-      { x: -0.06, y: 1.16, z: 0.04, rx: -0.58, rz: 0.24, geo: sideCrownGeo },
-      { x: 0.06, y: 1.16, z: 0.04, rx: -0.58, rz: -0.24, geo: sideCrownGeo },
-      { x: 0, y: 1.12, z: -0.02, rx: -0.78, rz: 0, geo: mainCrownGeo },
+      { x: 0, y: 1.38, z: 0.18, rx: -0.14, rz: 0, geo: mainCrownGeo, mat: frozenHeartMat },
+      { x: -0.11, y: 1.32, z: 0.17, rx: -0.16, rz: 0.36, geo: midCrownGeo, mat: iceCrystalMat },
+      { x: 0.11, y: 1.32, z: 0.17, rx: -0.16, rz: -0.36, geo: midCrownGeo, mat: iceCrystalMat },
+      { x: -0.14, y: 1.26, z: 0.07, rx: -0.45, rz: 0.56, geo: midCrownGeo, mat: iceCrystalMat },
+      { x: 0.14, y: 1.26, z: 0.07, rx: -0.45, rz: -0.56, geo: midCrownGeo, mat: iceCrystalMat },
+      { x: -0.065, y: 1.24, z: 0.02, rx: -0.62, rz: 0.24, geo: midCrownGeo, mat: cryoArmorMat },
+      { x: 0.065, y: 1.24, z: 0.02, rx: -0.62, rz: -0.24, geo: midCrownGeo, mat: cryoArmorMat },
+      { x: 0, y: 1.21, z: -0.04, rx: -0.82, rz: 0, geo: mainCrownGeo, mat: iceCrystalMat },
     ];
     for (const spec of crownSpecs) {
       const spike = this.addBodyPart(
         this.visualRoot,
         spec.geo,
-        iceCrystalMat,
+        spec.mat,
         spec.x,
         spec.y,
         spec.z,
@@ -2663,8 +2934,8 @@ export class BossBot implements ProjectileTarget {
     }
 
     // Faceted tail crystal fan
-    const tailShardGeo = this.trackGeometry(new THREE.ConeGeometry(0.068, 0.56, 4));
-    tailShardGeo.scale(1.25, 1.0, 0.42);
+    const tailShardGeo = this.trackGeometry(new THREE.ConeGeometry(0.072, 0.6, 4));
+    tailShardGeo.scale(1.25, 1.0, 0.38);
     for (let i = 0; i < 5; i++) {
       const fan = (i - 2) * 0.24;
       const tail = this.addBodyPart(
@@ -2672,27 +2943,36 @@ export class BossBot implements ProjectileTarget {
         tailShardGeo,
         i % 2 === 0 ? iceCrystalMat : cryoArmorMat,
         Math.sin(fan) * 0.22,
-        0.58 + Math.cos(fan) * 0.08,
-        -0.44,
+        0.6 + Math.cos(fan) * 0.08,
+        -0.46,
         true
       );
       tail.rotation.x = -Math.PI * 0.65;
       tail.rotation.z = -fan * 0.75;
     }
 
-    // Articulated faceted wings with jagged ice crystal wingtips
-    const wingPlateGeo = this.trackGeometry(new THREE.CylinderGeometry(0.06, 0.14, 0.52, 5));
-    wingPlateGeo.scale(1.0, 1.0, 0.35);
-    const frostTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.068, 0.38, 4));
-    const crystalTipGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.08, 0));
-    crystalTipGeo.scale(0.55, 2.2, 0.55);
+    // Sleek ice-blade wings (sculpted pauldron + tapered cryo-plate + 4 crystal flight blades)
+    const icePauldronGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.125, 0));
+    icePauldronGeo.scale(1.35, 0.55, 1.15);
+    const wingBladePlateGeo = this.trackGeometry(new THREE.CylinderGeometry(0.06, 0.16, 0.52, 4));
+    wingBladePlateGeo.rotateY(Math.PI / 4);
+    wingBladePlateGeo.scale(0.22, 1.0, 1.2);
+    const frostTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.066, 0.42, 4));
+    frostTipGeo.scale(0.35, 1.0, 1.35);
+    const crystalTipGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.082, 0));
+    crystalTipGeo.scale(0.45, 2.35, 0.65);
 
     for (const side of [-1, 1] as const) {
       const pivot = new THREE.Group();
-      pivot.position.set(side * 0.22, 0.68, 0);
+      pivot.position.set(side * 0.24, 0.74, 0);
 
-      const plate = new THREE.Mesh(wingPlateGeo, cryoArmorMat);
-      plate.position.set(side * 0.26, 0, 0);
+      const pauldron = new THREE.Mesh(icePauldronGeo, cryoArmorMat);
+      pauldron.position.set(side * 0.08, 0.05, 0.03);
+      pauldron.rotation.z = -side * 0.2;
+      pivot.add(pauldron);
+
+      const plate = new THREE.Mesh(wingBladePlateGeo, cryoArmorMat);
+      plate.position.set(side * 0.28, 0.01, 0);
       plate.rotation.z = -side * Math.PI * 0.5;
       pivot.add(plate);
 
@@ -2703,7 +2983,7 @@ export class BossBot implements ProjectileTarget {
           f === 1 ? cryoArmorMat : iceCrystalMat
         );
         jagged.position.set(
-          side * (0.5 + (f === 1 || f === 2 ? 0.12 : 0.02)),
+          side * (0.52 + (f === 1 || f === 2 ? 0.14 : 0.02)),
           0,
           -0.12 + f * 0.08
         );
@@ -2717,23 +2997,29 @@ export class BossBot implements ProjectileTarget {
       else this.rightWings.push(pivot);
     }
 
-    // Orbiting glacial ice shard ring (spins faster in Phase 2)
+    // Orbiting floating faceted crystal obelisks on iceShardRingGroup
     this.iceShardRingGroup = new THREE.Group();
-    this.iceShardRingGroup.position.set(0, 0.72, 0.04);
-    const orbitShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.095, 0));
-    orbitShardGeo.scale(0.65, 1.75, 0.65);
+    this.iceShardRingGroup.position.set(0, 0.76, 0.04);
+    const obeliskBodyGeo = this.trackGeometry(new THREE.CylinderGeometry(0.028, 0.082, 0.34, 4));
+    const obeliskBaseGeo = this.trackGeometry(new THREE.ConeGeometry(0.082, 0.14, 4));
+    obeliskBaseGeo.rotateX(Math.PI);
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;
-      const shard = this.addBodyPart(
+      const ox = Math.cos(ang) * 0.84;
+      const oy = Math.sin(ang * 2) * 0.1;
+      const oz = Math.sin(ang) * 0.84;
+      const obeliskMat = i % 2 === 0 ? iceCrystalMat : frozenHeartMat;
+      const spire = this.addBodyPart(
         this.iceShardRingGroup,
-        orbitShardGeo,
-        iceCrystalMat,
-        Math.cos(ang) * 0.78,
-        Math.sin(ang * 2) * 0.08,
-        Math.sin(ang) * 0.78,
+        obeliskBodyGeo,
+        obeliskMat,
+        ox,
+        oy,
+        oz,
         true
       );
-      shard.rotation.set(0.25, ang, 0.22);
+      spire.rotation.set(0.22, ang, 0.18);
+      this.addBodyPart(spire, obeliskBaseGeo, cryoArmorMat, 0, -0.23, 0, true);
     }
     this.visualRoot.add(this.iceShardRingGroup);
 
@@ -2791,7 +3077,7 @@ export class BossBot implements ProjectileTarget {
       shieldGeo,
       this.prismShieldMat,
       0,
-      0.68,
+      0.7,
       0.04,
       true
     );
@@ -2799,165 +3085,166 @@ export class BossBot implements ProjectileTarget {
   }
 
   /**
-   * World 2: Paris — The Nicobar (concept sheet faithful faceted redesign)
-   * Faceted low-poly mosaic body (#1f4e52, #2c3540, #2a8f6a, #9c6644, #6c3fa8),
-   * 3 layered rings of iridescent spiky neck hackles (#9b4dff, #2ee6c5, #38d977,
-   * #f5b82e, #d946ef), armored golden talons (#c8922a), fanned indigo/teal/violet
-   * tail plumes, swept-back crest spikes, dark grey curved beak with pale cere,
-   * glowing amber eyes (#ffaa00), and glowing Chest Prism weakpoint.
+   * World 2: Paris — The Nicobar
+   * Iridescent geometric shard-emperor with angular obsidian-and-emerald faceted body,
+   * radiating sharp diamond-blade neck hackles, floating geometric prism obelisks,
+   * crystalline crest crown, and glowing prismatic chest core weakpoint.
    */
   private buildNicobarMesh(): void {
-    const bodyPalette = [0x1f4e52, 0x2c3540, 0x2a8f6a, 0x9c6644, 0x6c3fa8];
-    const wingPalette = [0x2c3540, 0x1f4e52, 0x2a8f6a, 0x6c3fa8, 0x9c6644];
-    const headPalette = [0x2c3540, 0x1f4e52, 0x2a8f6a, 0x6c3fa8];
+    const bodyPalette = [0x0f172a, 0x064e3b, 0x10b981, 0x1e293b, 0x0d9488, 0x6d28d9];
+    const wingPalette = [0x0f172a, 0x064e3b, 0x10b981, 0x6d28d9, 0x1e293b];
+    const headPalette = [0x0f172a, 0x064e3b, 0x10b981, 0x6d28d9];
 
-    const bodyMosaicMat = this.createFacetedMat(0xffffff, 0x0f2e32, 0.22, {
+    const bodyMosaicMat = this.createFacetedMat(0xffffff, 0x064e3b, 0.24, {
       vertexColors: true,
     });
-    const wingMosaicMat = this.createFacetedMat(0xffffff, 0x132830, 0.22, {
+    const wingMosaicMat = this.createFacetedMat(0xffffff, 0x0f172a, 0.24, {
       vertexColors: true,
     });
-    const darkTealMat = this.createFacetedMat(0x1f4e52, 0x0b2528, 0.24);
-    const slateMat = this.createFacetedMat(0x2c3540, 0x111827, 0.2);
+    const obsidianMat = this.createFacetedMat(0x0f172a, 0x020617, 0.22);
+    const emeraldArmorMat = this.createFacetedMat(0x065f46, 0x047857, 0.34);
 
-    // Armored Golden Talons (#c8922a)
-    const goldenTalonMat = this.createFacetedMat(0xc8922a, 0x6b4415, 0.26);
+    // Armored Golden Talons
+    const goldenTalonMat = this.createFacetedMat(0xc8922a, 0x6b4415, 0.28);
     const clawTipMat = this.createFacetedMat(0x5c3a14, 0x2c1b08, 0.2);
-    this.addArmoredTalonPair(goldenTalonMat, clawTipMat, darkTealMat, 0.13, 0.42);
+    this.addArmoredTalonPair(goldenTalonMat, clawTipMat, obsidianMat, 0.13, 0.42);
 
-    // Sculpted faceted low-poly body
+    // Angular obsidian-and-emerald faceted body
     const rawTorso = new THREE.IcosahedronGeometry(0.33, 1);
-    rawTorso.scale(0.95, 0.9, 1.38);
+    rawTorso.scale(0.96, 0.92, 1.38);
     const torsoGeo = this.colorizeFacetedGeometry(rawTorso, bodyPalette, 3.3);
-    this.addBodyPart(this.visualRoot, torsoGeo, bodyMosaicMat, 0, 0.62, 0);
+    this.addBodyPart(this.visualRoot, torsoGeo, bodyMosaicMat, 0, 0.63, 0);
 
-    // Back shoulder saddle & breast keel plates
-    const rawBack = new THREE.DodecahedronGeometry(0.24, 0);
-    rawBack.scale(1.12, 0.65, 1.25);
+    // Angular obsidian dorsal mantle, shoulder shards & breast keel
+    const rawBack = new THREE.OctahedronGeometry(0.25, 0);
+    rawBack.scale(1.18, 0.66, 1.24);
     const backGeo = this.colorizeFacetedGeometry(rawBack, bodyPalette, 7.1);
-    const backPlate = this.addBodyPart(this.visualRoot, backGeo, bodyMosaicMat, 0, 0.74, -0.06);
+    const backPlate = this.addBodyPart(this.visualRoot, backGeo, bodyMosaicMat, 0, 0.77, -0.06);
     backPlate.rotation.x = -0.22;
 
     const keelGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.21, 0));
     keelGeo.scale(0.92, 0.85, 1.15);
-    this.addBodyPart(this.visualRoot, keelGeo, darkTealMat, 0, 0.56, 0.1);
+    this.addBodyPart(this.visualRoot, keelGeo, emeraldArmorMat, 0, 0.56, 0.1);
 
-    // Sleek faceted head with swept-back crest spikes, pale cere, curved grey beak & amber eyes
+    // Sleek faceted head with curved beak & glowing amber eyes
     const rawHead = new THREE.IcosahedronGeometry(0.165, 1);
     rawHead.scale(0.92, 0.94, 1.18);
     const headGeo = this.colorizeFacetedGeometry(rawHead, headPalette, 11.4);
-    this.addBodyPart(this.visualRoot, headGeo, bodyMosaicMat, 0, 0.99, 0.28);
+    this.addBodyPart(this.visualRoot, headGeo, bodyMosaicMat, 0, 1.0, 0.28);
 
-    const neckBridgeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.14, 0.21, 0.28, 7));
-    const neckBridge = this.addBodyPart(this.visualRoot, neckBridgeGeo, darkTealMat, 0, 0.84, 0.2);
+    const neckBridgeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.14, 0.21, 0.28, 6));
+    const neckBridge = this.addBodyPart(this.visualRoot, neckBridgeGeo, obsidianMat, 0, 0.85, 0.2);
     neckBridge.rotation.x = 0.25;
 
-    // Pale cere & dark grey curved beak
-    const cereGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.044, 0));
+    // Pale cere & dark obsidian curved beak
+    const cereGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.044, 0));
     cereGeo.scale(1.15, 0.75, 1.05);
     const cereMat = this.createFacetedMat(0xd8dee9, 0x64748b, 0.15);
-    this.addBodyPart(this.visualRoot, cereGeo, cereMat, 0, 1.0, 0.42, true);
+    this.addBodyPart(this.visualRoot, cereGeo, cereMat, 0, 1.01, 0.42, true);
 
-    const beakUpperMat = this.createFacetedMat(0x2b313a, 0x111827, 0.18);
-    const upperBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.046, 0.15, 5));
+    const beakUpperMat = this.createFacetedMat(0x1e293b, 0x0f172a, 0.2);
+    const upperBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.046, 0.16, 4));
     upperBeakGeo.rotateX(Math.PI * 0.56);
-    this.addBodyPart(this.visualRoot, upperBeakGeo, beakUpperMat, 0, 0.975, 0.48);
+    this.addBodyPart(this.visualRoot, upperBeakGeo, beakUpperMat, 0, 0.985, 0.48);
 
     const hookTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.022, 0.06, 4));
     hookTipGeo.rotateX(Math.PI * 0.82);
-    this.addBodyPart(this.visualRoot, hookTipGeo, beakUpperMat, 0, 0.948, 0.535, true);
+    this.addBodyPart(this.visualRoot, hookTipGeo, beakUpperMat, 0, 0.958, 0.538, true);
 
-    // Fierce glowing amber eyes (#ffaa00) with angled slate brow ridges
-    const amberEyeMat = this.createFacetedMat(0xffaa00, 0xff8800, 1.25);
+    // Fierce glowing amber eyes with angled obsidian brow ridges
+    const amberEyeMat = this.createFacetedMat(0xffaa00, 0xff8800, 1.3);
     const amberEyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.036, 0));
-    this.addBodyPart(this.visualRoot, amberEyeGeo, amberEyeMat, -0.092, 1.02, 0.37, true);
-    this.addBodyPart(this.visualRoot, amberEyeGeo, amberEyeMat, 0.092, 1.02, 0.37, true);
+    this.addBodyPart(this.visualRoot, amberEyeGeo, amberEyeMat, -0.092, 1.03, 0.37, true);
+    this.addBodyPart(this.visualRoot, amberEyeGeo, amberEyeMat, 0.092, 1.03, 0.37, true);
 
-    const browGeo = this.trackGeometry(new THREE.BoxGeometry(0.055, 0.018, 0.07));
+    const browGeo = this.trackGeometry(new THREE.BoxGeometry(0.058, 0.02, 0.075));
     for (const side of [-1, 1] as const) {
       const brow = this.addBodyPart(
         this.visualRoot,
         browGeo,
-        slateMat,
+        obsidianMat,
         side * 0.094,
-        1.052,
+        1.062,
         0.37,
         true
       );
       brow.rotation.z = side * 0.28;
     }
 
-    // Swept-back crest spikes from crown/nape
-    const crestSpikeColors = [0x9b4dff, 0x2ee6c5, 0x38d977, 0xf5b82e, 0xd946ef];
+    // Crystalline crest crown (5 radiating sharp diamond crystal spires)
+    const crestSpikeColors = [0x10b981, 0x2ee6c5, 0x9b4dff, 0xf5b82e, 0xd946ef];
     const crestMats = crestSpikeColors.map((hex) =>
-      this.createFacetedMat(hex, hex, 0.42)
+      this.createFacetedMat(hex, hex, 0.55)
     );
-    const crestSpikeGeo = this.trackGeometry(new THREE.ConeGeometry(0.034, 0.28, 4));
-    crestSpikeGeo.scale(0.65, 1.0, 1.25);
+    const crownBandGeo = this.trackGeometry(new THREE.CylinderGeometry(0.145, 0.125, 0.05, 6));
+    this.addBodyPart(this.visualRoot, crownBandGeo, obsidianMat, 0, 1.12, 0.26, true);
+
+    const crestShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.048, 0));
+    crestShardGeo.scale(0.58, 3.2, 0.38);
     for (let i = 0; i < 5; i++) {
       const offset = i - 2;
       const spike = this.addBodyPart(
         this.visualRoot,
-        crestSpikeGeo,
+        crestShardGeo,
         crestMats[i % crestMats.length],
-        offset * 0.042,
-        1.13 - Math.abs(offset) * 0.025,
-        0.18 - Math.abs(offset) * 0.02,
+        offset * 0.052,
+        1.22 - Math.abs(offset) * 0.03,
+        0.2 - Math.abs(offset) * 0.03,
         true
       );
-      spike.rotation.x = -0.95 - Math.abs(offset) * 0.08;
-      spike.rotation.z = -offset * 0.22;
+      spike.rotation.x = -0.58 - Math.abs(offset) * 0.1;
+      spike.rotation.z = -offset * 0.26;
     }
 
-    // Layered Spiky Iridescent Neck Hackles (3 concentric rings fanning around neck/chest)
-    const hackleColors = [0x9b4dff, 0x2ee6c5, 0x38d977, 0xf5b82e, 0xd946ef];
+    // Dramatic radiating sharp diamond-blade neck hackles (3 concentric tiers)
+    const hackleColors = [0x9b4dff, 0x2ee6c5, 0x10b981, 0xf5b82e, 0xd946ef];
     const hackleMats = hackleColors.map((hex) =>
-      this.createFacetedMat(hex, hex, 0.42)
+      this.createFacetedMat(hex, hex, 0.48)
     );
-    const hackleSpikeGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.36, 4));
-    hackleSpikeGeo.scale(0.68, 1.0, 1.15);
+    const diamondBladeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.068, 0));
+    diamondBladeGeo.scale(0.55, 2.9, 0.32);
+    diamondBladeGeo.translate(0, 0.14, 0);
 
     const ringSpecs = [
-      { count: 10, y: 0.91, zCenter: 0.22, radius: 0.175, scale: 0.85, tiltOut: 0.82, skipFrontArc: 0.38 },
-      { count: 12, y: 0.8, zCenter: 0.2, radius: 0.23, scale: 1.05, tiltOut: 0.96, skipFrontArc: 0.48 },
-      { count: 10, y: 0.69, zCenter: 0.21, radius: 0.27, scale: 1.12, tiltOut: 1.08, skipFrontArc: 0.62 },
+      { count: 10, y: 0.91, zCenter: 0.22, radius: 0.18, scale: 0.85, tiltOut: 0.86, skipFrontArc: 0.38 },
+      { count: 12, y: 0.8, zCenter: 0.2, radius: 0.24, scale: 1.05, tiltOut: 1.0, skipFrontArc: 0.48 },
+      { count: 10, y: 0.69, zCenter: 0.21, radius: 0.28, scale: 1.15, tiltOut: 1.12, skipFrontArc: 0.62 },
     ];
     for (let r = 0; r < ringSpecs.length; r++) {
       const ring = ringSpecs[r];
       for (let i = 0; i < ring.count; i++) {
         const angle = (i / ring.count) * Math.PI * 2 + r * 0.24;
-        // Leave front chest window clear around the Chest Prism weakpoint
         if (Math.cos(angle) > ring.skipFrontArc) continue;
         const mat = hackleMats[(i + r * 2) % hackleMats.length];
         const sx = Math.sin(angle) * ring.radius;
         const sz = ring.zCenter + Math.cos(angle) * ring.radius * 0.86;
-        const spike = this.addBodyPart(
+        const blade = this.addBodyPart(
           this.visualRoot,
-          hackleSpikeGeo,
+          diamondBladeGeo,
           mat,
           sx,
           ring.y,
           sz,
           true
         );
-        spike.scale.setScalar(ring.scale);
+        blade.scale.setScalar(ring.scale);
         const rotX = Math.cos(angle) * ring.tiltOut - 0.18;
         const rotZ = -Math.sin(angle) * ring.tiltOut;
-        spike.rotation.set(rotX, angle * 0.25, rotZ);
+        blade.rotation.set(rotX, angle * 0.25, rotZ);
         this.nicobarHackles.push({
-          mesh: spike,
+          mesh: blade,
           mat,
           baseRotX: rotX,
           baseRotZ: rotZ,
           phase: i * 0.75 + r * 1.4,
-          baseEmissiveIntensity: 0.42,
+          baseEmissiveIntensity: 0.48,
         });
       }
     }
 
-    // Weakpoint: Glowing iridescent Chest Prism / Neck Hackle Core
-    const chestPrismMat = this.createFacetedMat(0x2ee6c5, 0xd946ef, 1.05);
-    const chestPrismGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.17, 0));
+    // Weakpoint: Glowing iridescent Chest Prism core
+    const chestPrismMat = this.createFacetedMat(0x2ee6c5, 0xd946ef, 1.15);
+    const chestPrismGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.175, 0));
     chestPrismGeo.scale(0.95, 1.32, 0.85);
     const chestPrism = this.addBodyPart(
       this.visualRoot,
@@ -2965,16 +3252,16 @@ export class BossBot implements ProjectileTarget {
       chestPrismMat,
       0,
       0.72,
-      0.33,
+      0.34,
       false
     );
     this.registerWeakpoint(chestPrism, 'chest_prism', chestPrismMat, 0.26);
 
-    const innerPrismMat = this.createFacetedMat(0xf5b82e, 0xf5b82e, 1.3);
+    const innerPrismMat = this.createFacetedMat(0xf5b82e, 0xf5b82e, 1.35);
     const innerPrismGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.09, 0));
     this.addBodyPart(chestPrism, innerPrismGeo, innerPrismMat, 0, 0, 0.06, true);
 
-    const frameRingGeo = this.trackGeometry(new THREE.TorusGeometry(0.2, 0.015, 4, 6));
+    const frameRingGeo = this.trackGeometry(new THREE.TorusGeometry(0.21, 0.018, 4, 6));
     const frameRing = this.addBodyPart(
       this.visualRoot,
       frameRingGeo,
@@ -2986,12 +3273,12 @@ export class BossBot implements ProjectileTarget {
     );
     frameRing.rotation.z = Math.PI / 6;
 
-    // Faceted Tail Plumes (2 layered fans in deep indigo, dark teal, violet, cyan)
-    const tailColors = [0x2e2a6b, 0x1f4e52, 0x6c3fa8, 0x2ee6c5, 0x2e2a6b];
+    // Faceted Tail Plumes (2 layered fans in obsidian, emerald, violet, cyan)
+    const tailColors = [0x0f172a, 0x065f46, 0x6c3fa8, 0x2ee6c5, 0x10b981];
     const tailMats = tailColors.map((hex) =>
-      this.createFacetedMat(hex, hex, 0.28)
+      this.createFacetedMat(hex, hex, 0.3)
     );
-    const tailBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.062, 0.68, 4));
+    const tailBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.064, 0.7, 4));
     tailBladeGeo.scale(1.35, 1.0, 0.3);
     for (let layer = 0; layer < 2; layer++) {
       const count = layer === 0 ? 7 : 5;
@@ -3013,38 +3300,38 @@ export class BossBot implements ProjectileTarget {
       }
     }
 
-    // Articulated Faceted Wings with layered covert plates & splayed primary flight blades
-    const covertGeo = this.colorizeFacetedGeometry(
-      new THREE.BoxGeometry(0.48, 0.055, 0.28, 3, 1, 2),
-      wingPalette,
-      19.2
-    );
-    const primaryBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.52, 4));
-    primaryBladeGeo.scale(0.45, 1.0, 1.45);
+    // Articulated Faceted Wings with obsidian pauldrons, emerald-mosaic coverts & splayed shard blades
+    const rawCovert = new THREE.CylinderGeometry(0.07, 0.16, 0.48, 4);
+    rawCovert.rotateY(Math.PI / 4);
+    rawCovert.scale(0.24, 1.0, 1.25);
+    const covertGeo = this.colorizeFacetedGeometry(rawCovert, wingPalette, 19.2);
+    const primaryBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.54, 4));
+    primaryBladeGeo.scale(0.38, 1.0, 1.45);
+    const shoulderGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.125, 0));
+    shoulderGeo.scale(1.35, 0.55, 1.15);
+
     for (const side of [-1, 1] as const) {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.22, 0.68, 0.02);
 
       const covert = new THREE.Mesh(covertGeo, wingMosaicMat);
-      covert.position.set(side * 0.24, 0.01, -0.02);
+      covert.position.set(side * 0.26, 0.01, -0.02);
+      covert.rotation.z = -side * Math.PI * 0.5;
       covert.rotation.y = -side * 0.14;
       pivot.add(covert);
 
-      // Shoulder iridescent accent wedge
-      const shoulderGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.11, 0));
-      shoulderGeo.scale(1.35, 0.5, 1.1);
       const shoulder = new THREE.Mesh(shoulderGeo, hackleMats[1]);
-      shoulder.position.set(side * 0.1, 0.04, 0.06);
+      shoulder.position.set(side * 0.1, 0.045, 0.05);
+      shoulder.rotation.z = -side * 0.2;
       pivot.add(shoulder);
 
-      // 5 splayed primary flight feather blades
       for (let f = 0; f < 5; f++) {
         const blade = new THREE.Mesh(
           primaryBladeGeo,
-          f % 2 === 0 ? slateMat : tailMats[f % tailMats.length]
+          f % 2 === 0 ? obsidianMat : tailMats[f % tailMats.length]
         );
         blade.position.set(
-          side * (0.48 + (4 - f) * 0.03),
+          side * (0.5 + (4 - f) * 0.03),
           -0.01,
           -0.14 + f * 0.065
         );
@@ -3058,14 +3345,15 @@ export class BossBot implements ProjectileTarget {
       else this.rightWings.push(pivot);
     }
 
-    // Floating spinning prism octahedra around wings
+    // Floating spinning geometric prism obelisks around wings
     this.prismOrbitGroup = new THREE.Group();
     this.prismOrbitGroup.position.set(0, 0.72, 0.02);
-    const octGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.105, 0));
+    const octGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.11, 0));
+    octGeo.scale(0.68, 1.95, 0.68);
     const octColors: Array<[number, number]> = [
       [0x2ee6c5, 0x0d9488],
       [0x9b4dff, 0x6d28d9],
-      [0x38d977, 0x059669],
+      [0x10b981, 0x059669],
       [0xf5b82e, 0xd97706],
       [0xd946ef, 0xa21caf],
       [0x38bdf8, 0x0284c7],
@@ -3073,15 +3361,15 @@ export class BossBot implements ProjectileTarget {
     for (let i = 0; i < octColors.length; i++) {
       const ang = (i / octColors.length) * Math.PI * 2;
       const [col, em] = octColors[i];
-      const octMat = this.createFacetedMat(col, em, 0.68);
+      const octMat = this.createFacetedMat(col, em, 0.72);
       this.prismOctaMats.push(octMat);
       const oct = this.addBodyPart(
         this.prismOrbitGroup,
         octGeo,
         octMat,
-        Math.cos(ang) * 0.86,
-        (i % 2 === 0 ? 1 : -1) * 0.16,
-        Math.sin(ang) * 0.86,
+        Math.cos(ang) * 0.88,
+        (i % 2 === 0 ? 1 : -1) * 0.18,
+        Math.sin(ang) * 0.88,
         true
       );
       this.prismOctahedra.push(oct);
@@ -3110,52 +3398,69 @@ export class BossBot implements ProjectileTarget {
 
   /**
    * World 3: NYC — The Archangel
-   * Majestic faceted white-and-gold seraphic pigeon with layered articulated
-   * golden-white wing blades, radiant plumage trim, rotating Cracked Golden Halo
-   * (segmented broken torus arcs + shards), and Radiant Chest Crest weakpoints.
+   * Monumental golden-white seraphic titan with crisp sculpted white-marble & brushed-gold
+   * angular armor torso, glowing solar octahedron chest core, 6 towering sharp gold-edged
+   * geometric wings (3 pairs), triple-ring concentric fractured golden halos, and a dramatic
+   * glowing angular greatsword.
    */
   private buildArchangelMesh(): void {
-    const seraphPalette = [0xfefce8, 0xffffff, 0xfef9c3, 0xfde68a];
+    const marblePalette = [0xffffff, 0xf8fafc, 0xfefce8, 0xf1f5f9];
     const ivoryMosaicMat = this.createFacetedMat(0xffffff, 0xfef08a, 0.2, {
       vertexColors: true,
     });
-    const ivoryMat = this.createFacetedMat(0xfefce8, 0xfef08a, 0.22);
-    const bronzeTrimMat = this.createFacetedMat(0x92400e, 0x451a03, 0.28);
-    const holyGoldMat = this.createFacetedMat(0xffd32a, 0xf59e0b, 0.82);
+    const ivoryMat = this.createFacetedMat(0xf8fafc, 0xfef08a, 0.22);
+    const bronzeTrimMat = this.createFacetedMat(0x92400e, 0x451a03, 0.3);
+    const holyGoldMat = this.createFacetedMat(0xffd32a, 0xf59e0b, 0.85);
     const solarEyeMat = this.createFacetedMat(0xfffbeb, 0xfef08a, 1.45);
-    const chestCrestMat = this.createFacetedMat(0xfef08a, 0xffd32a, 1.15);
-    const clawGoldMat = this.createFacetedMat(0xf59e0b, 0x92400e, 0.35);
+    const chestCrestMat = this.createFacetedMat(0xfef08a, 0xffd32a, 1.25);
+    const clawGoldMat = this.createFacetedMat(0xf59e0b, 0x92400e, 0.38);
     this.haloMat = holyGoldMat;
 
     // Armored Golden Seraphim Talons
-    this.addArmoredTalonPair(holyGoldMat, clawGoldMat, ivoryMat, 0.13, 0.44);
+    this.addArmoredTalonPair(holyGoldMat, clawGoldMat, ivoryMat, 0.14, 0.46);
 
-    // Towering faceted ivory & gold torso
-    const rawTorso = new THREE.IcosahedronGeometry(0.35, 1);
-    rawTorso.scale(0.98, 1.08, 1.34);
-    const torsoGeo = this.colorizeFacetedGeometry(rawTorso, seraphPalette, 5.5);
-    this.addBodyPart(this.visualRoot, torsoGeo, ivoryMosaicMat, 0, 0.72, 0);
+    // Towering sculpted white-marble & brushed-gold angular armor torso
+    const rawTorso = new THREE.IcosahedronGeometry(0.36, 1);
+    rawTorso.scale(1.0, 1.1, 1.32);
+    const torsoGeo = this.colorizeFacetedGeometry(rawTorso, marblePalette, 5.5);
+    this.addBodyPart(this.visualRoot, torsoGeo, ivoryMosaicMat, 0, 0.74, 0);
 
-    // Gilded Seraphim breastplate & faceted shoulder pauldrons
-    const chestPlateGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.24, 0));
-    chestPlateGeo.scale(1.06, 1.15, 0.75);
-    this.addBodyPart(this.visualRoot, chestPlateGeo, bronzeTrimMat, 0, 0.76, 0.18);
+    // Sculpted angular gold-and-bronze breastplate + waist faulds
+    const chestPlateGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.27, 0));
+    chestPlateGeo.scale(1.12, 1.16, 0.72);
+    this.addBodyPart(this.visualRoot, chestPlateGeo, bronzeTrimMat, 0, 0.78, 0.18);
 
-    // Weakpoint 1: Radiant Chest Crest prism + gold starburst blades
-    const crestCoreGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.175, 0));
+    const tassetGeo = this.trackGeometry(new THREE.ConeGeometry(0.11, 0.26, 4));
+    tassetGeo.scale(1.1, 1.0, 0.45);
+    tassetGeo.rotateX(Math.PI);
+    for (const side of [-1, 1] as const) {
+      const tasset = this.addBodyPart(
+        this.visualRoot,
+        tassetGeo,
+        holyGoldMat,
+        side * 0.17,
+        0.52,
+        0.16,
+        true
+      );
+      tasset.rotation.z = side * 0.18;
+    }
+
+    // Weakpoint 1: Glowing Solar Octahedron chest core + gold starburst blades
+    const crestCoreGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.18, 0));
     crestCoreGeo.scale(1.02, 1.32, 0.8);
     const chestCrest = this.addBodyPart(
       this.visualRoot,
       crestCoreGeo,
       chestCrestMat,
       0,
-      0.78,
-      0.34,
+      0.8,
+      0.36,
       false
     );
     this.registerWeakpoint(chestCrest, 'radiant_chest_crest', chestCrestMat, 0.26);
 
-    const crestRayGeo = this.trackGeometry(new THREE.ConeGeometry(0.036, 0.22, 4));
+    const crestRayGeo = this.trackGeometry(new THREE.ConeGeometry(0.038, 0.24, 4));
     for (let r = 0; r < 4; r++) {
       const ang = (r / 4) * Math.PI * 2 + Math.PI / 4;
       const ray = this.addBodyPart(
@@ -3170,43 +3475,67 @@ export class BossBot implements ProjectileTarget {
       ray.rotation.z = ang - Math.PI / 2;
     }
 
-    const pauldronGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.145, 0));
-    pauldronGeo.scale(1.3, 0.85, 1.15);
-    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, -0.3, 0.92, 0.04, true);
-    this.addBodyPart(this.visualRoot, pauldronGeo, holyGoldMat, 0.3, 0.92, 0.04, true);
+    // Sculpted layered golden shoulder pauldrons + upward seraphic shoulder fins
+    const pauldronGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.16, 0));
+    pauldronGeo.scale(1.35, 0.65, 1.2);
+    const shoulderFinGeo = this.trackGeometry(new THREE.ConeGeometry(0.055, 0.3, 4));
+    shoulderFinGeo.scale(0.5, 1.0, 1.3);
+    for (const side of [-1, 1] as const) {
+      const pauldron = this.addBodyPart(
+        this.visualRoot,
+        pauldronGeo,
+        holyGoldMat,
+        side * 0.31,
+        0.96,
+        0.04,
+        true
+      );
+      pauldron.rotation.z = -side * 0.22;
+      const fin = this.addBodyPart(
+        this.visualRoot,
+        shoulderFinGeo,
+        holyGoldMat,
+        side * 0.36,
+        1.1,
+        0.02,
+        true
+      );
+      fin.rotation.z = -side * 0.45;
+    }
 
-    // Faceted head, golden beak, radiant eyes & crown spikes
+    // Faceted marble head, golden beak, radiant eyes & sunburst golden crown
     const rawHead = new THREE.IcosahedronGeometry(0.18, 1);
     rawHead.scale(0.95, 0.98, 1.12);
-    const headGeo = this.colorizeFacetedGeometry(rawHead, seraphPalette, 9.2);
-    this.addBodyPart(this.visualRoot, headGeo, ivoryMosaicMat, 0, 1.14, 0.22);
+    const headGeo = this.colorizeFacetedGeometry(rawHead, marblePalette, 9.2);
+    this.addBodyPart(this.visualRoot, headGeo, ivoryMosaicMat, 0, 1.16, 0.22);
 
-    const archBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.18, 5));
+    const archBeakGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.19, 4));
     archBeakGeo.rotateX(Math.PI / 2);
-    this.addBodyPart(this.visualRoot, archBeakGeo, holyGoldMat, 0, 1.12, 0.39);
+    this.addBodyPart(this.visualRoot, archBeakGeo, holyGoldMat, 0, 1.14, 0.4);
 
-    const solarEyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.038, 0));
-    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, -0.095, 1.16, 0.34, true);
-    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, 0.095, 1.16, 0.34, true);
+    const solarEyeGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.04, 0));
+    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, -0.095, 1.18, 0.34, true);
+    this.addBodyPart(this.visualRoot, solarEyeGeo, solarEyeMat, 0.095, 1.18, 0.34, true);
 
-    const crownCrestGeo = this.trackGeometry(new THREE.ConeGeometry(0.052, 0.26, 4));
-    for (let c = -1; c <= 1; c++) {
+    const crownCrestGeo = this.trackGeometry(new THREE.ConeGeometry(0.048, 0.28, 4));
+    crownCrestGeo.scale(0.65, 1.0, 1.25);
+    for (let c = -2; c <= 2; c++) {
       const crest = this.addBodyPart(
         this.visualRoot,
         crownCrestGeo,
-        holyGoldMat,
-        c * 0.065,
-        1.35 - Math.abs(c) * 0.03,
-        0.18,
+        c === 0 ? solarEyeMat : holyGoldMat,
+        c * 0.052,
+        1.37 - Math.abs(c) * 0.03,
+        0.18 - Math.abs(c) * 0.02,
         true
       );
-      crest.rotation.x = -0.35;
-      crest.rotation.z = -c * 0.28;
+      crest.rotation.x = -0.32;
+      crest.rotation.z = -c * 0.26;
     }
 
     // Faceted Seraphic tail plumes
-    const archTailGeo = this.trackGeometry(new THREE.ConeGeometry(0.072, 0.64, 4));
-    archTailGeo.scale(1.3, 1.0, 0.35);
+    const archTailGeo = this.trackGeometry(new THREE.ConeGeometry(0.074, 0.68, 4));
+    archTailGeo.scale(1.3, 1.0, 0.32);
     for (let i = 0; i < 5; i++) {
       const fan = (i - 2) * 0.22;
       const tail = this.addBodyPart(
@@ -3222,14 +3551,14 @@ export class BossBot implements ProjectileTarget {
       tail.rotation.z = -fan * 0.8;
     }
 
-    // Weakpoint 2: Rotating Cracked Golden Halo (segmented broken torus arcs + floating shards)
+    // Weakpoint 2: Triple-ring concentric fractured golden halos
     const haloGroup = new THREE.Group();
     haloGroup.position.set(0, 1.56, 0.16);
     haloGroup.rotation.x = Math.PI / 2;
     this.visualRoot.add(haloGroup);
     this.haloMesh = haloGroup;
 
-    // 3 cracked golden arc segments with visible fracture gaps
+    // Ring 1 (Primary cracked golden ring: 3 fractured arc segments)
     const crackedArcConfigs = [
       { start: 0.18, arc: Math.PI * 0.58 },
       { start: Math.PI * 0.92, arc: Math.PI * 0.52 },
@@ -3238,7 +3567,7 @@ export class BossBot implements ProjectileTarget {
     for (let a = 0; a < crackedArcConfigs.length; a++) {
       const cfg = crackedArcConfigs[a];
       const segGeo = this.trackGeometry(
-        new THREE.TorusGeometry(0.45, 0.044, 5, 10, cfg.arc)
+        new THREE.TorusGeometry(0.46, 0.044, 4, 8, cfg.arc)
       );
       const segMesh = new THREE.Mesh(segGeo, holyGoldMat);
       segMesh.rotation.z = cfg.start;
@@ -3248,26 +3577,36 @@ export class BossBot implements ProjectileTarget {
       haloGroup.add(segMesh);
     }
 
-    // Counter-rotating cracked inner & outer rings
-    const midHaloGeo = this.trackGeometry(
-      new THREE.TorusGeometry(0.31, 0.025, 5, 9, Math.PI * 1.45)
+    // Ring 2 & Ring 3 (Counter-rotating concentric fractured rings pushed to archangelHaloRings)
+    const innerRingGroup = new THREE.Group();
+    const innerArcGeo = this.trackGeometry(
+      new THREE.TorusGeometry(0.29, 0.025, 4, 7, Math.PI * 0.78)
     );
-    const midRing = this.addBodyPart(haloGroup, midHaloGeo, solarEyeMat, 0, 0, 0, false);
-    midRing.userData.isWeakpoint = true;
-    midRing.userData.weakpointName = 'cracked_halo';
-    this.archangelHaloRings.push(midRing);
+    for (let k = 0; k < 2; k++) {
+      const arc = this.addBodyPart(innerRingGroup, innerArcGeo, solarEyeMat, 0, 0, 0, false);
+      arc.rotation.z = k * Math.PI + 0.2;
+      arc.userData.isWeakpoint = true;
+      arc.userData.weakpointName = 'cracked_halo';
+    }
+    haloGroup.add(innerRingGroup);
+    this.archangelHaloRings.push(innerRingGroup);
 
-    const outerHaloGeo = this.trackGeometry(
-      new THREE.TorusGeometry(0.55, 0.02, 4, 10, Math.PI * 1.25)
+    const outerRingGroup = new THREE.Group();
+    const outerArcGeo = this.trackGeometry(
+      new THREE.TorusGeometry(0.6, 0.022, 4, 8, Math.PI * 0.46)
     );
-    const outerRing = this.addBodyPart(haloGroup, outerHaloGeo, bronzeTrimMat, 0, 0, 0, false);
-    outerRing.userData.isWeakpoint = true;
-    outerRing.userData.weakpointName = 'cracked_halo';
-    this.archangelHaloRings.push(outerRing);
+    for (let k = 0; k < 3; k++) {
+      const arc = this.addBodyPart(outerRingGroup, outerArcGeo, bronzeTrimMat, 0, 0, 0, false);
+      arc.rotation.z = (k / 3) * Math.PI * 2 + 0.3;
+      arc.userData.isWeakpoint = true;
+      arc.userData.weakpointName = 'cracked_halo';
+    }
+    haloGroup.add(outerRingGroup);
+    this.archangelHaloRings.push(outerRingGroup);
 
     // Floating cracked golden shards in the halo fracture gaps
-    const haloShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.055, 0));
-    haloShardGeo.scale(0.85, 1.65, 0.7);
+    const haloShardGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.056, 0));
+    haloShardGeo.scale(0.85, 1.7, 0.65);
     const shardAngles = [0.05, Math.PI * 0.82, Math.PI * 1.48, Math.PI * 1.98];
     for (let n = 0; n < shardAngles.length; n++) {
       const ang = shardAngles[n];
@@ -3287,25 +3626,37 @@ export class BossBot implements ProjectileTarget {
 
     this.registerWeakpoint(haloGroup, 'cracked_halo', holyGoldMat, 0.22, 0.45);
 
-    // 4 Articulated Faceted Golden-White Wing Blades (2 upper + 2 lower Seraphim pairs)
-    const primaryBladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.9, 0.042, 0.26, 3, 1, 1));
-    const featherTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.058, 0.44, 4));
-    featherTipGeo.scale(0.45, 1.0, 1.45);
-    const lowerWingConfigs = [
-      { y: 0.92, z: -0.04, span: 1.0 },
-      { y: 0.68, z: -0.14, span: 0.82 },
+    // 6 Towering Sharp Gold-Edged Geometric Wings (3 Seraphim Pairs)
+    const primaryBladeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.075, 0.16, 0.88, 4));
+    primaryBladeGeo.rotateY(Math.PI / 4);
+    primaryBladeGeo.scale(0.22, 1.0, 1.35);
+    const goldEdgeTrimGeo = this.trackGeometry(new THREE.BoxGeometry(0.86, 0.032, 0.05));
+    const featherTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.062, 0.48, 4));
+    featherTipGeo.scale(0.36, 1.0, 1.45);
+
+    const seraphWingConfigs = [
+      { y: 1.02, z: -0.04, span: 1.12 },
+      { y: 0.8, z: -0.11, span: 0.95 },
+      { y: 0.58, z: -0.18, span: 0.78 },
     ];
-    for (let i = 0; i < lowerWingConfigs.length; i++) {
-      const cfg = lowerWingConfigs[i];
+    for (let i = 0; i < seraphWingConfigs.length; i++) {
+      const cfg = seraphWingConfigs[i];
       for (const side of [-1, 1] as const) {
         const pivot = new THREE.Group();
         pivot.position.set(side * 0.26, cfg.y, cfg.z);
 
         const main = new THREE.Mesh(primaryBladeGeo, ivoryMat);
-        main.scale.x = cfg.span;
+        main.scale.y = cfg.span;
         main.position.x = side * 0.44 * cfg.span;
+        main.rotation.z = -side * Math.PI * 0.5;
         main.raycast = NOOP_RAYCAST;
         pivot.add(main);
+
+        const edgeTrim = new THREE.Mesh(goldEdgeTrimGeo, holyGoldMat);
+        edgeTrim.scale.x = cfg.span;
+        edgeTrim.position.set(side * 0.44 * cfg.span, 0.024, 0.11);
+        edgeTrim.raycast = NOOP_RAYCAST;
+        pivot.add(edgeTrim);
 
         for (let b = 0; b < 3; b++) {
           const tip = new THREE.Mesh(
@@ -3313,9 +3664,9 @@ export class BossBot implements ProjectileTarget {
             b === 1 ? ivoryMat : holyGoldMat
           );
           tip.position.set(
-            side * (0.86 * cfg.span + (b === 1 ? 0.08 : 0)),
+            side * (0.88 * cfg.span + (b === 1 ? 0.1 : 0)),
             0.012,
-            -0.08 + b * 0.08
+            -0.09 + b * 0.09
           );
           tip.rotation.z = -side * Math.PI * 0.5;
           tip.rotation.y = side * (b - 1) * 0.2;
@@ -3329,63 +3680,114 @@ export class BossBot implements ProjectileTarget {
       }
     }
 
-    // Large articulated faceted Golden Greatsword held in right wing
+    // Dramatic glowing angular Golden Greatsword held in right wing
     this.swordPivotGroup = new THREE.Group();
-    this.swordPivotGroup.position.set(0.44, 0.84, 0.24);
+    this.swordPivotGroup.position.set(0.46, 0.86, 0.26);
     this.visualRoot.add(this.swordPivotGroup);
 
-    this.swordBladeMat = this.createFacetedMat(0xfef08a, 0xffd32a, 0.85);
+    this.swordBladeMat = this.createFacetedMat(0xfef08a, 0xffd32a, 0.92);
     const gripGeo = this.trackGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.32, 6));
     this.addBodyPart(this.swordPivotGroup, gripGeo, bronzeTrimMat, 0, 0.02, 0, true);
 
-    const pommelGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.06, 0));
-    this.addBodyPart(this.swordPivotGroup, pommelGeo, holyGoldMat, 0, -0.16, 0, true);
+    const pommelGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.068, 0));
+    this.addBodyPart(this.swordPivotGroup, pommelGeo, holyGoldMat, 0, -0.17, 0, true);
 
-    const guardGeo = this.trackGeometry(new THREE.BoxGeometry(0.36, 0.055, 0.09));
+    const guardGeo = this.trackGeometry(new THREE.BoxGeometry(0.38, 0.055, 0.09));
     this.addBodyPart(this.swordPivotGroup, guardGeo, holyGoldMat, 0, 0.2, 0, true);
+    const quillonGeo = this.trackGeometry(new THREE.ConeGeometry(0.042, 0.16, 4));
+    for (const side of [-1, 1] as const) {
+      const quillon = this.addBodyPart(
+        this.swordPivotGroup,
+        quillonGeo,
+        holyGoldMat,
+        side * 0.22,
+        0.24,
+        0,
+        true
+      );
+      quillon.rotation.z = -side * 0.72;
+    }
 
-    const bladeGeo = this.trackGeometry(new THREE.BoxGeometry(0.11, 1.32, 0.036));
+    // Faceted diamond-section angular greatsword blade + central fuller ridge + sharp tip
+    const bladeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.078, 0.052, 1.32, 4));
+    bladeGeo.rotateY(Math.PI / 4);
+    bladeGeo.scale(1.18, 1.0, 0.3);
     this.addBodyPart(this.swordPivotGroup, bladeGeo, this.swordBladeMat, 0, 0.88, 0, true);
 
-    const bladeTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.075, 0.28, 4));
-    const tipMesh = this.addBodyPart(
-      this.swordPivotGroup,
-      bladeTipGeo,
-      this.swordBladeMat,
-      0,
-      1.68,
-      0,
-      true
-    );
-    tipMesh.rotation.y = Math.PI / 4;
+    const fullerGeo = this.trackGeometry(new THREE.BoxGeometry(0.034, 1.18, 0.055));
+    this.addBodyPart(this.swordPivotGroup, fullerGeo, holyGoldMat, 0, 0.82, 0, true);
+
+    const bladeTipGeo = this.trackGeometry(new THREE.ConeGeometry(0.088, 0.34, 4));
+    bladeTipGeo.rotateY(Math.PI / 4);
+    bladeTipGeo.scale(1.05, 1.0, 0.3);
+    this.addBodyPart(this.swordPivotGroup, bladeTipGeo, this.swordBladeMat, 0, 1.71, 0, true);
   }
 
   private buildStandardWingPair(
     primaryMat: THREE.Material,
     tipMat: THREE.Material,
-    yPos: number
+    yPos: number,
+    accentMat: THREE.Material = tipMat
   ): void {
-    const wingGeo = this.trackGeometry(new THREE.BoxGeometry(0.52, 0.045, 0.28));
-    const tipGeo = this.trackGeometry(new THREE.BoxGeometry(0.18, 0.038, 0.22));
+    const pauldronGeo = this.trackGeometry(new THREE.OctahedronGeometry(0.115, 0));
+    pauldronGeo.scale(1.32, 0.52, 1.15);
 
-    const leftPivot = new THREE.Group();
-    leftPivot.position.set(-0.22, yPos, 0);
-    const lMain = new THREE.Mesh(wingGeo, primaryMat);
-    lMain.position.x = -0.26;
-    const lTip = new THREE.Mesh(tipGeo, tipMat);
-    lTip.position.x = -0.54;
-    leftPivot.add(lMain, lTip);
-    this.visualRoot.add(leftPivot);
-    this.leftWings.push(leftPivot);
+    const primaryBladeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.065, 0.155, 0.48, 4));
+    primaryBladeGeo.rotateY(Math.PI / 4);
+    primaryBladeGeo.scale(0.22, 1.0, 1.2);
 
-    const rightPivot = new THREE.Group();
-    rightPivot.position.set(0.22, yPos, 0);
-    const rMain = new THREE.Mesh(wingGeo, primaryMat);
-    rMain.position.x = 0.26;
-    const rTip = new THREE.Mesh(tipGeo, tipMat);
-    rTip.position.x = 0.54;
-    rightPivot.add(rMain, rTip);
-    this.visualRoot.add(rightPivot);
-    this.rightWings.push(rightPivot);
+    const trimBarGeo = this.trackGeometry(new THREE.BoxGeometry(0.42, 0.024, 0.048));
+    const tipBladeGeo = this.trackGeometry(new THREE.ConeGeometry(0.056, 0.36, 4));
+    tipBladeGeo.scale(0.34, 1.0, 1.35);
+
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.22, yPos, 0);
+
+      // Sculpted upper shoulder pauldron
+      const pauldron = new THREE.Mesh(pauldronGeo, accentMat);
+      pauldron.position.set(side * 0.08, 0.048, 0.02);
+      pauldron.rotation.z = -side * 0.2;
+      pivot.add(pauldron);
+
+      // Main stepped angular wing-blade plate
+      const mainPlate = new THREE.Mesh(primaryBladeGeo, primaryMat);
+      mainPlate.position.set(side * 0.27, 0.015, 0);
+      mainPlate.rotation.z = -side * Math.PI * 0.5;
+      pivot.add(mainPlate);
+
+      // Stepped secondary lower blade
+      const subPlate = new THREE.Mesh(primaryBladeGeo, tipMat);
+      subPlate.scale.set(0.85, 0.82, 0.85);
+      subPlate.position.set(side * 0.24, -0.025, -0.075);
+      subPlate.rotation.z = -side * Math.PI * 0.5;
+      pivot.add(subPlate);
+
+      // Contrasting leading-edge wing trim
+      const trim = new THREE.Mesh(trimBarGeo, accentMat);
+      trim.position.set(side * 0.27, 0.032, 0.095);
+      trim.raycast = NOOP_RAYCAST;
+      pivot.add(trim);
+
+      // 3 splayed faceted primary flight blade tips
+      for (let b = 0; b < 3; b++) {
+        const tip = new THREE.Mesh(
+          tipBladeGeo,
+          b === 1 ? primaryMat : tipMat
+        );
+        tip.position.set(
+          side * (0.51 + (b === 1 ? 0.08 : 0)),
+          0,
+          -0.085 + b * 0.085
+        );
+        tip.rotation.z = -side * Math.PI * 0.5;
+        tip.rotation.y = side * (b - 1) * 0.18;
+        pivot.add(tip);
+      }
+
+      this.visualRoot.add(pivot);
+      if (side < 0) this.leftWings.push(pivot);
+      else this.rightWings.push(pivot);
+    }
   }
 }

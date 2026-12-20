@@ -142,10 +142,10 @@ const KILL_TEXT: Record<KillSource, (pts: number) => string> = {
 const STYLE_RANKS = ['STRADA', 'FIZZY', 'BANKED', 'VELOCITA', 'UNCORKED!'] as const;
 
 type WaveMutatorId =
-  | 'turbo_flock'
-  | 'keg_overload'
-  | 'updraft_gust'
-  | 'ricochet_fever'
+  | 'low_grav_bounce'
+  | 'pinball_overcharge'
+  | 'turbo_fever'
+  | 'keg_blitz'
   | 'bread_ambush';
 
 interface WaveMutatorMeta extends WaveMutatorHudInfo {
@@ -154,28 +154,28 @@ interface WaveMutatorMeta extends WaveMutatorHudInfo {
 
 const WAVE_MUTATORS: readonly WaveMutatorMeta[] = [
   {
-    id: 'turbo_flock',
-    name: 'TURBO FLOCK',
-    effect: '+22% enemy speed, +30% score',
-    accentColor: '#f97316',
-  },
-  {
-    id: 'keg_overload',
-    name: 'KEG OVERLOAD',
-    effect: 'Extra explosive Fizz Coolers & faster cooler respawn',
-    accentColor: '#34d399',
-  },
-  {
-    id: 'updraft_gust',
-    name: 'SKYLINE GUST',
-    effect: '+20% jump & air-flap lift for aerial trick shots',
+    id: 'low_grav_bounce',
+    name: 'LOW-GRAV BOUNCE',
+    effect: 'Moon gravity! Higher jumps, awning launches & floaty pigeons',
     accentColor: '#38bdf8',
   },
   {
-    id: 'ricochet_fever',
-    name: 'RICOCHET FEVER',
-    effect: 'Bank shots deal +35% damage & 2x Style Heat',
+    id: 'pinball_overcharge',
+    name: 'PINBALL OVERCHARGE',
+    effect: '+2 bounces on all shots, faster corks & 2x Style Heat',
     accentColor: '#ffd32a',
+  },
+  {
+    id: 'turbo_fever',
+    name: 'TURBO FEVER',
+    effect: '+18% move speed, rapid Fizz refill & +30% score',
+    accentColor: '#f97316',
+  },
+  {
+    id: 'keg_blitz',
+    name: 'KEG BLITZ',
+    effect: '+50% cooler blasts, 2x cooler respawn & extra Kegs',
+    accentColor: '#34d399',
   },
   {
     id: 'bread_ambush',
@@ -455,8 +455,23 @@ export class GameApp {
   private readonly homingCorks = new Set<CorkProjectile>();
   private readonly chainPoppedBotIds = new Set<string>();
   private chainPopDepth = 0;
+  private fizzPopShockwaveDepth = 0;
+  private lastKillRunSec = -10;
+  private multiKillCount = 0;
+  private cameraShakeTimer = 0;
+  private cameraShakeDuration = 0;
+  private cameraShakeAmp = 0;
+  private readonly pendingCoolerChains: Array<{
+    delay: number;
+    cooler?: FizzCoolerToy;
+    keg?: MiniKeg;
+  }> = [];
   private lastWeaponSlot: WeaponSlot = 'popgun';
   private lastQuickShivReady = true;
+  private lastFireSfxTimeMs = -1;
+  private lastFireSfxMode = '';
+  private lastSeltzerSfxTimeMs = -1;
+  private seltzerSfxBurstIndex = 0;
 
   // Up to 5-bounce ricochet preview rings, dashed lines & CS2-style final impact marker
   private readonly previewRings: THREE.Mesh[] = [];
@@ -488,6 +503,20 @@ export class GameApp {
   private pendingInitialSquadCount = 0;
 
   private readonly baseRicochetDamage = GameConfig.combat.ricochetDamage;
+  private readonly basePlayerSpeed = GameConfig.player.baseSpeed;
+  private readonly basePlayerGravity = GameConfig.player.gravity;
+  private readonly baseWingGlideGravity = GameConfig.player.wingGlideGravity;
+  private readonly baseJumpForce = GameConfig.player.jumpForce;
+  private readonly baseFlapForce = GameConfig.player.flapForce;
+  private readonly baseAwningBounceVelY = GameConfig.player.awningBounceVelY;
+  private readonly baseCorkSpeed = GameConfig.combat.corkSpeed;
+  private readonly baseSnapPopSpeed = GameConfig.combat.snapPopSpeed;
+  private readonly baseRailgunSpeed = GameConfig.combat.railgunSpeed;
+  private readonly baseMaxBounces = GameConfig.combat.maxBounces;
+  private readonly baseSnapPopMaxBounces = GameConfig.combat.snapPopMaxBounces;
+  private readonly baseRailgunMaxBounces = GameConfig.combat.railgunMaxBounces;
+  private readonly baseCoolerBlastRadius = GameConfig.combat.coolerBlastRadius;
+  private readonly baseCoolerRespawnSec = GameConfig.combat.coolerRespawnSec;
   private activeMutator: WaveMutatorMeta | null = null;
   private lastMutatorId: WaveMutatorId | null = null;
   private readonly mutatorKegIds = new Set<string>();
@@ -503,8 +532,6 @@ export class GameApp {
   private botSerial = 0;
   private hitStopTimer = 0;
   private lastFocusTimeScale = 1.0;
-  private weaponWheelTimeScale = 1.0;
-  private weaponWheelTriggerKey: 'KeyQ' | 'Tab' | null = null;
   private readonly bossArenaEffects = new BossArenaEffects();
   private lastTime = 0;
   private dioramaAngle = 0.4;
@@ -749,19 +776,19 @@ export class GameApp {
       },
       events: {
         onJump: () => {
-          if (this.activeMutator?.id === 'updraft_gust') {
+          if (this.activeMutator?.id === 'low_grav_bounce') {
             this.player.velocity.y = Math.max(
               this.player.velocity.y,
-              GameConfig.player.jumpForce * 1.2
+              GameConfig.player.jumpForce
             );
           }
           audioSynth.playJump();
         },
         onFlap: () => {
-          if (this.activeMutator?.id === 'updraft_gust') {
+          if (this.activeMutator?.id === 'low_grav_bounce') {
             this.player.velocity.y = Math.max(
               this.player.velocity.y,
-              GameConfig.player.flapForce * 1.2
+              GameConfig.player.flapForce
             );
           }
           audioSynth.playFlap();
@@ -1462,53 +1489,12 @@ export class GameApp {
       },
     });
 
-    window.addEventListener('keydown', this.handleWeaponWheelKeyDown);
-    window.addEventListener('keyup', this.handleWeaponWheelKeyUp);
-    window.addEventListener('blur', this.handleWeaponWheelBlur);
+    window.addEventListener('keydown', this.handleScoreboardKeyDown);
+    window.addEventListener('keyup', this.handleScoreboardKeyUp);
+    window.addEventListener('blur', this.handleScoreboardBlur);
   }
 
-  private canOpenWeaponWheel(): boolean {
-    return (
-      this.screen === 'playing' &&
-      !this.isGameOver &&
-      !this.isAwaitingPerkPick &&
-      !this.introFlyInActive &&
-      !this.worldTransitionActive &&
-      !this.bossIntroActive &&
-      !this.bossRewardActive
-    );
-  }
-
-  private openWeaponWheelForKey(key: 'KeyQ' | 'Tab'): void {
-    if (!this.canOpenWeaponWheel()) return;
-    if (key === 'KeyQ') {
-      this.input.consumeKeyPress('KeyQ');
-    }
-    if (this.hud.isWeaponWheelOpen()) return;
-    this.weaponWheelTriggerKey = key;
-    const unlocked = new Set<WeaponSlot>(this.player.unlockedBottles);
-    unlocked.add('shiv');
-    this.hud.openWeaponWheel(
-      unlocked,
-      this.player.weaponSlot,
-      !this.isMultiplayerSession
-    );
-  }
-
-  private closeAndEquipWeaponWheel(): void {
-    this.weaponWheelTriggerKey = null;
-    const selected = this.hud.closeWeaponWheel();
-    if (selected !== null && this.player.selectWeaponSlot(selected)) {
-      this.hud.updateWeaponStance(
-        this.player.weaponSlot,
-        this.player.quickShivReady,
-        this.player.unlockedBottles
-      );
-      audioSynth.playPerkSelect();
-    }
-  }
-
-  private readonly handleWeaponWheelKeyDown = (e: KeyboardEvent): void => {
+  private readonly handleScoreboardKeyDown = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (
       e.target instanceof HTMLInputElement ||
@@ -1522,34 +1508,19 @@ export class GameApp {
       e.preventDefault();
       if (this.isMultiplayerSession) {
         this.mpUI.setScoreboardVisible(true, this.mpController.getRoom());
-      } else if (!e.repeat) {
-        this.openWeaponWheelForKey('Tab');
       }
-      return;
-    }
-
-    if (e.code === 'KeyQ' && !e.repeat && this.screen === 'playing') {
-      this.openWeaponWheelForKey('KeyQ');
     }
   };
 
-  private readonly handleWeaponWheelKeyUp = (e: KeyboardEvent): void => {
+  private readonly handleScoreboardKeyUp = (e: KeyboardEvent): void => {
     if (e.code === 'Tab' && this.isMultiplayerSession) {
       this.mpUI.setScoreboardVisible(false, this.mpController.getRoom());
     }
-    if (
-      (e.code === 'KeyQ' || e.code === 'Tab') &&
-      this.hud.isWeaponWheelOpen() &&
-      (e.code === this.weaponWheelTriggerKey ||
-        (!this.input.isKeyDown('KeyQ') && !this.input.isKeyDown('Tab')))
-    ) {
-      this.closeAndEquipWeaponWheel();
-    }
   };
 
-  private readonly handleWeaponWheelBlur = (): void => {
-    if (this.hud.isWeaponWheelOpen()) {
-      this.closeAndEquipWeaponWheel();
+  private readonly handleScoreboardBlur = (): void => {
+    if (this.isMultiplayerSession) {
+      this.mpUI.setScoreboardVisible(false, this.mpController.getRoom());
     }
   };
 
@@ -1584,11 +1555,6 @@ export class GameApp {
     this.screen = next;
     this.syncPlayerModelVisibility();
     if (next !== 'playing') {
-      if (this.hud.isWeaponWheelOpen()) {
-        this.weaponWheelTriggerKey = null;
-        this.hud.closeWeaponWheel();
-      }
-      this.weaponWheelTimeScale = 1.0;
       if (this.input.isTouchDevice()) {
         this.input.setTouchGameplayActive(false);
       }
@@ -2864,15 +2830,39 @@ export class GameApp {
   }
 
   private getWaveScoreMultiplier(): number {
-    return this.activeMutator?.id === 'turbo_flock' ? 1.3 : 1.0;
+    return this.activeMutator?.id === 'turbo_fever' ? 1.3 : 1.0;
   }
 
   private getStyleHeatMultiplier(isBankEvent: boolean): number {
-    return isBankEvent && this.activeMutator?.id === 'ricochet_fever' ? 2 : 1;
+    return isBankEvent && this.activeMutator?.id === 'pinball_overcharge' ? 2 : 1;
+  }
+
+  private getBotAirborneLift(baseLift: number): number {
+    return this.activeMutator?.id === 'low_grav_bounce' ? baseLift * 1.35 : baseLift;
+  }
+
+  private triggerCameraShake(amp: number, duration: number): void {
+    this.cameraShakeAmp = Math.max(this.cameraShakeAmp, amp);
+    this.cameraShakeDuration = Math.max(this.cameraShakeDuration, duration);
+    this.cameraShakeTimer = Math.max(this.cameraShakeTimer, duration);
   }
 
   private resetWaveMutator(clearKegs: boolean = true): void {
     GameConfig.combat.ricochetDamage = this.baseRicochetDamage;
+    GameConfig.player.baseSpeed = this.basePlayerSpeed;
+    GameConfig.player.gravity = this.basePlayerGravity;
+    GameConfig.player.wingGlideGravity = this.baseWingGlideGravity;
+    GameConfig.player.jumpForce = this.baseJumpForce;
+    GameConfig.player.flapForce = this.baseFlapForce;
+    GameConfig.player.awningBounceVelY = this.baseAwningBounceVelY;
+    GameConfig.combat.corkSpeed = this.baseCorkSpeed;
+    GameConfig.combat.snapPopSpeed = this.baseSnapPopSpeed;
+    GameConfig.combat.railgunSpeed = this.baseRailgunSpeed;
+    GameConfig.combat.maxBounces = this.baseMaxBounces;
+    GameConfig.combat.snapPopMaxBounces = this.baseSnapPopMaxBounces;
+    GameConfig.combat.railgunMaxBounces = this.baseRailgunMaxBounces;
+    GameConfig.combat.coolerBlastRadius = this.baseCoolerBlastRadius;
+    GameConfig.combat.coolerRespawnSec = this.baseCoolerRespawnSec;
     if (clearKegs && this.mutatorKegIds.size > 0) {
       for (let i = this.miniKegs.length - 1; i >= 0; i--) {
         const keg = this.miniKegs[i];
@@ -2900,9 +2890,25 @@ export class GameApp {
     this.activeMutator = picked;
     this.lastMutatorId = picked.id;
 
-    if (picked.id === 'ricochet_fever') {
-      GameConfig.combat.ricochetDamage = Math.round(this.baseRicochetDamage * 1.35);
-    } else if (picked.id === 'keg_overload') {
+    if (picked.id === 'low_grav_bounce') {
+      GameConfig.player.gravity = this.basePlayerGravity * 0.58;
+      GameConfig.player.wingGlideGravity = this.baseWingGlideGravity * 0.58;
+      GameConfig.player.jumpForce = this.baseJumpForce * 1.25;
+      GameConfig.player.flapForce = this.baseFlapForce * 1.25;
+      GameConfig.player.awningBounceVelY = this.baseAwningBounceVelY * 1.28;
+    } else if (picked.id === 'pinball_overcharge') {
+      GameConfig.combat.snapPopMaxBounces = this.baseSnapPopMaxBounces + 2;
+      GameConfig.combat.maxBounces = this.baseMaxBounces + 2;
+      GameConfig.combat.railgunMaxBounces = this.baseRailgunMaxBounces + 2;
+      GameConfig.combat.corkSpeed = this.baseCorkSpeed * 1.24;
+      GameConfig.combat.snapPopSpeed = this.baseSnapPopSpeed * 1.24;
+      GameConfig.combat.railgunSpeed = this.baseRailgunSpeed * 1.2;
+      GameConfig.combat.ricochetDamage = Math.round(this.baseRicochetDamage * 1.2);
+    } else if (picked.id === 'turbo_fever') {
+      GameConfig.player.baseSpeed = this.basePlayerSpeed * 1.18;
+    } else if (picked.id === 'keg_blitz') {
+      GameConfig.combat.coolerBlastRadius = this.baseCoolerBlastRadius * 1.5;
+      GameConfig.combat.coolerRespawnSec = this.baseCoolerRespawnSec * 0.5;
       for (const cooler of this.level.fizzCoolers) {
         if (!cooler.alive) {
           cooler.respawn();
@@ -3095,7 +3101,7 @@ export class GameApp {
     }
     const waveInWorld = this.getWaveInWorld(this.wave);
     const baseInterval = Math.max(
-      0.28,
+      0.18,
       GameConfig.bots.trickleIntervalSec - (waveInWorld - 1) * 0.025
     );
     this.waveSpawnTimer =
@@ -3130,7 +3136,7 @@ export class GameApp {
     this.spawnSingleWaveBot();
     const waveInWorld = this.getWaveInWorld(this.wave);
     const baseInterval = Math.max(
-      0.28,
+      0.18,
       GameConfig.bots.trickleIntervalSec - (waveInWorld - 1) * 0.025
     );
     this.waveSpawnTimer =
@@ -3189,6 +3195,7 @@ export class GameApp {
         this.renderer.scene.remove(k.mesh);
       }
       this.miniKegs.length = 0;
+      this.pendingCoolerChains.length = 0;
       this.botKnockbackVels.clear();
       this.botLastPlayerHitSec.clear();
       const safePos = this.getPlayerSafeSpawnPos();
@@ -3295,10 +3302,18 @@ export class GameApp {
     if (announce) {
       if (bossBannerText && !startedBossIntro) {
         this.showStatusBanner(bossBannerText, 2800);
+        audioSynth.playWaveStart();
       } else if (!startedBossIntro) {
         this.hud.showWaveBanner(this.wave, isFrenzy, this.activeMutator);
+        if (this.activeMutator) {
+          this.hud.showGoldProcFlash(`CHAOS // ${this.activeMutator.name}`);
+          audioSynth.playChaosMutator();
+        } else {
+          audioSynth.playWaveStart();
+        }
+      } else {
+        audioSynth.playWaveStart();
       }
-      audioSynth.playWaveStart();
     }
   }
 
@@ -3790,7 +3805,7 @@ export class GameApp {
         this.player.unlockedBottles
       );
       audioSynth.playSignJackpotDing();
-      this.showStatusBanner('[4] GLACIER ICE UNLOCKED!', 2600);
+      this.showStatusBanner('[2] GLACIER ICE EVOLVED!', 2600);
     } else if (boss.breed === 'nicobar_prism') {
       if (!this.prismUnlocked) {
         this.prismUnlocked = true;
@@ -3804,7 +3819,7 @@ export class GameApp {
         this.player.unlockedBottles
       );
       audioSynth.playSignJackpotDing();
-      this.showStatusBanner('[5] NICOBAR PRISM UNLOCKED!', 2600);
+      this.showStatusBanner('[3] NICOBAR PRISM EVOLVED!', 2600);
     } else if (boss.breed === 'archangel') {
       this.archangelBeaten = true;
       this.player.unlockWeapon('archangel');
@@ -3941,6 +3956,7 @@ export class GameApp {
         this.player.reloadInstant();
         return;
       }
+      audioSynth.playCorkPop();
       this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'classic', true);
       this.mpController.sendFireCork(origin, direction);
       return;
@@ -3960,9 +3976,7 @@ export class GameApp {
       this.restorePlayerAmmoAfterBossIntro();
       return;
     }
-    if (mode === 'railgun' || mode === 'archangel') {
-      audioSynth.playRailgunFire();
-    }
+    this.playWeaponFireSfx(mode);
 
     if (mode === 'scatter') {
       this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'scatter_pellet', false);
@@ -4031,6 +4045,76 @@ export class GameApp {
     this.spawnSinglePlayerCork(origin, direction, mode, false);
   }
 
+  private playWeaponFireSfx(
+    mode:
+      | 'snap'
+      | 'railgun'
+      | 'classic'
+      | 'scatter'
+      | 'seltzer'
+      | 'glacier'
+      | 'prism'
+      | 'archangel'
+  ): void {
+    const nowMs = performance.now();
+    if (mode === 'seltzer') {
+      if (this.lastSeltzerSfxTimeMs >= 0 && nowMs - this.lastSeltzerSfxTimeMs < 14) {
+        return;
+      }
+      this.seltzerSfxBurstIndex =
+        this.lastSeltzerSfxTimeMs >= 0 && nowMs - this.lastSeltzerSfxTimeMs < 180
+          ? (this.seltzerSfxBurstIndex + 1) % 3
+          : 0;
+      this.lastSeltzerSfxTimeMs = nowMs;
+      audioSynth.playSeltzerBurst(this.seltzerSfxBurstIndex);
+      return;
+    }
+
+    const sfxKey =
+      mode === 'archangel' || (this.player.weaponSlot === 'archangel' && mode !== 'classic')
+        ? 'archangel'
+        : mode === 'railgun'
+          ? 'railgun'
+          : mode === 'scatter'
+            ? 'scatter'
+            : mode === 'glacier' || (this.player.weaponSlot === 'glacier' && mode === 'snap')
+              ? 'glacier'
+              : mode === 'prism' || (this.player.weaponSlot === 'prism' && mode === 'snap')
+                ? 'prism'
+                : 'cork';
+
+    if (
+      this.lastFireSfxMode === sfxKey &&
+      this.lastFireSfxTimeMs >= 0 &&
+      nowMs - this.lastFireSfxTimeMs < 16
+    ) {
+      return;
+    }
+    this.lastFireSfxMode = sfxKey;
+    this.lastFireSfxTimeMs = nowMs;
+
+    switch (sfxKey) {
+      case 'archangel':
+        audioSynth.playArchangelBeam();
+        break;
+      case 'railgun':
+        audioSynth.playRailgunFire();
+        break;
+      case 'scatter':
+        audioSynth.playScatterBlast();
+        break;
+      case 'glacier':
+        audioSynth.playGlacierShot();
+        break;
+      case 'prism':
+        audioSynth.playPrismShot();
+        break;
+      default:
+        audioSynth.playCorkPop();
+        break;
+    }
+  }
+
   private spawnSinglePlayerCork(
     origin: THREE.Vector3,
     direction: THREE.Vector3,
@@ -4046,15 +4130,19 @@ export class GameApp {
     isHoming: boolean
   ): void {
     // Player.tryShoot already fans snapPopSpreadCount calls to onFireCork without extra Fizz cost.
+    const mutatorBonusBounces =
+      this.activeMutator?.id === 'pinball_overcharge' ? 2 : 0;
     const snapMaxBounces =
       mode === 'snap'
         ? GameConfig.combat.snapPopMaxBounces + this.player.weaponUpgrades.snapPopBonusBounces
         : mode === 'glacier_cryo' || mode === 'prism_beam' || mode === 'archangel_beam'
-          ? (this.hasPerk('pinball_wizard') ? 8 : 3 + this.player.weaponUpgrades.snapPopBonusBounces)
+          ? (this.hasPerk('pinball_wizard')
+              ? 8 + mutatorBonusBounces
+              : 3 + this.player.weaponUpgrades.snapPopBonusBounces + mutatorBonusBounces)
           : mode === 'scatter_pellet'
-            ? 2 + this.player.weaponUpgrades.snapPopBonusBounces
+            ? 2 + this.player.weaponUpgrades.snapPopBonusBounces + mutatorBonusBounces
             : mode === 'seltzer_burst'
-              ? 1 + this.player.weaponUpgrades.snapPopBonusBounces
+              ? 1 + this.player.weaponUpgrades.snapPopBonusBounces + mutatorBonusBounces
               : undefined;
     const hasPinball = this.hasPerk('pinball_wizard');
     const hasDrill =
@@ -4080,6 +4168,11 @@ export class GameApp {
           mode === 'railgun' || mode === 'archangel_beam'
             ? this.player.weaponUpgrades.railgunBoreMult
             : 1.0,
+        audioCallback: (event, bounceIndex) => {
+          if (event === 'ricochet') {
+            audioSynth.playRicochet(bounceIndex);
+          }
+        },
         onSpawnProjectile: (child) => {
           this.playerCorks.push(child);
         },
@@ -4521,7 +4614,20 @@ export class GameApp {
             this.triggerChainPop(killPos, bot.id);
           }
         } else {
-          bot.launchUpward(10.5);
+          if (source === 'cooler') {
+            const dx = _botCenter.x - center.x;
+            const dz = _botCenter.z - center.z;
+            const distXZ = Math.hypot(dx, dz);
+            const nx = distXZ > 1e-3 ? dx / distXZ : Math.cos(Math.random() * Math.PI * 2);
+            const nz = distXZ > 1e-3 ? dz / distXZ : Math.sin(Math.random() * Math.PI * 2);
+            bot.launchAirborne(this.getBotAirborneLift(11.5));
+            this.botKnockbackVels.set(
+              bot.id,
+              new THREE.Vector3(nx * 16.5, 0, nz * 16.5)
+            );
+          } else {
+            bot.launchUpward(this.getBotAirborneLift(10.5));
+          }
           this.registerArmorBreak(_botCenter);
           if (this.hasPerk('contagious_carbonation')) {
             bot.isCarbonated = true;
@@ -4619,40 +4725,124 @@ export class GameApp {
     }
   }
 
-  private handleCoolerExplode(cooler: FizzCoolerToy): void {
+  private scheduleCoolerChainDetonations(
+    center: THREE.Vector3,
+    chainRadius: number,
+    ignoreCooler?: FizzCoolerToy,
+    ignoreKeg?: MiniKeg
+  ): void {
+    const chainRadiusSq = chainRadius * chainRadius;
+    let queuedCount = 0;
+
+    for (const cooler of this.level.fizzCoolers) {
+      if (!cooler.alive || cooler === ignoreCooler) continue;
+      if (cooler.position.distanceToSquared(center) > chainRadiusSq) continue;
+      const alreadyQueued = this.pendingCoolerChains.some((item) => item.cooler === cooler);
+      if (alreadyQueued) continue;
+      this.pendingCoolerChains.push({
+        delay: 0.14 + queuedCount * 0.05,
+        cooler,
+      });
+      queuedCount += 1;
+    }
+
+    for (const keg of this.miniKegs) {
+      if (!keg.alive || keg === ignoreKeg) continue;
+      if (keg.position.distanceToSquared(center) > chainRadiusSq) continue;
+      const alreadyQueued = this.pendingCoolerChains.some((item) => item.keg === keg);
+      if (alreadyQueued) continue;
+      this.pendingCoolerChains.push({
+        delay: 0.14 + queuedCount * 0.05,
+        keg,
+      });
+      queuedCount += 1;
+    }
+  }
+
+  private launchSurvivingBotsFromExplosion(
+    center: THREE.Vector3,
+    minRadius: number,
+    maxRadius: number
+  ): void {
+    if (maxRadius <= minRadius) return;
+    const minSq = minRadius * minRadius;
+    const maxSq = maxRadius * maxRadius;
+    for (const bot of this.bots) {
+      if (bot.isDead) continue;
+      bot.getProjectileTarget().getTargetCenter(_botCenter);
+      const distSq = _botCenter.distanceToSquared(center);
+      if (distSq <= minSq || distSq > maxSq) continue;
+      this.recordPlayerHitOnBot(bot.id);
+      const dx = _botCenter.x - center.x;
+      const dz = _botCenter.z - center.z;
+      const distXZ = Math.hypot(dx, dz);
+      const nx = distXZ > 1e-3 ? dx / distXZ : Math.cos(Math.random() * Math.PI * 2);
+      const nz = distXZ > 1e-3 ? dz / distXZ : Math.sin(Math.random() * Math.PI * 2);
+      bot.launchAirborne(this.getBotAirborneLift(11.5));
+      this.botKnockbackVels.set(bot.id, new THREE.Vector3(nx * 14.5, 0, nz * 14.5));
+    }
+  }
+
+  private handleCoolerExplode(
+    cooler: FizzCoolerToy,
+    isChain: boolean = false
+  ): void {
     const expressRank = this.getPerkRank('express_coolers');
     const expressOwned = expressRank > 0;
     if (expressOwned) {
       cooler.respawnTimer = Math.min(cooler.respawnTimer, expressRank === 2 ? 2.5 : 4.0);
       this.triggerGoldProcFeedback('express_coolers', cooler.position);
-    } else if (this.activeMutator?.id === 'keg_overload') {
-      cooler.respawnTimer = Math.min(cooler.respawnTimer, 5.0);
+    } else if (this.activeMutator?.id === 'keg_blitz') {
+      cooler.respawnTimer = Math.min(
+        cooler.respawnTimer,
+        GameConfig.combat.coolerRespawnSec
+      );
+    } else {
+      cooler.respawnTimer = Math.min(
+        cooler.respawnTimer,
+        GameConfig.combat.coolerRespawnSec
+      );
     }
-
-    audioSynth.playCoolerBurst();
-    this.particles.emitBreadcrumbBurst(cooler.position, 22);
-    this.particles.emitBounceSpark(cooler.position, _wallNormal.set(0, 1, 0), 3);
 
     const blastRadius =
       GameConfig.combat.coolerBlastRadius *
       this.player.weaponUpgrades.coolerBlastMult *
       (expressOwned ? 1.6 : 1.0);
+
+    audioSynth.playCoolerBurst();
+    this.particles.emitKegExplosion(cooler.position, blastRadius);
+    this.spawnVisualRing(cooler.position, blastRadius, 24.0, isChain ? 0xffd32a : 0x34d399);
+    this.triggerCameraShake(isChain ? 0.28 : 0.15, isChain ? 0.34 : 0.2);
+
+    if (isChain) {
+      this.addStyleHeat(15);
+      this.showStatusBanner('CHAIN BOOM!', 1400);
+    }
+
     const killsFromBlast = this.applyRadialBlast(
       cooler.position,
       blastRadius,
       GameConfig.combat.ricochetDamage,
       'cooler'
     );
+    this.launchSurvivingBotsFromExplosion(
+      cooler.position,
+      blastRadius,
+      Math.max(blastRadius, 9.0)
+    );
 
-    // Volatile Coolers / Express Coolers chain-detonate nearby coolers & mini kegs
-    if (this.player.weaponUpgrades.coolerBlastMult > 1.0 || expressOwned) {
-      const blastRadiusSq = blastRadius * blastRadius;
-      this.detonateCoolersAndKegsInRadius(cooler.position, blastRadiusSq, cooler);
-    }
+    const chainRadius =
+      this.player.weaponUpgrades.coolerBlastMult > 1.0 || expressOwned
+        ? Math.max(9.0, blastRadius)
+        : 9.0;
+    this.scheduleCoolerChainDetonations(cooler.position, chainRadius, cooler);
 
     if (killsFromBlast > 0) {
       this.player.reloadInstant();
-      this.hitStopTimer = GameConfig.combat.hitStopDuration * 1.4;
+      this.hitStopTimer = Math.max(
+        this.hitStopTimer,
+        GameConfig.combat.hitStopDuration * 1.4
+      );
     }
   }
 
@@ -4706,7 +4896,7 @@ export class GameApp {
     return keg;
   }
 
-  private detonateMiniKeg(keg: MiniKeg): void {
+  private detonateMiniKeg(keg: MiniKeg, isChain: boolean = false): void {
     if (!keg.alive) return;
     keg.alive = false;
     this.renderer.scene.remove(keg.mesh);
@@ -4714,10 +4904,6 @@ export class GameApp {
     if (idx !== -1) {
       this.miniKegs.splice(idx, 1);
     }
-
-    audioSynth.playCoolerBurst();
-    this.particles.emitBreadcrumbBurst(keg.position, 22);
-    this.particles.emitBounceSpark(keg.position, _wallNormal.set(0, 1, 0), 3);
 
     const expressRank = this.getPerkRank('express_coolers');
     if (expressRank === 2) {
@@ -4727,7 +4913,16 @@ export class GameApp {
       GameConfig.combat.coolerBlastRadius *
       this.player.weaponUpgrades.coolerBlastMult *
       (expressRank > 0 ? 1.6 : 1.0);
-    this.spawnVisualRing(keg.position, blastRadius, 22.0, 0x34d399);
+
+    audioSynth.playCoolerBurst();
+    this.particles.emitKegExplosion(keg.position, blastRadius);
+    this.spawnVisualRing(keg.position, blastRadius, 22.0, isChain ? 0xffd32a : 0x34d399);
+    this.triggerCameraShake(isChain ? 0.28 : 0.15, isChain ? 0.34 : 0.2);
+
+    if (isChain) {
+      this.addStyleHeat(15);
+      this.showStatusBanner('CHAIN BOOM!', 1400);
+    }
 
     const killsFromBlast = this.applyRadialBlast(
       keg.position,
@@ -4735,11 +4930,24 @@ export class GameApp {
       GameConfig.combat.ricochetDamage,
       'cooler'
     );
-    this.detonateCoolersAndKegsInRadius(keg.position, blastRadius * blastRadius, undefined, keg);
+    this.launchSurvivingBotsFromExplosion(
+      keg.position,
+      blastRadius,
+      Math.max(blastRadius, 9.0)
+    );
+    this.scheduleCoolerChainDetonations(
+      keg.position,
+      Math.max(9.0, blastRadius),
+      undefined,
+      keg
+    );
 
     if (killsFromBlast > 0) {
       this.player.reloadInstant();
-      this.hitStopTimer = GameConfig.combat.hitStopDuration * 1.3;
+      this.hitStopTimer = Math.max(
+        this.hitStopTimer,
+        GameConfig.combat.hitStopDuration * 1.3
+      );
     }
   }
 
@@ -5619,30 +5827,43 @@ export class GameApp {
 
       const isCollateral = (cork?.killCount ?? 0) >= 2;
       const isSignOrBumper = Boolean(cork && (cork.hitTavernSign || cork.hitStreetBumper));
-      const isBankRefund =
-        !isCollateral &&
-        !isSignOrBumper &&
-        (bounceCount >= 1 || (isRicochet && (mode === 'railgun' || mode === 'archangel_beam')));
+      const isBankShot =
+        bounceCount >= 1 ||
+        isRicochet ||
+        (isRicochet && (mode === 'railgun' || mode === 'archangel_beam'));
+      const isBankRefund = !isCollateral && !isSignOrBumper && isBankShot;
+      const killOpts = {
+        isHeadshot,
+        isBank: isBankShot,
+        originBotId: hitBot?.id,
+        isBossKill: Boolean(hitBoss),
+      };
 
       if (hitBoss) {
         if (isBankRefund) {
           this.player.refundFizz(GameConfig.combat.bankKillFizzRefund);
+          audioSynth.playBankRefundChord();
+        } else if (isHeadshot && src !== 'parry' && src !== 'toothpick') {
+          this.player.refundFizz(50);
           audioSynth.playBankRefundChord();
         }
         this.registerKill(
           src,
           hitPoint,
           this.gameMode === 'classic',
-          (pts) => `BOSS DEFEATED // ${hitBoss.title} +${pts}`
+          (pts) => `BOSS DEFEATED // ${hitBoss.title} +${pts}`,
+          killOpts
         );
         this.onBossKilledEffects(hitBoss, hitPoint);
       } else if (isCollateral) {
         const totalKills = cork!.killCount;
+        this.player.refundFizz(100);
         this.registerKill(
           src,
           hitPoint,
           this.gameMode === 'classic',
-          (pts) => `COLLATERAL x${totalKills} +${pts} // 100% FIZZ!`
+          (pts) => `COLLATERAL x${totalKills} +${pts} // 100% FIZZ!`,
+          killOpts
         );
         audioSynth.playSignJackpotDing();
       } else if (isSignOrBumper) {
@@ -5652,16 +5873,25 @@ export class GameApp {
           src,
           hitPoint,
           this.gameMode === 'classic',
-          (pts) => `BUMPER JACKPOT +${pts} // 100% FIZZ!`
+          (pts) => `BUMPER JACKPOT +${pts} // 100% FIZZ!`,
+          killOpts
         );
         audioSynth.playSignJackpotDing();
       } else if (isBankRefund) {
         this.player.refundFizz(GameConfig.combat.bankKillFizzRefund);
+        if (isHeadshot && src !== 'parry' && src !== 'toothpick') {
+          this.player.refundFizz(50);
+        }
         this.player.onKillFocusGain();
-        this.registerKill(src, hitPoint, this.gameMode === 'classic');
+        this.registerKill(src, hitPoint, this.gameMode === 'classic', undefined, killOpts);
         audioSynth.playBankRefundChord();
       } else {
-        this.registerKill(src, hitPoint, this.gameMode === 'classic');
+        if (isHeadshot && src !== 'parry' && src !== 'toothpick') {
+          this.player.refundFizz(50);
+          this.player.onKillFocusGain();
+          audioSynth.playBankRefundChord();
+        }
+        this.registerKill(src, hitPoint, this.gameMode === 'classic', undefined, killOpts);
       }
 
       if (result.frozen || (hitBot && this.frozenBots.has(hitBot.id))) {
@@ -6125,13 +6355,66 @@ export class GameApp {
     this.hud.updateStyle(nextMul, rank, this.styleHeat / 100);
   }
 
+  private triggerFizzPopShockwave(
+    center: THREE.Vector3,
+    originBotId?: string
+  ): void {
+    if (this.fizzPopShockwaveDepth >= 1) return;
+    const radius = 4.5;
+    const radiusSq = radius * radius;
+    this.fizzPopShockwaveDepth += 1;
+
+    try {
+      this.spawnVisualRing(center, radius, 24.0, 0xffd32a);
+      this.particles.emitFizzPopShockwave(center, radius);
+      audioSynth.playChainPop();
+
+      for (const bot of this.bots) {
+        if (bot.isDead || bot.id === originBotId) continue;
+        bot.getProjectileTarget().getTargetCenter(_botCenter);
+        if (_botCenter.distanceToSquared(center) > radiusSq) continue;
+
+        this.recordPlayerHitOnBot(bot.id);
+        const dx = _botCenter.x - center.x;
+        const dz = _botCenter.z - center.z;
+        const distXZ = Math.hypot(dx, dz);
+        const nx = distXZ > 1e-3 ? dx / distXZ : Math.cos(Math.random() * Math.PI * 2);
+        const nz = distXZ > 1e-3 ? dz / distXZ : Math.sin(Math.random() * Math.PI * 2);
+        const killPos = _botCenter.clone();
+        const res = bot.applyDamage(45, true);
+        if (res.killed) {
+          this.registerKill('direct', killPos, false, undefined, {
+            skipFizzPopShockwave: true,
+            originBotId: bot.id,
+          });
+        } else {
+          bot.launchAirborne(this.getBotAirborneLift(7.5));
+          this.botKnockbackVels.set(bot.id, new THREE.Vector3(nx * 12.5, 0, nz * 12.5));
+        }
+      }
+    } finally {
+      this.fizzPopShockwaveDepth = Math.max(0, this.fizzPopShockwaveDepth - 1);
+    }
+  }
+
   private registerKill(
     source: KillSource,
     at: THREE.Vector3,
     instantRepressurize: boolean,
-    customNotification?: (pts: number) => string
+    customNotification?: (pts: number) => string,
+    opts?: {
+      isHeadshot?: boolean;
+      isBank?: boolean;
+      originBotId?: string;
+      skipFizzPopShockwave?: boolean;
+      isBossKill?: boolean;
+    }
   ): void {
-    const isBank = source === 'ricochet' || source === 'railgun' || source === 'parry';
+    const isBank =
+      source === 'ricochet' ||
+      source === 'railgun' ||
+      source === 'parry' ||
+      Boolean(opts?.isBank);
     const baseStyleGain =
       source === 'parry'
         ? 35
@@ -6168,6 +6451,13 @@ export class GameApp {
     this.particles.emitFeatherBurst(at, isBank ? 24 : 16);
     this.particles.emitBreadcrumbBurst(at, isBank ? 14 : 9);
 
+    if (source === 'toothpick' || source === 'parry') {
+      this.player.refundFizz(100);
+      if (!instantRepressurize) {
+        audioSynth.playReload();
+      }
+    }
+
     if (instantRepressurize) {
       this.player.reloadInstant();
       audioSynth.playReload();
@@ -6180,6 +6470,42 @@ export class GameApp {
     if (source === 'toothpick' && this.hasPerk('olive_skewer_dash')) {
       this.player.resetShivCooldown();
     }
+
+    // Multi-kill tracker (2+ kills within 1.2s)
+    if (this.lastKillRunSec >= 0 && this.elapsedRunSec - this.lastKillRunSec <= 1.2) {
+      this.multiKillCount += 1;
+    } else {
+      this.multiKillCount = 1;
+    }
+    this.lastKillRunSec = this.elapsedRunSec;
+
+    if (this.multiKillCount >= 2) {
+      this.spawnGoldenFeather(at);
+      this.player.refundFizz(25);
+      const multiLabel =
+        this.multiKillCount === 2
+          ? 'DOUBLE POP!'
+          : this.multiKillCount === 3
+            ? 'TRIPLE POP!'
+            : 'PIGEON CHAOS!';
+      this.showStatusBanner(multiLabel, 1250);
+      audioSynth.playMultiKillBoom(this.multiKillCount);
+    }
+
+    // Style-Powered Fizz Pop Shockwave (Railgun, Bank Shot, Parry, Headshot, or Style >= 3x)
+    const qualifiesForFizzPop =
+      !opts?.skipFizzPopShockwave &&
+      !opts?.isBossKill &&
+      (source === 'railgun' ||
+        source === 'ricochet' ||
+        source === 'parry' ||
+        Boolean(opts?.isHeadshot) ||
+        Boolean(opts?.isBank) ||
+        this.styleMultiplier >= 3);
+    if (qualifiesForFizzPop) {
+      this.triggerFizzPopShockwave(at, opts?.originBotId);
+    }
+
     const vampRank = this.getPerkRank('vampiric_aperitivo');
     if (vampRank > 0 && (source === 'toothpick' || source === 'parry')) {
       this.vampiricKillCounter += 1;
@@ -6208,7 +6534,11 @@ export class GameApp {
         this.triggerGoldProcFeedback('express_coolers', at);
       }
     }
-    this.hitStopTimer = GameConfig.combat.hitStopDuration * (isBank ? 1.45 : 1);
+    const baseHitStop = opts?.skipFizzPopShockwave
+      ? 0.04
+      : GameConfig.combat.hitStopDuration * (isBank ? 1.45 : 1);
+    const multiHitStop = this.multiKillCount >= 2 ? 0.04 : 0;
+    this.hitStopTimer = Math.max(this.hitStopTimer, baseHitStop, multiHitStop);
   }
 
   private damagePlayer(damage: number, isRicochet: boolean, isMelee: boolean): DamageResult {
@@ -6253,11 +6583,6 @@ export class GameApp {
     this.cancelBossIntroCutscene();
     this.bossArenaEffects.setMode('none', this.renderer.scene);
     this.player.setGroundFrictionMultiplier(1.0);
-    if (this.hud.isWeaponWheelOpen()) {
-      this.weaponWheelTriggerKey = null;
-      this.hud.closeWeaponWheel();
-    }
-    this.weaponWheelTimeScale = 1.0;
     this.isGameOver = true;
 
     const deathFeetY = Math.max(0, this.player.position.y - GameConfig.player.cameraHeight);
@@ -6400,9 +6725,9 @@ export class GameApp {
 
   public dispose(): void {
     window.removeEventListener('keydown', this.handleAdminCodeKeyDown);
-    window.removeEventListener('keydown', this.handleWeaponWheelKeyDown);
-    window.removeEventListener('keyup', this.handleWeaponWheelKeyUp);
-    window.removeEventListener('blur', this.handleWeaponWheelBlur);
+    window.removeEventListener('keydown', this.handleScoreboardKeyDown);
+    window.removeEventListener('keyup', this.handleScoreboardKeyUp);
+    window.removeEventListener('blur', this.handleScoreboardBlur);
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
@@ -6476,6 +6801,13 @@ export class GameApp {
     this.botLastPlayerHitSec.clear();
     this.chainPoppedBotIds.clear();
     this.chainPopDepth = 0;
+    this.fizzPopShockwaveDepth = 0;
+    this.lastKillRunSec = -10;
+    this.multiKillCount = 0;
+    this.cameraShakeTimer = 0;
+    this.cameraShakeDuration = 0;
+    this.cameraShakeAmp = 0;
+    this.pendingCoolerChains.length = 0;
     this.activeAttackTokens.clear();
     this.currentPackBotIds.clear();
     this.warmupBankMarker.visible = false;
@@ -6535,9 +6867,6 @@ export class GameApp {
     this.maxStyleReached = 1;
     this.hitStopTimer = 0;
     this.lastFocusTimeScale = 1.0;
-    this.weaponWheelTimeScale = 1.0;
-    this.weaponWheelTriggerKey = null;
-    this.hud.closeWeaponWheel();
     this.canalWadeSplashTimer = 0;
     this.isGameOver = false;
     this.lastFeathersShown = -1;
@@ -6804,7 +7133,30 @@ export class GameApp {
     }
 
     this.particles.update(active ? rawDt * this.lastFocusTimeScale : 0);
+    let shakeOx = 0;
+    let shakeOy = 0;
+    if (active && this.cameraShakeTimer > 0) {
+      this.cameraShakeTimer = Math.max(0, this.cameraShakeTimer - rawDt);
+      const frac =
+        this.cameraShakeDuration > 0
+          ? this.cameraShakeTimer / this.cameraShakeDuration
+          : 0;
+      const amp = this.cameraShakeAmp * frac;
+      const t = now * 0.001;
+      shakeOx = Math.sin(t * 74) * amp;
+      shakeOy = Math.cos(t * 91) * amp * 0.85;
+      this.renderer.camera.position.x += shakeOx;
+      this.renderer.camera.position.y += shakeOy;
+      if (this.cameraShakeTimer <= 0) {
+        this.cameraShakeAmp = 0;
+        this.cameraShakeDuration = 0;
+      }
+    }
     this.renderer.render();
+    if (shakeOx !== 0 || shakeOy !== 0) {
+      this.renderer.camera.position.x -= shakeOx;
+      this.renderer.camera.position.y -= shakeOy;
+    }
     this.input.endFrame();
 
     requestAnimationFrame((t) => this.loop(t));
@@ -8030,19 +8382,8 @@ export class GameApp {
       this.player.setMobileAssistTargets(this.collectLiveBotPositions());
     }
 
-    // Route mouse deltas to weapon wheel instead of rotating camera when wheel is open
-    if (this.hud.isWeaponWheelOpen()) {
-      this.input.consumeKeyPress('KeyQ');
-      const { dx, dy } = this.input.consumeDeltas();
-      this.hud.updateWeaponWheelCursor(dx, dy);
-      if (!this.canOpenWeaponWheel()) {
-        this.closeAndEquipWeaponWheel();
-      }
-    }
-
     // 1. Player Movement, Wing-Glide & Focus Slow-Mo (unscaled dt keeps look & input snappy)
     if (this.isMultiplayerSession) {
-      this.weaponWheelTimeScale = 1.0;
       this.lastFocusTimeScale = 1.0;
       const mpRoom = this.mpController.getRoom();
       const canMove =
@@ -8096,16 +8437,7 @@ export class GameApp {
       return;
     }
 
-    const targetWheelScale = this.hud.isWeaponWheelOpen() ? 0.22 : 1.0;
-    const wheelLerpRate = targetWheelScale < this.weaponWheelTimeScale ? 18.0 : 12.0;
-    this.weaponWheelTimeScale +=
-      (targetWheelScale - this.weaponWheelTimeScale) *
-      (1 - Math.exp(-wheelLerpRate * dt));
-    if (Math.abs(targetWheelScale - this.weaponWheelTimeScale) < 0.002) {
-      this.weaponWheelTimeScale = targetWheelScale;
-    }
-
-    this.player.update(dt * this.weaponWheelTimeScale, colliders);
+    this.player.update(dt, colliders);
     const spMoveRatio =
       Math.hypot(this.player.velocity.x, this.player.velocity.z) /
       Math.max(1, GameConfig.player.baseSpeed);
@@ -8192,10 +8524,7 @@ export class GameApp {
       }
     }
 
-    const focusTimeScale = Math.min(
-      this.player.getWorldTimeScale(),
-      this.weaponWheelTimeScale
-    );
+    const focusTimeScale = this.player.getWorldTimeScale();
     this.lastFocusTimeScale = focusTimeScale;
     let timeScale = focusTimeScale;
     if (this.hitStopTimer > 0) {
@@ -8212,13 +8541,29 @@ export class GameApp {
     }
 
     this.level.update(worldDt);
-    if (this.activeMutator?.id === 'keg_overload') {
+    if (this.activeMutator?.id === 'turbo_fever') {
+      this.player.refundFizz(dt * 14.0);
+    }
+    if (this.activeMutator?.id === 'keg_blitz') {
       for (const cooler of this.level.fizzCoolers) {
         if (!cooler.alive && cooler.respawnTimer > 0) {
-          cooler.respawnTimer = Math.max(0, cooler.respawnTimer - worldDt * 1.4);
+          cooler.respawnTimer = Math.max(0, cooler.respawnTimer - worldDt);
           if (cooler.respawnTimer <= 0) {
             cooler.respawn();
           }
+        }
+      }
+    }
+    for (let i = this.pendingCoolerChains.length - 1; i >= 0; i--) {
+      const chain = this.pendingCoolerChains[i];
+      chain.delay -= worldDt;
+      if (chain.delay <= 0) {
+        this.pendingCoolerChains.splice(i, 1);
+        if (chain.cooler && chain.cooler.alive) {
+          chain.cooler.explode();
+          this.handleCoolerExplode(chain.cooler, true);
+        } else if (chain.keg && chain.keg.alive) {
+          this.detonateMiniKeg(chain.keg, true);
         }
       }
     }
@@ -8232,9 +8577,7 @@ export class GameApp {
     }
 
     // 3. Bots (Role-coded AI + Attack Tokens + Anti-Camp Mortar + Stun, Knockback & Hazards)
-    const mutatorSpeedMul = this.activeMutator?.id === 'turbo_flock' ? 1.22 : 1.0;
-    const botDt =
-      (isTouch ? worldDt * GameConfig.mobile.enemySpeedMul : worldDt) * mutatorSpeedMul;
+    const botDt = isTouch ? worldDt * GameConfig.mobile.enemySpeedMul : worldDt;
     this.collectLiveBotPositions();
     for (const bot of this.bots) {
       const freezeTimer = this.frozenBots.get(bot.id);
@@ -8575,7 +8918,7 @@ export class GameApp {
             this.player.quickShivReady,
             this.player.unlockedBottles
           );
-          this.showStatusBanner('BOSS SLAIN // SUPER-CANNON OVERCHARGE (25s)!', 3000);
+          this.showStatusBanner('BOSS SLAIN // SUPER-FIZZ OVERCHARGE (25s)!', 3000);
         }
 
         if (this.gameMode === 'survival') {
@@ -8730,9 +9073,9 @@ export class GameApp {
               breadcrumbs: 250,
               crowns: 3,
               unlocks: [
-                'ARCHANGEL HALO [6]',
+                'ARCHANGEL HALO [1]',
                 'BROKEN HALO COSMETIC',
-                'CHAMPAGNE CORK-CANNON',
+                'CHAMPAGNE CORK-BLASTER',
                 'ENDLESS HEAT UNLOCKED',
               ],
               nextLabel: 'NEXT: ENDLESS HEAT (WAVE 37)',
@@ -8808,9 +9151,17 @@ export class GameApp {
       quickShivReady !== this.lastQuickShivReady ||
       unlockedBottleCount !== this.lastUnlockedBottleCount
     ) {
+      const slotChanged = this.player.weaponSlot !== this.lastWeaponSlot;
       this.lastWeaponSlot = this.player.weaponSlot;
       this.lastQuickShivReady = quickShivReady;
       this.lastUnlockedBottleCount = unlockedBottleCount;
+      if (slotChanged && this.elapsedRunSec > 0.05) {
+        const slotIdx = Math.max(
+          0,
+          this.player.getLoadoutSlots().indexOf(this.player.weaponSlot)
+        );
+        audioSynth.playWeaponSwitch(slotIdx);
+      }
       this.hud.updateWeaponStance(
         this.player.weaponSlot,
         quickShivReady,
@@ -8996,22 +9347,26 @@ export class GameApp {
                   : this.player.weaponSlot === 'seltzer'
                     ? 'seltzer_burst'
                     : 'snap';
+    const mutatorBonusBounces =
+      this.activeMutator?.id === 'pinball_overcharge' ? 2 : 0;
     const maxWallBounces =
       previewMode === 'railgun'
         ? this.hasPerk('pinball_wizard')
-          ? 8
+          ? 8 + mutatorBonusBounces
           : GameConfig.combat.railgunMaxBounces
         : previewMode === 'glacier_cryo' ||
             previewMode === 'prism_beam' ||
             previewMode === 'archangel_beam'
           ? this.hasPerk('pinball_wizard')
-            ? 8
-            : 3
-          : previewMode === 'classic' || previewMode === 'scatter_pellet'
-            ? 2
-            : previewMode === 'seltzer_burst'
-              ? 1
-              : 0;
+            ? 8 + mutatorBonusBounces
+            : 3 + mutatorBonusBounces
+          : previewMode === 'classic'
+            ? GameConfig.combat.maxBounces
+            : previewMode === 'scatter_pellet'
+              ? 2 + mutatorBonusBounces
+              : previewMode === 'seltzer_burst'
+                ? 1 + mutatorBonusBounces
+                : GameConfig.combat.snapPopMaxBounces;
 
     _combinedTargets.length = 0;
     if (this.isMultiplayerSession) {

@@ -957,12 +957,37 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       depth: 2.9,
       bounceVelocity: 17.6,
     },
+    // Central Place Montmartre ring bounce awnings (diagonal flanks clear of Metro Pit & cardinal lanes)
+    {
+      id: 'paris_awning_ring_nw',
+      gx: 14.2,
+      gz: 14.2,
+      y: 0,
+      yaw: Math.PI * 0.25,
+      color: 'burgundy',
+      width: 3.8,
+      depth: 2.6,
+      bounceVelocity: 13.8,
+    },
+    {
+      id: 'paris_awning_ring_se',
+      gx: 20.8,
+      gz: 20.8,
+      y: 0,
+      yaw: -Math.PI * 0.75,
+      color: 'navy',
+      width: 3.8,
+      depth: 2.6,
+      bounceVelocity: 13.8,
+    },
   ],
 
-  // 2 Signature Parisian Crêpe Carts on NE & SW plaza junctions (keeping Metro Pit & spawn lanes 100% clear)
+  // 4 Signature Parisian Crêpe Carts ringing Place Montmartre junctions (keeping Metro Pit & cardinal lanes 100% clear)
   crepeCarts: [
     { id: 'paris_crepe_ne', gx: 21.0, gz: 12.6, y: 0, yaw: -Math.PI * 0.25, color: 'burgundy' },
     { id: 'paris_crepe_sw', gx: 13.6, gz: 21.8, y: 0, yaw: Math.PI * 0.75, color: 'forest' },
+    { id: 'paris_crepe_nw', gx: 15.0, gz: 12.2, y: 0, yaw: Math.PI * 0.22, color: 'forest' },
+    { id: 'paris_crepe_se', gx: 20.8, gz: 23.2, y: 0, yaw: -Math.PI * 0.78, color: 'burgundy' },
   ],
 
   // Clustered Bistro Umbrella Tables ringing the Bistro Square edges & elevated +6m decks
@@ -1067,6 +1092,12 @@ const PARIS_PROPS: readonly WorldPropPlacement[] = [
   { id: 'paris_mirror_blvd_w', kind: 'guild_sign', gx: 2, gz: 20, y: 2.35, yaw: Math.PI * 0.5 },
   { id: 'paris_mirror_blvd_e', kind: 'guild_sign', gx: 33, gz: 10, y: 2.35, yaw: -Math.PI * 0.5 },
 
+  // 4 Central Place Montmartre & Esplanade 45-degree angled Guild bank-shot mirrors
+  { id: 'paris_mirror_ring_ne', kind: 'guild_sign', gx: 20.5, gz: 14.8, y: 2.25, yaw: -Math.PI * 0.25 },
+  { id: 'paris_mirror_ring_sw', kind: 'guild_sign', gx: 14.5, gz: 20.2, y: 2.25, yaw: Math.PI * 0.75 },
+  { id: 'paris_mirror_esplanade_w', kind: 'guild_sign', gx: 15.2, gz: 7.5, y: 2.25, yaw: Math.PI * 0.25 },
+  { id: 'paris_mirror_esplanade_e', kind: 'guild_sign', gx: 19.8, gz: 7.5, y: 2.25, yaw: -Math.PI * 0.25 },
+
   // 6 Tactical Prosecco Kegs placed in side streets & terrace flanks (never stacked in one lane)
   { id: 'paris_keg_street_w', kind: 'fizz_cooler', gx: 3.8, gz: 17.5, y: 0.0 },
   { id: 'paris_keg_street_e', kind: 'fizz_cooler', gx: 31.2, gz: 17.5, y: 0.0 },
@@ -1074,6 +1105,14 @@ const PARIS_PROPS: readonly WorldPropPlacement[] = [
   { id: 'paris_keg_esplanade_n', kind: 'fizz_cooler', gx: 17.5, gz: 3.0, y: 0.0 },
   { id: 'paris_keg_terrace_nw', kind: 'fizz_cooler', gx: 11.0, gz: 8.6, y: 6.0 },
   { id: 'paris_keg_terrace_s', kind: 'fizz_cooler', gx: 17.5, gz: 27.6, y: 6.0 },
+
+  // 6 Chain-Detonation Prosecco Kegs around Metro Pit rim & NE terrace approach (clear of launch column & cardinal ramps)
+  { id: 'paris_keg_pit_nw_1', kind: 'fizz_cooler', gx: 15.4, gz: 15.6, y: 0.0 },
+  { id: 'paris_keg_pit_nw_2', kind: 'fizz_cooler', gx: 14.2, gz: 16.4, y: 0.0 },
+  { id: 'paris_keg_pit_se_1', kind: 'fizz_cooler', gx: 19.6, gz: 19.4, y: 0.0 },
+  { id: 'paris_keg_pit_se_2', kind: 'fizz_cooler', gx: 20.8, gz: 18.6, y: 0.0 },
+  { id: 'paris_keg_terrace_ne_app1', kind: 'fizz_cooler', gx: 19.2, gz: 10.2, y: 0.0 },
+  { id: 'paris_keg_terrace_ne_app2', kind: 'fizz_cooler', gx: 20.6, gz: 10.8, y: 0.0 },
 ];
 
 export const PARIS_MAP_BLUEPRINT: WorldGridBlueprint = {

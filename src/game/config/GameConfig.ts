@@ -252,12 +252,13 @@ export const GameConfig = {
     maxBounces: 3, // Classic 1-Chamber max bounces
     directDamage: 100,
     ricochetDamage: 150,
-    toothpickDamage: 100,
+    toothpickDamage: 80,
     toothpickRange: 2.5,
     toothpickCooldown: 0.42,
     corkRadius: 0.12,
     // Dual-Function Popgun (Option A: Fizz-Pressure Tank)
     snapPopCost: 25, // 4 crisp shots per 100% tank
+    railgunFizzCost: 50, // Flat 2 pips = 50% tank per Railgun shot
     snapPopSpeed: 54.0,
     snapPopMaxBounces: 0,
     snapPopCooldown: 0.10,
@@ -305,9 +306,9 @@ export const GameConfig = {
     parryRange: 3.2,
     parryConeDeg: 75,
     parryOrbSpeed: 36.0,
-    coolerBlastRadius: 5.5,
+    coolerBlastRadius: 7.5,
     coolerPerkBlastMult: 1.0,
-    coolerRespawnSec: 12.0,
+    coolerRespawnSec: 7.5,
     attackTokenCap: 5,
   },
   vfx: {
@@ -339,11 +340,11 @@ export const GameConfig = {
     respawnDelay: 2.5,
     shootRange: 26,
     meleeCooldown: 0.85,
-    minSpawnDistanceFromPlayer: 18.0,
-    perimeterMinRadius: 43.5,
-    perimeterMinPlayerDist: 34.5,
-    trickleIntervalSec: 0.55,
-    waveStartGraceSec: 1.5,
+    minSpawnDistanceFromPlayer: 10.5,
+    perimeterMinRadius: 24.0,
+    perimeterMinPlayerDist: 14.0,
+    trickleIntervalSec: 0.28,
+    waveStartGraceSec: 0.85,
     lobberTelegraphSec: 0.45,
     runnerMeleeWindupSec: 0.35,
     enforcerMeleeWindupSec: 0.48,

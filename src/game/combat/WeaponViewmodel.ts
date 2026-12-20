@@ -2807,7 +2807,7 @@ export class WeaponViewmodel implements IWeaponViewmodel {
   }
 
   private buildSingleRightWing(): void {
-    // 1. Cohesive faceted low-poly pigeon wing forearm extending from shoulder (0,0,0) to wrist
+    // 1. Clean stylized low-poly rectangular pigeon wing forearm extending from shoulder (0,0,0) to wrist
     const wristOffset = new THREE.Vector3(WRIST_BASE_X, WRIST_BASE_Y, WRIST_BASE_Z);
     const armLen = wristOffset.length();
     const armDir = wristOffset.clone().normalize();
@@ -2815,167 +2815,84 @@ export class WeaponViewmodel implements IWeaponViewmodel {
     armAlign.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), armDir);
     this.wingArmGroup.add(armAlign);
 
-    // Tapered faceted forearm core (6-sided oval prism for crisp stylized facets)
-    const armCoreGeo = new THREE.CylinderGeometry(0.034, 0.052, armLen + 0.07, 6);
-    armCoreGeo.rotateX(Math.PI * 0.5);
-    armCoreGeo.scale(1.16, 0.68, 1.0);
-    const armCore = this.addPart(armAlign, armCoreGeo, this.wingCovertMat);
-    armCore.position.set(0.012, -0.006, -armLen * 0.5);
+    // Match wingAccessoryMount's cuff alignment so Trash Wardrobe wing bling wraps snugly around the block
+    const armFrame = new THREE.Group();
+    armFrame.position.set(0.015, -0.002, 0.0);
+    armFrame.rotation.set(0.0, 0.0, -0.14);
+    armAlign.add(armFrame);
 
-    // Sculpted faceted upper covert mantle curving over the forearm
-    const mantleGeo = new THREE.SphereGeometry(0.056, 7, 5);
-    mantleGeo.scale(1.14, 0.44, (armLen + 0.04) / 0.112);
-    const mantle = this.addPart(armAlign, mantleGeo, this.wingCovertMat);
-    mantle.position.set(0.022, 0.015, -armLen * 0.48);
-    mantle.rotation.z = -0.18;
-
-    // Iridescent shoulder plumage sheen blended onto upper wing
-    const sheenGeo = new THREE.SphereGeometry(0.042, 6, 5);
-    sheenGeo.scale(1.06, 0.36, (armLen * 0.48) / 0.084);
-    const sheen = this.addPart(armAlign, sheenGeo, this.wingIridescentMat);
-    sheen.position.set(0.018, 0.025, -armLen * 0.24);
-    sheen.rotation.z = -0.14;
-
-    // Classic Rock Dove double wing-bar across upper forearm covert
-    const barWhiteGeo = new THREE.CylinderGeometry(0.008, 0.011, 0.098, 5);
-    barWhiteGeo.rotateZ(Math.PI * 0.5);
-    barWhiteGeo.scale(1.0, 0.55, 1.0);
-    const barWhite = this.addPart(armAlign, barWhiteGeo, this.wingBarMat);
-    barWhite.position.set(0.028, 0.025, -armLen * 0.55);
-    barWhite.rotation.set(0.04, -0.22, -0.18);
-
-    const barDarkGeo = new THREE.CylinderGeometry(0.007, 0.009, 0.096, 5);
-    barDarkGeo.rotateZ(Math.PI * 0.5);
-    barDarkGeo.scale(1.0, 0.55, 1.0);
-    const barDark = this.addPart(armAlign, barDarkGeo, this.wingTipMat);
-    barDark.position.set(0.031, 0.024, -armLen * 0.65);
-    barDark.rotation.set(0.04, -0.22, -0.18);
-
-    // Helper for crisp faceted pointed feather blades
-    const makeFeatherGeo = (len: number, width: number): THREE.BufferGeometry => {
-      const g = new THREE.CylinderGeometry(width * 0.12, width * 0.50, len, 5);
-      g.rotateZ(-Math.PI * 0.5);
-      g.scale(1.0, 0.26, 1.0);
-      g.translate(len * 0.5, 0, 0);
-      return g;
+    const makeTaperedBoxGeo = (
+      width: number,
+      height: number,
+      depth: number,
+      shoulderScale: number,
+      wristScale: number
+    ): THREE.BoxGeometry => {
+      const geo = new THREE.BoxGeometry(width, height, depth, 1, 1, 1);
+      const pos = geo.attributes.position;
+      const halfDepth = depth * 0.5;
+      for (let i = 0; i < pos.count; i++) {
+        const z = pos.getZ(i);
+        // z = +halfDepth is shoulder end, z = -halfDepth is wrist end
+        const t = (halfDepth - z) / depth;
+        const s = shoulderScale + (wristScale - shoulderScale) * t;
+        pos.setX(i, pos.getX(i) * s);
+        pos.setY(i, pos.getY(i) * s);
+      }
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+      return geo;
     };
 
-    // Layered secondary covert feathers tucked snugly along the outer forearm
-    const secondarySpecs = [
-      { zFrac: 0.28, x: 0.030, y: 0.005, len: 0.112, width: 0.035, ry: -0.40, mat: this.wingCovertMat },
-      { zFrac: 0.48, x: 0.035, y: 0.003, len: 0.124, width: 0.035, ry: -0.49, mat: this.wingCovertMat },
-      { zFrac: 0.66, x: 0.038, y: 0.001, len: 0.134, width: 0.033, ry: -0.56, mat: this.wingTipMat },
-      { zFrac: 0.82, x: 0.039, y: -0.001, len: 0.130, width: 0.030, ry: -0.62, mat: this.wingTipMat },
-    ];
-    for (const spec of secondarySpecs) {
-      const sec = this.addPart(armAlign, makeFeatherGeo(spec.len, spec.width), spec.mat);
-      sec.position.set(spec.x, spec.y, -armLen * spec.zFrac);
-      sec.rotation.set(0, spec.ry, -0.22);
-    }
+    // Tapered flat-shaded rectangular forearm block
+    const armCoreGeo = makeTaperedBoxGeo(0.074, 0.054, armLen + 0.06, 1.08, 0.84);
+    const armCore = this.addPart(armFrame, armCoreGeo, this.wingCovertMat);
+    armCore.position.set(0.0, -0.002, -armLen * 0.41);
 
-    // 2. Seamless carpal wrist joint & curved grip cradle hugging the weapon
-    const wristJointGeo = new THREE.SphereGeometry(0.046, 7, 5);
-    wristJointGeo.scale(1.05, 0.78, 1.32);
-    const wristJoint = this.addPart(this.wingWristGroup, wristJointGeo, this.wingCovertMat);
-    wristJoint.position.set(0.032, -0.044, 0.042);
+    // Sleek narrower upper covert cap sitting flush on top of the forearm
+    const upperCapGeo = makeTaperedBoxGeo(0.054, 0.013, armLen + 0.04, 1.06, 0.84);
+    const upperCap = this.addPart(armFrame, upperCapGeo, this.wingCovertMat);
+    upperCap.position.set(0.0, 0.025, -armLen * 0.42);
 
-    const cradlePadGeo = new THREE.CylinderGeometry(0.030, 0.036, 0.105, 6);
-    cradlePadGeo.rotateX(Math.PI * 0.5);
-    cradlePadGeo.scale(1.15, 0.50, 1.0);
-    const cradlePad = this.addPart(this.wingWristGroup, cradlePadGeo, this.wingCovertMat);
-    cradlePad.position.set(0.020, -0.062, 0.016);
-    cradlePad.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, -0.14);
+    // Subtle rectangular iridescent shoulder sheen plate
+    const sheenGeo = makeTaperedBoxGeo(0.042, 0.008, armLen * 0.42, 1.0, 0.90);
+    const sheen = this.addPart(armFrame, sheenGeo, this.wingIridescentMat);
+    sheen.position.set(0.0, 0.032, -armLen * 0.22);
 
-    const outerGripGeo = new THREE.SphereGeometry(0.034, 6, 5);
-    outerGripGeo.scale(0.54, 0.82, 1.48);
-    const outerGrip = this.addPart(this.wingWristGroup, outerGripGeo, this.wingCovertMat);
-    outerGrip.position.set(0.058, -0.026, 0.026);
-    outerGrip.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, 0.18);
+    // Classic Rock Dove double wing-bars: two crisp flush rectangular stripe blocks across upper forearm
+    const barWhiteGeo = new THREE.BoxGeometry(0.052, 0.010, 0.016);
+    const barWhite = this.addPart(armFrame, barWhiteGeo, this.wingBarMat);
+    barWhite.position.set(0.0, 0.0265, -armLen * 0.68);
+    barWhite.rotation.set(0.0, -0.18, 0.0);
 
-    const alula = this.addPart(this.wingWristGroup, makeFeatherGeo(0.056, 0.022), this.wingTipMat);
-    alula.position.set(0.048, 0.004, 0.046);
-    alula.rotation.set(0.14, 2.55, -0.35);
+    const barDarkGeo = new THREE.BoxGeometry(0.049, 0.0095, 0.015);
+    const barDark = this.addPart(armFrame, barDarkGeo, this.wingTipMat);
+    barDark.position.set(0.0, 0.0255, -armLen * 0.78);
+    barDark.rotation.set(0.0, -0.18, 0.0);
 
-    // 2b. Articulated Talon Fingers (3 curved forward digits + opposable thumb talon)
-    const talonSocket = new THREE.Group();
-    talonSocket.position.set(0, -0.008, -0.015);
-    talonSocket.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, POPGUN_ROT_Z);
-    this.talonGripGroup.add(talonSocket);
+    // 2. Clean rectangular wrist cuff & blocky side/thumb brace cradling the weapon receiver
+    const wristGripAlign = new THREE.Group();
+    wristGripAlign.rotation.set(POPGUN_ROT_X, POPGUN_ROT_Y, POPGUN_ROT_Z);
+    this.wingWristGroup.add(wristGripAlign);
 
-    const upAxis = new THREE.Vector3(0, 1, 0);
-    const placeTalonSegment = (
-      pA: THREE.Vector3,
-      pB: THREE.Vector3,
-      rTop: number,
-      rBot: number,
-      mat: THREE.Material,
-      isClaw: boolean = false
-    ): void => {
-      const dir = pB.clone().sub(pA);
-      const len = dir.length();
-      if (len < 0.001) return;
-      const geo = isClaw
-        ? new THREE.ConeGeometry(rBot, len, 5)
-        : new THREE.CylinderGeometry(rTop, rBot, len, 6);
-      const mesh = this.addPart(talonSocket, geo, mat);
-      mesh.position.copy(pA).addScaledVector(dir, 0.5);
-      mesh.quaternion.setFromUnitVectors(upAxis, dir.normalize());
-    };
+    const wristBridgeGeo = new THREE.BoxGeometry(0.058, 0.042, 0.062);
+    const wristBridge = this.addPart(wristGripAlign, wristBridgeGeo, this.wingCovertMat);
+    wristBridge.position.set(0.036, -0.046, 0.052);
 
-    const addTalonDigit = (pts: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]): void => {
-      const [p0, p1, p2, p3] = pts;
-      placeTalonSegment(p0, p1, 0.0082, 0.0102, this.wingTalonMat);
-      const knuckleA = this.addPart(
-        talonSocket,
-        new THREE.SphereGeometry(0.0092, 6, 5),
-        this.wingTalonMat
-      );
-      knuckleA.position.copy(p1);
+    const wristCuffGeo = new THREE.BoxGeometry(0.084, 0.030, 0.114);
+    const wristCuff = this.addPart(wristGripAlign, wristCuffGeo, this.wingCovertMat);
+    wristCuff.position.set(0.022, -0.072, 0.016);
 
-      placeTalonSegment(p1, p2, 0.0066, 0.0082, this.wingTalonMat);
-      const knuckleB = this.addPart(
-        talonSocket,
-        new THREE.SphereGeometry(0.0074, 6, 5),
-        this.wingTalonMat
-      );
-      knuckleB.position.copy(p2);
+    const thumbBraceGeo = new THREE.BoxGeometry(0.026, 0.054, 0.094);
+    const thumbBrace = this.addPart(wristGripAlign, thumbBraceGeo, this.wingCovertMat);
+    thumbBrace.position.set(0.072, -0.028, 0.012);
 
-      // Dark hooked claw tapering onto the weapon flank
-      placeTalonSegment(p2, p3, 0.0015, 0.0068, this.wingClawMat, true);
-    };
+    // Note: talonGripGroup is intentionally left empty (no creepy talon fingers/claws).
 
-    // 3 curved forward talon digits wrapping from bottom-right cradle up the visible left flank
-    addTalonDigit([
-      new THREE.Vector3(0.040, -0.068, 0.042),
-      new THREE.Vector3(-0.032, -0.077, 0.036),
-      new THREE.Vector3(-0.078, -0.028, 0.028),
-      new THREE.Vector3(-0.071, 0.014, 0.018),
-    ]);
-    addTalonDigit([
-      new THREE.Vector3(0.042, -0.069, 0.004),
-      new THREE.Vector3(-0.034, -0.079, -0.004),
-      new THREE.Vector3(-0.080, -0.025, -0.014),
-      new THREE.Vector3(-0.073, 0.018, -0.024),
-    ]);
-    addTalonDigit([
-      new THREE.Vector3(0.040, -0.068, -0.034),
-      new THREE.Vector3(-0.030, -0.077, -0.044),
-      new THREE.Vector3(-0.077, -0.021, -0.056),
-      new THREE.Vector3(-0.069, 0.020, -0.066),
-    ]);
+    // 3. Sleek, tucked geometric flight-tip plates on wingFanGroup (subtle fan on glide/parry)
+    this.wingFanGroup.position.set(0.056, -0.042, 0.042);
 
-    // Opposable thumb talon (hallux) bracing the right/upper-right flank
-    addTalonDigit([
-      new THREE.Vector3(0.048, -0.058, 0.032),
-      new THREE.Vector3(0.079, -0.015, 0.016),
-      new THREE.Vector3(0.074, 0.025, 0.002),
-      new THREE.Vector3(0.056, 0.044, -0.008),
-    ]);
-
-    // 3. Layered faceted primary flight feathers on wingFanGroup (fan out on glide/brake/parry)
-    this.wingFanGroup.position.set(0.052, -0.028, 0.028);
-
-    const featherSpecs: Array<{
+    const plateSpecs: Array<{
       len: number;
       width: number;
       x: number;
@@ -2987,83 +2904,48 @@ export class WeaponViewmodel implements IWeaponViewmodel {
       mat: THREE.Material;
     }> = [
       {
-        len: 0.115,
-        width: 0.030,
+        len: 0.072,
+        width: 0.024,
         x: 0.0,
-        y: 0.004,
-        z: 0.020,
-        rx: 0.04,
-        ry: -0.92,
-        rz: -0.34,
-        mat: this.wingCovertMat,
-      },
-      {
-        len: 0.138,
-        width: 0.029,
-        x: 0.003,
-        y: 0.001,
-        z: 0.006,
-        rx: 0.03,
-        ry: -0.78,
-        rz: -0.28,
-        mat: this.wingCovertMat,
-      },
-      {
-        len: 0.162,
-        width: 0.027,
-        x: 0.006,
-        y: -0.002,
-        z: -0.008,
+        y: 0.005,
+        z: 0.014,
         rx: 0.02,
-        ry: -0.64,
-        rz: -0.22,
-        mat: this.wingTipMat,
+        ry: -1.08,
+        rz: -0.18,
+        mat: this.wingCovertMat,
       },
       {
-        len: 0.184,
-        width: 0.025,
-        x: 0.008,
-        y: -0.005,
-        z: -0.022,
-        rx: 0.01,
-        ry: -0.50,
-        rz: -0.16,
-        mat: this.wingTipMat,
-      },
-      {
-        len: 0.198,
+        len: 0.084,
         width: 0.023,
-        x: 0.010,
-        y: -0.008,
-        z: -0.036,
-        rx: 0.0,
-        ry: -0.36,
-        rz: -0.11,
+        x: 0.002,
+        y: 0.001,
+        z: 0.0,
+        rx: 0.01,
+        ry: -0.96,
+        rz: -0.14,
         mat: this.wingTipMat,
       },
       {
-        len: 0.180,
+        len: 0.092,
         width: 0.021,
-        x: 0.010,
-        y: -0.011,
-        z: -0.050,
+        x: 0.004,
+        y: -0.003,
+        z: -0.014,
         rx: 0.0,
-        ry: -0.24,
-        rz: -0.07,
+        ry: -0.84,
+        rz: -0.10,
         mat: this.wingTipMat,
       },
     ];
 
-    for (const spec of featherSpecs) {
-      const feather = this.addPart(
-        this.wingFanGroup,
-        makeFeatherGeo(spec.len, spec.width),
-        spec.mat
-      );
-      feather.position.set(spec.x, spec.y, spec.z);
-      feather.rotation.set(spec.rx, spec.ry, spec.rz);
+    for (const spec of plateSpecs) {
+      const plateGeo = new THREE.BoxGeometry(spec.len, 0.008, spec.width);
+      plateGeo.translate(spec.len * 0.5, 0.0, 0.0);
+      const plate = this.addPart(this.wingFanGroup, plateGeo, spec.mat);
+      plate.position.set(spec.x, spec.y, spec.z);
+      plate.rotation.set(spec.rx, spec.ry, spec.rz);
       this.primaryFeathers.push({
-        mesh: feather,
+        mesh: plate,
         baseRx: spec.rx,
         baseRy: spec.ry,
         baseRz: spec.rz,

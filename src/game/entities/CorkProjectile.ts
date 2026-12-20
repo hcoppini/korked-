@@ -12,7 +12,6 @@ import {
 } from '../types/CombatTypes.js';
 import type { IParticleSystem } from '../types/EffectsTypes.js';
 import {
-  ARCHANGEL_BEAM_DAMAGE,
   ARCHANGEL_MAX_CHAINS,
   MAX_PRISM_SHARDS_PER_SHOT,
   PRISM_RAINBOW_COLORS,
@@ -2763,26 +2762,26 @@ export class CorkProjectile {
   private getBaseDamage(): number {
     switch (this.mode) {
       case 'scatter_pellet':
-        return 16;
+        return 18;
       case 'seltzer_burst':
-        return 22;
+        return 26;
       case 'prism_beam':
-        return 38;
+        return 65;
       case 'prism_shard':
-        return 28;
+        return 38;
       case 'archangel_beam':
-        return ARCHANGEL_BEAM_DAMAGE;
+        return 135;
       case 'glacier_cryo':
-        return 45;
+        return 72;
       case 'railgun':
-        return 85;
+        return 150;
       case 'snap':
       case 'classic':
-        return 35;
+        return 60;
       case 'shrapnel':
-        return 28;
+        return 35;
       case 'thrown_shiv':
-        return 55;
+        return 65;
       default:
         return this.isParried ? 180 : GameConfig.combat.directDamage;
     }

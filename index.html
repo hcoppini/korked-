@@ -9,6 +9,7 @@
     <title>CORKED — Street Pigeon Fizz FPS</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
+    <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js" defer></script>
   </head>
   <body>
     <div id="canvas-container"></div>
@@ -113,47 +114,55 @@
         </div>
       </div>
 
-      <!-- 4-Slot Active Perk Bar (Bottom-Center) -->
-      <div id="perk-slots-hud" class="perk-slots-hud" aria-label="Equipped Perks">
-        <div class="perk-hud-slot empty" data-slot-index="0">
-          <span class="perk-slot-num">[1]</span>
-          <span class="perk-slot-badge">EMPTY</span>
+      <!-- Passive Equipped Perks Bar (Hidden when empty) -->
+      <div id="perk-slots-hud" class="perk-slots-hud" hidden aria-label="Equipped Perks">
+        <div class="perk-hud-slot empty" data-slot-index="0" hidden>
+          <span class="perk-slot-badge"></span>
           <span class="perk-slot-rank" hidden>★ II</span>
         </div>
-        <div class="perk-hud-slot empty" data-slot-index="1">
-          <span class="perk-slot-num">[2]</span>
-          <span class="perk-slot-badge">EMPTY</span>
+        <div class="perk-hud-slot empty" data-slot-index="1" hidden>
+          <span class="perk-slot-badge"></span>
           <span class="perk-slot-rank" hidden>★ II</span>
         </div>
-        <div class="perk-hud-slot empty" data-slot-index="2">
-          <span class="perk-slot-num">[3]</span>
-          <span class="perk-slot-badge">EMPTY</span>
+        <div class="perk-hud-slot empty" data-slot-index="2" hidden>
+          <span class="perk-slot-badge"></span>
           <span class="perk-slot-rank" hidden>★ II</span>
         </div>
-        <div class="perk-hud-slot empty" data-slot-index="3">
-          <span class="perk-slot-num">[4]</span>
-          <span class="perk-slot-badge">EMPTY</span>
+        <div class="perk-hud-slot empty" data-slot-index="3" hidden>
+          <span class="perk-slot-badge"></span>
           <span class="perk-slot-rank" hidden>★ II</span>
         </div>
       </div>
 
-      <!-- Frameless Bottom-Right: Weapon Stance & Quick-Shiv Pill -->
+      <!-- Bottom-Center: Unified 4-Slot Arcade Weapon Hotbar & Quick-Shiv Pip -->
       <div
         id="weapon-stance-hud"
         class="weapon-stance-hud"
         data-weapon-slot="popgun"
         data-quick-shiv-ready="true"
-        aria-label="Weapon Stance"
+        aria-label="Weapon Hotbar"
       >
         <div class="stance-row">
-          <span id="stance-popgun" class="stance-option active" data-slot="popgun"><span class="stance-key">[1]</span> POPGUN</span>
-          <span id="stance-glacier" class="stance-option" data-slot="glacier" hidden><span class="stance-sep">/</span> <span class="stance-key">[2]</span> GLACIER</span>
-          <span id="stance-prism" class="stance-option" data-slot="prism" hidden><span class="stance-sep">/</span> <span class="stance-key">[3]</span> PRISM</span>
-          <span class="stance-sep">/</span>
-          <span id="stance-shiv" class="stance-option" data-slot="shiv"><span class="stance-key">[Q]</span> SHIV <small>+20% SPD</small></span>
+          <div id="stance-popgun" class="stance-option hotbar-tile active" data-slot="popgun" data-slot-index="1">
+            <span class="stance-key">[1]</span>
+            <span class="hotbar-name">POPGUN</span>
+          </div>
+          <div id="stance-scatter" class="stance-option hotbar-tile" data-slot="scatter" data-slot-index="2">
+            <span class="stance-key">[2]</span>
+            <span class="hotbar-name">SCATTER</span>
+          </div>
+          <div id="stance-seltzer" class="stance-option hotbar-tile" data-slot="seltzer" data-slot-index="3">
+            <span class="stance-key">[3]</span>
+            <span class="hotbar-name">SELTZER</span>
+          </div>
+          <div id="stance-shiv" class="stance-option hotbar-tile" data-slot="shiv" data-slot-index="4">
+            <span class="stance-key">[Q]</span>
+            <span class="hotbar-name">SHIV</span>
+            <small class="hotbar-bonus">+20% SPD</small>
+          </div>
         </div>
-        <div id="quick-shiv-pill" class="quick-shiv-pill ready">
-          <span class="stance-key">[F / V]</span>
+        <div id="quick-shiv-pill" class="quick-shiv-pill ready" title="Quick-Shiv [F]">
+          <span class="stance-key">[F]</span>
           <span>QUICK-SHIV</span>
         </div>
       </div>
