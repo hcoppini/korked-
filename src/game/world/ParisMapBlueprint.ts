@@ -345,6 +345,33 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       balustrade: true,
       district: 'plaza',
     },
+    // Twin +6.0m -> +12.0m Arched Stair Bridges linking SW & SE Bistro Wings to +12.0m Walkable Rooftops
+    {
+      id: 'paris_stair_wing_sw',
+      gx0: 11,
+      gz0: 29,
+      gw: 3,
+      gd: 2,
+      dir: 'W',
+      startY: 6.0,
+      endY: 12.0,
+      balustrade: true,
+      openArchUnderneath: true,
+      district: 'rooftops',
+    },
+    {
+      id: 'paris_stair_wing_se',
+      gx0: 22,
+      gz0: 29,
+      gw: 3,
+      gd: 2,
+      dir: 'E',
+      startY: 6.0,
+      endY: 12.0,
+      balustrade: true,
+      openArchUnderneath: true,
+      district: 'rooftops',
+    },
   ],
   // 5 Parisian Wrought-Iron & Brass Service Ladders (max 1 per block, strictly on blank unrailed walls)
   ladders: [
@@ -378,21 +405,21 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       facing: 's',
       district: 'rooftops',
     },
-    // Climb from south alley onto unrailed east side wall of +12.0m SW Walkable Rooftop (x = -28.0)
+    // Climb from south alley onto unrailed east side wall of +12.0m SW Walkable Rooftop (x = -28.0, clear of gz=29..30 stair bridge)
     {
       id: 'paris_ladder_sw_rooftop_upper',
       x: -28.0,
-      z: 46.0,
+      z: 42.0,
       bottomY: 0,
       topY: 12.0,
       facing: 'e',
       district: 'rooftops',
     },
-    // Climb from south alley onto unrailed west side wall of +12.0m SE Walkable Rooftop (x = 28.0)
+    // Climb from south alley onto unrailed west side wall of +12.0m SE Walkable Rooftop (x = 28.0, clear of gz=29..30 stair bridge)
     {
       id: 'paris_ladder_se_rooftop_upper',
       x: 28.0,
-      z: 46.0,
+      z: 42.0,
       bottomY: 0,
       topY: 12.0,
       facing: 'w',
@@ -538,7 +565,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       balustradeEdges: 'sw',
       shopfrontSide: 'n',
       shopfrontColor: 'burgundy',
-      ladderWall: { side: 'e', coord: 46.0, minY: 0 },
+      ladderWall: { side: 'e', coord: 42.0, minY: 0 },
       district: 'rooftops',
     },
     {
@@ -555,7 +582,7 @@ export const PARIS_ARCHITECTURE: ParisArchitecturalLayout = {
       balustradeEdges: 'se',
       shopfrontSide: 'n',
       shopfrontColor: 'forest',
-      ladderWall: { side: 'w', coord: 46.0, minY: 0 },
+      ladderWall: { side: 'w', coord: 42.0, minY: 0 },
       district: 'rooftops',
     },
 

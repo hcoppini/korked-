@@ -9,7 +9,7 @@
     <title>CORKED — Street Pigeon Fizz FPS</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
-    <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js" defer></script>
+    <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
   </head>
   <body>
     <div id="canvas-container"></div>
@@ -33,9 +33,7 @@
         class="vignette infrared-vignette"
         data-infrared-vignette
         aria-hidden="true"
-      >
-        <div class="infrared-visor-tag">CORKED // IR-03</div>
-      </div>
+      ></div>
       <div
         id="rush-vignette"
         class="vignette rush-vignette"
@@ -89,14 +87,14 @@
         </button>
         <div class="style-row">
           <span id="style-badge" class="style-badge rank-1">x1</span>
-          <span id="style-rank" class="style-rank">STRADA</span>
+          <span id="style-rank" class="style-rank" hidden></span>
         </div>
         <div class="style-heat-track" aria-hidden="true">
           <div id="style-heat-fill" class="style-heat-fill" style="width: 0%"></div>
         </div>
         <div class="score-row">
           <span id="score-value" class="score-num" data-score="0">0</span>
-          <span id="bank-counter" class="bank-counter" hidden>0 BANK</span>
+          <span id="bank-counter" class="bank-counter" hidden></span>
         </div>
         <div id="kill-feed" class="kill-feed" data-kills="0" aria-live="polite"></div>
       </div>
@@ -134,36 +132,17 @@
         </div>
       </div>
 
-      <!-- Bottom-Center: Unified 4-Slot Arcade Weapon Hotbar & Quick-Shiv Pip -->
+      <!-- Compact Quick-Shiv Pip (docked alongside Fizz Gauge by HUD) -->
       <div
         id="weapon-stance-hud"
         class="weapon-stance-hud"
         data-weapon-slot="popgun"
         data-quick-shiv-ready="true"
-        aria-label="Weapon Hotbar"
+        aria-label="Quick-Shiv Status"
       >
-        <div class="stance-row">
-          <div id="stance-popgun" class="stance-option hotbar-tile active" data-slot="popgun" data-slot-index="1">
-            <span class="stance-key">[1]</span>
-            <span class="hotbar-name">POPGUN</span>
-          </div>
-          <div id="stance-scatter" class="stance-option hotbar-tile" data-slot="scatter" data-slot-index="2">
-            <span class="stance-key">[2]</span>
-            <span class="hotbar-name">SCATTER</span>
-          </div>
-          <div id="stance-seltzer" class="stance-option hotbar-tile" data-slot="seltzer" data-slot-index="3">
-            <span class="stance-key">[3]</span>
-            <span class="hotbar-name">SELTZER</span>
-          </div>
-          <div id="stance-shiv" class="stance-option hotbar-tile" data-slot="shiv" data-slot-index="4">
-            <span class="stance-key">[Q]</span>
-            <span class="hotbar-name">SHIV</span>
-            <small class="hotbar-bonus">+20% SPD</small>
-          </div>
-        </div>
         <div id="quick-shiv-pill" class="quick-shiv-pill ready" title="Quick-Shiv [F]">
           <span class="stance-key">[F]</span>
-          <span>QUICK-SHIV</span>
+          <span>SHIV</span>
         </div>
       </div>
 
@@ -231,7 +210,7 @@
           <g id="focus-arc-group" class="focus-arc-group" style="opacity: 0">
             <path
               class="focus-arc-track"
-              d="M 32 74 A 30 30 0 0 0 80 74"
+              d="M 34 84 A 28 28 0 0 0 78 84"
               fill="none"
               stroke="rgba(255,255,255,0.16)"
               stroke-width="3.2"
@@ -240,12 +219,12 @@
             <path
               id="focus-arc-fill"
               class="focus-arc-fill"
-              d="M 32 74 A 30 30 0 0 0 80 74"
+              d="M 34 84 A 28 28 0 0 0 78 84"
               fill="none"
               stroke="#38bdf8"
               stroke-width="3.4"
               stroke-linecap="round"
-              stroke-dasharray="56"
+              stroke-dasharray="51"
               stroke-dashoffset="0"
             />
           </g>
@@ -313,6 +292,11 @@
       <!-- Kinetic Wave Callout -->
       <div id="wave-banner" class="wave-banner" aria-live="polite">WAVE 01</div>
 
+      <!-- Pointer-Lock Recovery Hint (Shown if desktop pointer lock is not engaged) -->
+      <div id="pointer-lock-hint" class="pointer-lock-hint" hidden aria-live="polite">
+        CLICK TO LOCK AIM
+      </div>
+
       <!-- Safe Untimed Checkpoint 3-Card Fizz Perk Draft Banner -->
       <div id="perk-draft-banner" class="perk-draft-banner" hidden aria-live="polite">
         <div class="perk-draft-header">
@@ -356,6 +340,9 @@
           <button id="touch-btn-swap" class="touch-btn touch-btn-swap" type="button" aria-label="Swap Weapon">
             <span class="touch-btn-label">SWAP</span>
           </button>
+          <button id="touch-btn-pause" class="touch-btn touch-btn-pause" type="button" aria-label="Pause">
+            <span class="touch-btn-label">II</span>
+          </button>
         </div>
       </div>
     </div>
@@ -363,12 +350,12 @@
     <!-- Live 3D Diorama Title Screen (Asymmetric Futurist Left Stack) -->
     <div id="title-screen" class="title-screen">
       <div class="title-rail">
-        <div class="title-kicker">EUROPA // TRE CAPITALI</div>
+        <div class="title-kicker">STREET PIGEON FIZZ FPS</div>
         <h1 class="title-wordmark">CORKED</h1>
         <div class="title-stripe" aria-hidden="true"></div>
 
         <div class="title-meta-bar">
-          <div id="meta-breadcrumbs-pill" class="meta-breadcrumbs-pill">CROWNS: 0 • BREADCRUMBS: 0</div>
+          <div id="meta-breadcrumbs-pill" class="meta-breadcrumbs-pill" hidden>CROWNS: 0 • BREADCRUMBS: 0</div>
           <div id="world-shortcut-row" class="world-shortcut-row" role="group" aria-label="World Shortcut">
             <button class="world-shortcut-btn active" data-world-shortcut="venice" type="button" aria-pressed="true">
               W1 VENICE
@@ -376,15 +363,14 @@
             <button class="world-shortcut-btn locked" data-world-shortcut="paris" type="button" disabled aria-pressed="false">
               W2 PARIS
             </button>
-            <button class="world-shortcut-btn locked" data-world-shortcut="cathedral" type="button" disabled aria-pressed="false">
-              W3 DUOMO
+            <button class="world-shortcut-btn locked" data-world-shortcut="newyork" type="button" disabled aria-pressed="false">
+              W3 NEW YORK
             </button>
           </div>
         </div>
 
         <nav class="title-actions" aria-label="Main Menu">
           <button id="btn-play-survival" class="poster-btn primary" type="button">
-            <span class="btn-tag">01</span>
             <span>PLAY — WAVE SURVIVAL</span>
           </button>
           <button
@@ -393,15 +379,12 @@
             type="button"
             title="Room-based Multiplayer: FFA, TDM, 1v1, 2v2"
           >
-            <span class="btn-tag">02</span>
             <span>MULTIPLAYER — ROOMS</span>
           </button>
           <button id="btn-wardrobe" class="poster-btn" type="button">
-            <span class="btn-tag">03</span>
             <span>TRASH WARDROBE</span>
           </button>
           <button id="btn-settings" class="poster-btn" type="button">
-            <span class="btn-tag">04</span>
             <span>SETTINGS</span>
           </button>
         </nav>
@@ -780,7 +763,7 @@
           <button id="btn-retry-checkpoint" class="poster-btn primary" type="button" hidden>
             RETRY CHECKPOINT — WAVE 1 [R]
           </button>
-          <button id="btn-fresh-run" class="poster-btn" type="button">FRESH RUN (WORLD 1) [R]</button>
+          <button id="btn-fresh-run" class="poster-btn" type="button">FRESH RUN (VENICE) [R]</button>
           <button id="death-quit-btn" class="poster-btn" type="button">TITLE</button>
         </div>
         <div class="death-esc-hint">[ESC] UNLOCK CURSOR FOR MENU</div>

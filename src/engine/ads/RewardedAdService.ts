@@ -1,4 +1,6 @@
-export type RewardedAdProvider = 'poki' | 'crazygames' | 'adsense' | 'dev_sim';
+import { pokiService } from '../poki/PokiService.js';
+
+export type RewardedAdProvider = 'poki' | 'crazygames' | 'adsense' | 'dev_sim' | 'none';
 
 export interface RewardedAdResult {
   rewarded: boolean;
@@ -66,10 +68,13 @@ export class RewardedAdService {
 
   public detectProvider(): RewardedAdProvider {
     if (typeof window === 'undefined') {
-      return 'dev_sim';
+      return import.meta.env.DEV ? 'dev_sim' : 'none';
     }
     const portalWin = window as H5PortalWindow;
-    if (typeof portalWin.PokiSDK?.rewardedBreak === 'function') {
+    if (
+      typeof portalWin.PokiSDK?.rewardedBreak === 'function' &&
+      !pokiService.isAdBlocked()
+    ) {
       return 'poki';
     }
     if (typeof portalWin.CrazyGames?.SDK?.ad?.requestAd === 'function') {
@@ -78,14 +83,18 @@ export class RewardedAdService {
     if (typeof portalWin.adBreak === 'function') {
       return 'adsense';
     }
-    return 'dev_sim';
+    return import.meta.env.DEV ? 'dev_sim' : 'none';
+  }
+
+  public isAvailable(): boolean {
+    return this.detectProvider() !== 'none';
   }
 
   public async showRewardedAd(
     callbacks: RewardedAdCallbacks = {}
   ): Promise<RewardedAdResult> {
     const provider = this.detectProvider();
-    if (this.inProgress) {
+    if (provider === 'none' || this.inProgress) {
       return { rewarded: false, provider };
     }
 
@@ -99,6 +108,9 @@ export class RewardedAdService {
         case 'adsense':
           return await this.runAdSenseRewarded(callbacks);
         case 'dev_sim':
+          if (!import.meta.env.DEV) {
+            return { rewarded: false, provider: 'none' };
+          }
           return await this.runDevSimRewarded(callbacks);
       }
     } finally {
@@ -222,6 +234,9 @@ export class RewardedAdService {
   private runDevSimRewarded(
     callbacks: RewardedAdCallbacks
   ): Promise<RewardedAdResult> {
+    if (!import.meta.env.DEV) {
+      return Promise.resolve({ rewarded: false, provider: 'none' });
+    }
     if (typeof document === 'undefined' || typeof window === 'undefined') {
       callbacks.onPauseAudio?.();
       callbacks.onResumeAudio?.();

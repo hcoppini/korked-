@@ -134,18 +134,46 @@ export class BossArenaEffects implements IBossArenaEffects {
   private divineOuterPillarGeo: THREE.BufferGeometry | null = null;
   private divineInnerPillarGeo: THREE.BufferGeometry | null = null;
 
+  private getRendererBridge(
+    scene: THREE.Scene
+  ): { setBossAtmosphere(mode: BossArenaMode): void } | null {
+    const bridge = (
+      scene.userData as {
+        __corkedRendererBridge?: {
+          setBossAtmosphere?: (mode: BossArenaMode) => void;
+        };
+      }
+    )?.__corkedRendererBridge;
+    if (bridge && typeof bridge.setBossAtmosphere === 'function') {
+      return { setBossAtmosphere: bridge.setBossAtmosphere };
+    }
+    return null;
+  }
+
   public setMode(mode: BossArenaMode, scene: THREE.Scene): void {
     if (mode === this.currentMode && this.scene === scene) {
       return;
     }
 
     if (this.scene && this.scene !== scene) {
+      const prevBridge = this.getRendererBridge(this.scene);
       this.clearEffects();
-      this.restoreSceneState(this.scene);
+      if (prevBridge) {
+        prevBridge.setBossAtmosphere('none');
+      } else {
+        this.restoreSceneState(this.scene);
+      }
       this.savedState = null;
     } else if (this.currentMode !== 'none') {
+      const curBridge = this.getRendererBridge(scene);
       this.clearEffects();
-      this.restoreSceneState(scene);
+      if (curBridge) {
+        if (mode === 'none') {
+          curBridge.setBossAtmosphere('none');
+        }
+      } else {
+        this.restoreSceneState(scene);
+      }
     }
 
     this.scene = scene;
@@ -157,7 +185,11 @@ export class BossArenaEffects implements IBossArenaEffects {
       return;
     }
 
-    if (!this.savedState) {
+    const bridge = this.getRendererBridge(scene);
+    if (bridge) {
+      this.savedState = null;
+      bridge.setBossAtmosphere(mode);
+    } else if (!this.savedState) {
       this.savedState = this.captureSceneState(scene);
     }
 
@@ -214,7 +246,12 @@ export class BossArenaEffects implements IBossArenaEffects {
     const activeScene = this.scene;
     this.clearEffects();
     if (activeScene) {
-      this.restoreSceneState(activeScene);
+      const bridge = this.getRendererBridge(activeScene);
+      if (bridge) {
+        bridge.setBossAtmosphere('none');
+      } else {
+        this.restoreSceneState(activeScene);
+      }
     }
     this.savedState = null;
     this.scene = null;
@@ -331,6 +368,9 @@ export class BossArenaEffects implements IBossArenaEffects {
     dirTintHex?: number,
     dirIntensityMult?: number
   ): void {
+    if (this.getRendererBridge(scene)) {
+      return;
+    }
     scene.background = new THREE.Color(bgHex);
 
     if (scene.fog instanceof THREE.FogExp2) {

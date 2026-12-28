@@ -25,8 +25,7 @@ import {
 } from '../types/CombatTypes.js';
 import type { WorldId } from '../types/WorldTypes.js';
 
-const ARC_LEN = 90;
-const FOCUS_ARC_LEN = 56;
+const FOCUS_ARC_LEN = 51;
 const JOYSTICK_MAX_RADIUS = 46;
 const JOYSTICK_DEADZONE = 0.18;
 const TOUCH_AIM_LOOK_SCALE = 2.0;
@@ -37,24 +36,69 @@ const FEATHER_SVG =
   '<path d="M6.2 17.8L17.4 6.6" stroke="#d95d39" stroke-width="1.5" stroke-linecap="round"/>' +
   '</svg>';
 
-type MugshotMood = 'idle' | 'smirk' | 'overdrive' | 'critical' | 'hurt';
+export type MugshotMood =
+  | 'idle'
+  | 'firing'
+  | 'charging'
+  | 'smug'
+  | 'rush'
+  | 'airborne'
+  | 'hurt'
+  | 'low_hp'
+  | 'boss';
 type MugshotLook = -1 | 0 | 1;
 
 function renderPigeonMugshotSvg(mood: MugshotMood, look: MugshotLook, blink: boolean): string {
   const px = look;
   const ruffled =
-    mood === 'critical' || mood === 'hurt'
+    mood === 'low_hp' || mood === 'hurt'
       ? '<rect x="5" y="1" width="1" height="2" fill="#475569"/><rect x="8" y="1" width="1" height="2" fill="#64748b"/><rect x="11" y="2" width="1" height="1" fill="#475569"/>'
+      : mood === 'airborne'
+        ? '<rect x="3" y="1" width="2" height="2" fill="#94a3b8"/><rect x="6" y="1" width="2" height="1" fill="#cbd5e1"/><rect x="10" y="1" width="1" height="2" fill="#64748b"/>'
+        : '';
+
+  const headExtras =
+    mood === 'low_hp'
+      ? '<rect x="4" y="3" width="5" height="2" fill="#fdf6e9"/><rect x="6" y="3" width="1" height="2" fill="#dc2626"/><rect x="5" y="4" width="3" height="1" fill="#dc2626"/>'
+      : '';
+
+  const cheeks =
+    mood === 'firing'
+      ? '<rect x="2" y="8" width="2" height="3" fill="#cbd5e1"/><rect x="12" y="8" width="2" height="3" fill="#cbd5e1"/>'
       : '';
 
   let eyes = '';
-  if (mood === 'overdrive') {
+  if (mood === 'rush') {
     eyes =
-      '<rect x="3" y="6" width="10" height="3" fill="#0b0a0a"/>' +
+      '<rect x="3" y="6" width="4" height="3" fill="#0b0a0a"/>' +
+      '<rect x="9" y="6" width="4" height="3" fill="#0b0a0a"/>' +
+      '<rect x="4" y="7" width="2" height="1" fill="#38bdf8"/>' +
+      '<rect x="10" y="7" width="2" height="1" fill="#38bdf8"/>' +
+      '<rect x="5" y="6" width="1" height="1" fill="#ffd32a"/>' +
+      '<rect x="10" y="6" width="1" height="1" fill="#ffd32a"/>';
+  } else if (mood === 'smug') {
+    eyes =
+      '<rect x="3" y="6" width="4" height="3" fill="#0b0a0a"/>' +
+      '<rect x="7" y="7" width="2" height="1" fill="#0b0a0a"/>' +
+      '<rect x="9" y="6" width="4" height="3" fill="#0b0a0a"/>' +
+      '<rect x="4" y="6" width="1" height="1" fill="#38bdf8"/>' +
+      '<rect x="5" y="7" width="1" height="1" fill="#e0f2fe"/>' +
+      '<rect x="10" y="6" width="1" height="1" fill="#38bdf8"/>' +
+      '<rect x="11" y="7" width="1" height="1" fill="#e0f2fe"/>';
+  } else if (mood === 'charging') {
+    eyes =
+      '<rect x="3" y="5" width="4" height="1" fill="#0b0a0a"/>' +
+      '<rect x="9" y="5" width="4" height="1" fill="#0b0a0a"/>' +
+      '<rect x="4" y="6" width="3" height="2" fill="#ffd32a"/>' +
+      '<rect x="9" y="6" width="3" height="2" fill="#ffd32a"/>' +
+      '<rect x="5" y="7" width="1" height="1" fill="#0b0a0a"/>' +
+      '<rect x="10" y="7" width="1" height="1" fill="#0b0a0a"/>';
+  } else if (mood === 'firing') {
+    eyes =
+      '<rect x="3" y="6" width="4" height="1" fill="#0b0a0a"/>' +
+      '<rect x="9" y="6" width="4" height="1" fill="#0b0a0a"/>' +
       '<rect x="4" y="7" width="3" height="1" fill="#f59e0b"/>' +
-      '<rect x="9" y="7" width="3" height="1" fill="#f59e0b"/>' +
-      '<rect x="4" y="6" width="1" height="1" fill="#ffd32a"/>' +
-      '<rect x="9" y="6" width="1" height="1" fill="#ffd32a"/>';
+      '<rect x="9" y="7" width="3" height="1" fill="#f59e0b"/>';
   } else if (mood === 'hurt') {
     eyes =
       '<rect x="4" y="6" width="2" height="1" fill="#0b0a0a"/>' +
@@ -63,40 +107,61 @@ function renderPigeonMugshotSvg(mood: MugshotMood, look: MugshotLook, blink: boo
       '<rect x="10" y="6" width="2" height="1" fill="#0b0a0a"/>' +
       '<rect x="9" y="7" width="2" height="1" fill="#0b0a0a"/>' +
       '<rect x="10" y="8" width="2" height="1" fill="#0b0a0a"/>';
+  } else if (mood === 'low_hp') {
+    const leftPupilX = 5 + px;
+    const rightPupilX = 10 + px;
+    eyes =
+      '<rect x="3" y="5" width="4" height="4" fill="#fdf6e9"/>' +
+      '<rect x="9" y="5" width="4" height="4" fill="#fdf6e9"/>' +
+      '<rect x="4" y="6" width="2" height="2" fill="#f97316"/>' +
+      '<rect x="10" y="6" width="2" height="2" fill="#f97316"/>' +
+      `<rect x="${leftPupilX}" y="7" width="1" height="1" fill="#0b0a0a"/>` +
+      `<rect x="${rightPupilX}" y="7" width="1" height="1" fill="#0b0a0a"/>`;
   } else if (blink && mood === 'idle') {
     eyes =
       '<rect x="4" y="7" width="3" height="1" fill="#0b0a0a"/>' +
       '<rect x="9" y="7" width="3" height="1" fill="#0b0a0a"/>';
   } else {
-    const irisColor = mood === 'critical' ? '#f97316' : '#f59e0b';
-    const eyeH = mood === 'smirk' ? 2 : 3;
-    const eyeY = mood === 'smirk' ? 7 : 6;
+    const irisColor = mood === 'boss' ? '#ef4444' : mood === 'airborne' ? '#38bdf8' : '#f59e0b';
+    const eyeH = mood === 'boss' ? 2 : 3;
+    const eyeY = mood === 'boss' ? 7 : 6;
     const leftPupilX = 5 + px;
     const rightPupilX = 10 + px;
+    const brow =
+      mood === 'boss'
+        ? '<rect x="3" y="5" width="3" height="1" fill="#0b0a0a"/><rect x="5" y="6" width="2" height="1" fill="#0b0a0a"/><rect x="10" y="5" width="3" height="1" fill="#0b0a0a"/><rect x="9" y="6" width="2" height="1" fill="#0b0a0a"/>'
+        : '<rect x="3" y="5" width="3" height="1" fill="#0b0a0a"/><rect x="6" y="6" width="1" height="1" fill="#0b0a0a"/><rect x="10" y="5" width="3" height="1" fill="#0b0a0a"/><rect x="9" y="6" width="1" height="1" fill="#0b0a0a"/>';
     eyes =
       `<rect x="4" y="${eyeY}" width="3" height="${eyeH}" fill="${irisColor}"/>` +
       `<rect x="9" y="${eyeY}" width="3" height="${eyeH}" fill="${irisColor}"/>` +
       `<rect x="${leftPupilX}" y="7" width="1" height="1" fill="#0b0a0a"/>` +
       `<rect x="${rightPupilX}" y="7" width="1" height="1" fill="#0b0a0a"/>` +
-      '<rect x="3" y="5" width="3" height="1" fill="#0b0a0a"/>' +
-      '<rect x="6" y="6" width="1" height="1" fill="#0b0a0a"/>' +
-      '<rect x="10" y="5" width="3" height="1" fill="#0b0a0a"/>' +
-      '<rect x="9" y="6" width="1" height="1" fill="#0b0a0a"/>';
+      brow;
   }
 
   const beak =
     mood === 'hurt'
       ? '<rect x="6" y="9" width="4" height="3" fill="#d95d39"/><rect x="7" y="10" width="2" height="1" fill="#1c1917"/>'
-      : mood === 'smirk'
-        ? '<rect x="6" y="9" width="4" height="2" fill="#f59e0b"/><rect x="10" y="9" width="1" height="1" fill="#ffd32a"/><rect x="7" y="11" width="2" height="1" fill="#b45309"/>'
-        : '<rect x="6" y="9" width="4" height="2" fill="#f59e0b"/><rect x="7" y="11" width="2" height="1" fill="#b45309"/>';
+      : mood === 'firing'
+        ? '<rect x="6" y="9" width="4" height="2" fill="#f59e0b"/><rect x="7" y="10" width="2" height="2" fill="#1c1917"/><rect x="7" y="12" width="2" height="1" fill="#ffd32a"/>'
+        : mood === 'smug'
+          ? '<rect x="6" y="9" width="4" height="2" fill="#f59e0b"/><rect x="10" y="9" width="1" height="1" fill="#ffd32a"/><rect x="7" y="11" width="2" height="1" fill="#b45309"/>'
+          : mood === 'rush'
+            ? '<rect x="6" y="9" width="4" height="3" fill="#ffd32a"/><rect x="7" y="10" width="2" height="1" fill="#1c1917"/>'
+            : '<rect x="6" y="9" width="4" height="2" fill="#f59e0b"/><rect x="7" y="11" width="2" height="1" fill="#b45309"/>';
 
   const extras =
-    mood === 'critical'
-      ? '<rect x="13" y="4" width="1" height="2" fill="#38bdf8"/>'
-      : mood === 'smirk'
-        ? '<rect x="13" y="2" width="1" height="1" fill="#ffd32a"/><rect x="12" y="3" width="3" height="1" fill="#ffd32a"/><rect x="13" y="4" width="1" height="1" fill="#ffd32a"/>'
-        : '';
+    mood === 'low_hp'
+      ? '<rect x="13" y="4" width="1" height="2" fill="#38bdf8"/><rect x="13" y="6" width="1" height="1" fill="#e0f2fe"/>'
+      : mood === 'charging' || mood === 'smug'
+        ? '<rect x="13" y="2" width="1" height="1" fill="#fff066"/><rect x="12" y="3" width="3" height="1" fill="#ffd32a"/><rect x="13" y="4" width="1" height="1" fill="#fff066"/>'
+        : mood === 'rush'
+          ? '<rect x="1" y="5" width="1" height="2" fill="#ffd32a"/><rect x="14" y="4" width="1" height="2" fill="#38bdf8"/><rect x="2" y="2" width="1" height="1" fill="#ffd32a"/><rect x="13" y="2" width="1" height="1" fill="#ffd32a"/>'
+          : mood === 'airborne'
+            ? '<rect x="1" y="4" width="2" height="1" fill="#e0f2fe"/><rect x="13" y="5" width="2" height="1" fill="#e0f2fe"/>'
+            : mood === 'hurt'
+              ? '<rect x="1" y="9" width="1" height="2" fill="#fdf6e9"/>'
+              : '';
 
   return (
     '<svg viewBox="0 0 16 16" width="48" height="48" shape-rendering="crispEdges" aria-hidden="true">' +
@@ -110,6 +175,8 @@ function renderPigeonMugshotSvg(mood: MugshotMood, look: MugshotLook, blink: boo
     '<rect x="3" y="4" width="2" height="8" fill="#64748b"/>' +
     '<rect x="11" y="4" width="2" height="8" fill="#64748b"/>' +
     '<rect x="5" y="3" width="6" height="2" fill="#cbd5e1"/>' +
+    headExtras +
+    cheeks +
     eyes +
     '<rect x="7" y="8" width="2" height="1" fill="#e2e8f0"/>' +
     beak +
@@ -179,14 +246,27 @@ const PIGEONS_HUD_STYLE = `
   pointer-events: none;
 }
 
-.pigeon-mugshot[data-mood='overdrive'] {
+.pigeon-mugshot[data-mood='rush'] {
   border-color: #ffd32a;
-  box-shadow: 0 3px 0 #090807, 0 0 12px rgba(255, 211, 42, 0.45);
+  box-shadow: 0 3px 0 #090807, 0 0 12px rgba(255, 211, 42, 0.52);
 }
 
-.pigeon-mugshot[data-mood='smirk'] {
+.pigeon-mugshot[data-mood='charging'] {
+  border-color: #ffd32a;
+  box-shadow: 0 3px 0 #090807, 0 0 10px rgba(255, 211, 42, 0.35);
+}
+
+.pigeon-mugshot[data-mood='firing'] {
+  transform: scale(0.96);
+}
+
+.pigeon-mugshot[data-mood='smug'] {
   border-color: #34d399;
   transform: scale(1.06);
+}
+
+.pigeon-mugshot[data-mood='airborne'] {
+  border-color: #38bdf8;
 }
 
 .pigeon-mugshot[data-mood='hurt'] {
@@ -194,8 +274,12 @@ const PIGEONS_HUD_STYLE = `
   transform: translate(-2px, 2px) scale(0.95);
 }
 
-.pigeon-mugshot[data-mood='critical'] {
+.pigeon-mugshot[data-mood='low_hp'] {
   border-color: #f97316;
+}
+
+.pigeon-mugshot[data-mood='boss'] {
+  border-color: #dc2626;
 }
 
 /* Compact Krunker-style 4-Tick Crosshair with subtle soft outline */
@@ -1109,6 +1193,7 @@ export interface HUDMenuCallbacks {
   onPlaySurvival: () => void;
   onPlayClassic: () => void;
   onSkipWarmup?: () => void;
+  onPause?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onRetryCheckpoint?: () => void;
@@ -1134,10 +1219,14 @@ export class HUD {
   private mugshotMood: MugshotMood = 'idle';
   private mugshotLook: MugshotLook = 0;
   private mugshotBlink: boolean = false;
-  private mugshotOverrideMood: MugshotMood | null = null;
+  private mugshotOverrideMood: 'hurt' | 'smug' | 'firing' | null = null;
   private mugshotOverrideTimeoutId: number | null = null;
   private mugshotIdleIntervalId: number | null = null;
   private mugshotIsRush: boolean = false;
+  private mugshotIsCharging: boolean = false;
+  private mugshotIsAirborne: boolean = false;
+  private mugshotIsBossActive: boolean = false;
+  private lastRenderedMugshotKey: string = '';
   private feathersContainer: HTMLElement;
   private featherCountEl: HTMLElement | null;
   private scoreEl: HTMLElement;
@@ -1225,12 +1314,9 @@ export class HUD {
   private crosshairCurrentGap: number = 6;
   private crosshairFlashTimeoutId: number | null = null;
   private goldLockRing: HTMLElement | null;
-  private fizzArcFill: SVGPathElement | null;
-  private fizzArcSegs: SVGPathElement | null;
-  private glideArcGroup: SVGGElement | null;
-  private glideArcFill: SVGPathElement | null;
   private focusArcGroup: SVGGElement | null;
   private focusArcFill: SVGPathElement | null;
+  private pointerLockHintEl: HTMLElement | null;
   private perkDraftBannerEl: HTMLElement | null;
   private perkDraftCardsEl: HTMLElement | null;
   private perkSwapPromptEl: HTMLElement | null;
@@ -1271,6 +1357,7 @@ export class HUD {
   private touchSlideBtn: HTMLButtonElement | null;
   private touchShivBtn: HTMLButtonElement | null;
   private touchSwapBtn: HTMLButtonElement | null;
+  private touchPauseBtn: HTMLButtonElement | null;
 
   private killTimeoutId: number | null = null;
   private hitmarkerTimeoutId: number | null = null;
@@ -1375,15 +1462,13 @@ export class HUD {
     this.quickShivPillEl = document.getElementById('quick-shiv-pill');
 
     this.crosshairDot = document.getElementById('crosshair-dot')!;
+    this.isTouchDevice = this.detectTouchDevice();
     this.mountDynamicCrosshairTicks();
     this.mountSpeedMotionBlur();
     this.goldLockRing = document.getElementById('gold-lock-ring');
-    this.fizzArcFill = document.getElementById('fizz-arc-fill') as SVGPathElement | null;
-    this.fizzArcSegs = document.getElementById('fizz-arc-segs') as SVGPathElement | null;
-    this.glideArcGroup = document.getElementById('glide-arc-group') as SVGGElement | null;
-    this.glideArcFill = document.getElementById('glide-arc-fill') as SVGPathElement | null;
     this.focusArcGroup = document.getElementById('focus-arc-group') as SVGGElement | null;
     this.focusArcFill = document.getElementById('focus-arc-fill') as SVGPathElement | null;
+    this.pointerLockHintEl = document.getElementById('pointer-lock-hint');
     this.perkDraftBannerEl = document.getElementById('perk-draft-banner');
     this.perkDraftCardsEl = document.getElementById('perk-draft-cards');
     this.perkSwapPromptEl = document.getElementById('perk-swap-prompt');
@@ -1417,8 +1502,8 @@ export class HUD {
     this.touchSlideBtn = document.getElementById('touch-btn-slide') as HTMLButtonElement | null;
     this.touchShivBtn = document.getElementById('touch-btn-shiv') as HTMLButtonElement | null;
     this.touchSwapBtn = document.getElementById('touch-btn-swap') as HTMLButtonElement | null;
+    this.touchPauseBtn = document.getElementById('touch-btn-pause') as HTMLButtonElement | null;
 
-    this.isTouchDevice = this.detectTouchDevice();
     this.initPigeonsHudElements();
     this.initTouchDeviceWatchers();
     this.initClickIsolation();
@@ -1687,14 +1772,22 @@ export class HUD {
       const mql = window.matchMedia('(pointer: coarse)');
       const onChange = () => {
         this.isTouchDevice = this.detectTouchDevice();
+        if (this.corkRailBadgeEl) {
+          this.corkRailBadgeEl.textContent = this.isTouchDevice ? 'HOLD RAIL' : 'RMB RAIL';
+        }
         this.updateTouchControlsVisibility(this.currentScreen === 'playing');
+        this.updatePointerLockHint();
       };
       mql.addEventListener?.('change', onChange);
     }
     if (!this.isTouchDevice) {
       const onFirstTouch = () => {
         this.isTouchDevice = true;
+        if (this.corkRailBadgeEl) {
+          this.corkRailBadgeEl.textContent = 'HOLD RAIL';
+        }
         this.updateTouchControlsVisibility(this.currentScreen === 'playing');
+        this.updatePointerLockHint();
       };
       window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
     }
@@ -1752,6 +1845,7 @@ export class HUD {
     this.hudOverlay.dataset.active = String(isPlaying);
     this.hudOverlay.dataset.pointerLocked = String(pointerLocked);
     this.updateTouchControlsVisibility(isPlaying);
+    this.updatePointerLockHint();
     if (!isPlaying) {
       this.rushVignette.classList.remove('active');
       this.updateInfraredVisor(false);
@@ -1767,6 +1861,22 @@ export class HUD {
         this.goldProcFlashEl.classList.remove('show');
       }
     }
+  }
+
+  public setMultiplayerMode(active: boolean): void {
+    this.hudOverlay.dataset.multiplayer = String(active);
+  }
+
+  private updatePointerLockHint(): void {
+    if (!this.pointerLockHintEl) return;
+    const pointerLocked = this.hudOverlay.dataset.pointerLocked === 'true';
+    const shouldShow =
+      this.currentScreen === 'playing' &&
+      !this.isTouchDevice &&
+      !pointerLocked &&
+      !this.isPerkDraftVisible() &&
+      !this.isBossRewardVisible();
+    this.pointerLockHintEl.hidden = !shouldShow;
   }
 
   public setActive(active: boolean, pointerLocked: boolean = active): void {
@@ -2252,7 +2362,9 @@ export class HUD {
       this.styleBadgeEl.className = `style-badge rank-${Math.min(5, Math.max(1, multiplier))}`;
     }
     if (this.styleRankEl) {
-      this.styleRankEl.textContent = rankLabel;
+      const showRank = multiplier > 1 && rankLabel !== 'STRADA';
+      this.styleRankEl.hidden = !showRank;
+      this.styleRankEl.textContent = showRank ? rankLabel : '';
     }
     if (this.styleHeatFill) {
       const pct = Math.max(0, Math.min(100, heatRatio * 100));
@@ -2280,7 +2392,7 @@ export class HUD {
     isCharging: boolean,
     isRush: boolean,
     rushRemaining: number,
-    rushDuration: number,
+    _rushDuration: number,
     wingGlideRatio: number,
     isGrounded: boolean,
     isGoldLock: boolean,
@@ -2299,8 +2411,9 @@ export class HUD {
       ? Math.max(0, rushRemaining).toFixed(2)
       : '0.00';
 
-    if (this.mugshotIsRush !== isRush) {
+    if (this.mugshotIsRush !== isRush || this.mugshotIsCharging !== isCharging) {
       this.mugshotIsRush = isRush;
+      this.mugshotIsCharging = isCharging;
       this.refreshPigeonMugshot();
     }
 
@@ -2323,46 +2436,7 @@ export class HUD {
       this.goldLockRing.classList.toggle('locked', isGoldLock && !isRush);
     }
 
-    // Left Bracket: Fizz Pressure / Railgun Charge / Overdrive timer
-    if (this.fizzArcFill) {
-      let frac = Math.max(0, Math.min(1, fizzPressure / 100));
-      let color = '#34d399';
-      let showSegs = true;
-
-      if (isRush) {
-        frac = Math.max(0, Math.min(1, rushRemaining / Math.max(0.01, rushDuration)));
-        color = '#f97316';
-        showSegs = false;
-      } else if (isCharging) {
-        frac = Math.max(0.05, Math.min(1, railgunCharge));
-        color =
-          railgunCharge >= 0.99
-            ? '#fff066'
-            : railgunCharge >= GameConfig.combat.railgunMinCharge
-              ? '#ffd32a'
-              : '#fbbf24';
-        showSegs = false;
-      } else if (frac <= 0.26) {
-        color = '#f97316';
-      }
-
-      const offset = (ARC_LEN * (1 - frac)).toFixed(2);
-      this.fizzArcFill.style.strokeDashoffset = offset;
-      this.fizzArcFill.setAttribute('stroke', color);
-      if (this.fizzArcSegs) {
-        this.fizzArcSegs.style.opacity = showSegs ? '1' : '0';
-      }
-    }
-
-    // Right Bracket: Wing-Glide Stamina (invisible on ground when full)
-    if (this.glideArcGroup && this.glideArcFill) {
-      const clampedGlide = Math.max(0, Math.min(1, wingGlideRatio));
-      const showGlide = !isGrounded || clampedGlide < 0.98;
-      this.glideArcGroup.style.opacity = showGlide ? '1' : '0';
-      this.glideArcFill.style.strokeDashoffset = (ARC_LEN * (1 - clampedGlide)).toFixed(2);
-    }
-
-    // Bottom Inner Arc: Focus Slow-Mo Gauge
+    // Bottom Inner Arc: Focus Slow-Mo Gauge (offset cleanly below crosshair-stamina-bar)
     if (this.focusArcGroup && this.focusArcFill) {
       const clampedFocus = Math.max(0, Math.min(1, focusSlowMoRatio));
       const showFocus = isInfraredActive || clampedFocus < 0.98;
@@ -2457,7 +2531,6 @@ export class HUD {
   }
 
   public showKillNotification(text: string, kind?: KillSource): void {
-    this.triggerMugshotMood('smirk', 850);
     if (this.killTimeoutId !== null) {
       window.clearTimeout(this.killTimeoutId);
     }
@@ -2469,6 +2542,14 @@ export class HUD {
         : /toothpick|shiv/i.test(text)
           ? 'toothpick'
           : 'direct');
+
+    if (
+      resolvedKind === 'ricochet' ||
+      resolvedKind === 'railgun' ||
+      resolvedKind === 'parry'
+    ) {
+      this.triggerMugshotMood('smug', 1800);
+    }
 
     this.killCount += 1;
     if (resolvedKind === 'ricochet' || resolvedKind === 'railgun') {
@@ -2804,12 +2885,14 @@ export class HUD {
       this.bindTouchActionButton(
         this.touchFireBtn,
         (inp) => inp.setVirtualFire(true),
-        (inp) => inp.setVirtualFire(false)
+        (inp) => inp.setVirtualFire(false),
+        true
       ),
       this.bindTouchActionButton(
         this.touchRailgunBtn,
         (inp) => inp.setVirtualRailgun(true),
-        (inp) => inp.setVirtualRailgun(false)
+        (inp) => inp.setVirtualRailgun(false),
+        true
       ),
       this.bindTouchActionButton(
         this.touchJumpBtn,
@@ -2843,6 +2926,28 @@ export class HUD {
       )
     );
 
+    if (this.touchPauseBtn) {
+      const triggerPause = () => {
+        if (this.currentScreen === 'playing') {
+          this.resetTouchState();
+          this.callbacks?.onPause?.();
+        }
+      };
+      this.touchPauseBtn.addEventListener(
+        'touchend',
+        (e: TouchEvent) => {
+          if (e.cancelable) e.preventDefault();
+          e.stopPropagation();
+          triggerPause();
+        },
+        { passive: false }
+      );
+      this.touchPauseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerPause();
+      });
+    }
+
     window.addEventListener('blur', () => this.resetTouchState());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -2861,10 +2966,8 @@ export class HUD {
 
   private ensureTouchInputActive(input: InputManager): void {
     if (this.currentScreen === 'playing' && !input.isActive()) {
+      input.enableTouchMode();
       input.setTouchGameplayActive(true);
-      if (!input.isActive()) {
-        input.setFallbackActive(true);
-      }
     }
   }
 
@@ -3049,10 +3152,13 @@ export class HUD {
   private bindTouchActionButton(
     btn: HTMLButtonElement | null,
     onPress: (input: InputManager) => void,
-    onRelease: (input: InputManager) => void
+    onRelease: (input: InputManager) => void,
+    forwardLookToAim: boolean = false
   ): () => void {
     if (!btn) return () => {};
     let activeTouchId: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
 
     const release = () => {
       if (activeTouchId === null) return;
@@ -3069,7 +3175,10 @@ export class HUD {
         if (e.cancelable) e.preventDefault();
         e.stopPropagation();
         if (activeTouchId !== null || e.changedTouches.length === 0) return;
-        activeTouchId = e.changedTouches[0].identifier;
+        const touch = e.changedTouches[0];
+        activeTouchId = touch.identifier;
+        lastX = touch.clientX;
+        lastY = touch.clientY;
         btn.classList.add('is-pressed');
         if (this.touchInput) {
           this.ensureTouchInputActive(this.touchInput);
@@ -3084,6 +3193,15 @@ export class HUD {
       (e: TouchEvent) => {
         if (e.cancelable) e.preventDefault();
         e.stopPropagation();
+        if (!forwardLookToAim || activeTouchId === null || !this.touchInput) return;
+        const touch = this.findTouchById(e.changedTouches, activeTouchId);
+        if (!touch) return;
+        const rawDx = (touch.clientX - lastX) * TOUCH_AIM_LOOK_SCALE;
+        const rawDy = (touch.clientY - lastY) * TOUCH_AIM_LOOK_SCALE;
+        lastX = touch.clientX;
+        lastY = touch.clientY;
+        if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy)) return;
+        this.touchInput.addTouchLookDelta(rawDx, rawDy);
       },
       { passive: false }
     );
@@ -3221,6 +3339,16 @@ export class HUD {
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-pressed', String(isActive));
     });
+
+    if (this.freshRunBtn) {
+      const worldLabel =
+        selectedWorld === 'paris'
+          ? 'PARIS'
+          : selectedWorld === 'newyork'
+            ? 'NEW YORK'
+            : 'VENICE';
+      this.freshRunBtn.textContent = `FRESH RUN (${worldLabel}) [R]`;
+    }
   }
 
   public showGoldProcFlash(perkBadge: string): void {
@@ -3348,6 +3476,7 @@ export class HUD {
     if (!visible || !data) {
       this.bossRewardOverlayEl.hidden = true;
       this.bossRewardOverlayEl.classList.remove('is-entering');
+      this.updatePointerLockHint();
       return;
     }
 
@@ -3400,6 +3529,7 @@ export class HUD {
     this.bossRewardOverlayEl.classList.remove('is-entering');
     void this.bossRewardOverlayEl.offsetWidth;
     this.bossRewardOverlayEl.classList.add('is-entering');
+    this.updatePointerLockHint();
   }
 
   public updateBossRewardProgress(ratio: number): void {
@@ -3663,6 +3793,7 @@ export class HUD {
     this.renderOwnedPerksStrip(resolvedEquipped);
     this.updatePerkSlots(resolvedEquipped);
     this.perkDraftBannerEl.hidden = false;
+    this.updatePointerLockHint();
   }
 
   public showPerkSwapSelector(
@@ -3700,6 +3831,7 @@ export class HUD {
     this.renderOwnedPerksStrip(equipped, onConfirmSlot);
     this.updatePerkSlots(equipped);
     this.perkDraftBannerEl.hidden = false;
+    this.updatePointerLockHint();
   }
 
   private renderOwnedPerksStrip(
@@ -3772,6 +3904,7 @@ export class HUD {
       this.perkOwnedStripEl.replaceChildren();
       this.perkOwnedStripEl.hidden = true;
     }
+    this.updatePointerLockHint();
   }
 
   public isPerkDraftVisible(): boolean {
@@ -3810,7 +3943,7 @@ export class HUD {
     this.hudOverlay.dataset.kills = '0';
     this.updateInfraredVisor(false);
     if (this.bankCounterEl) {
-      this.bankCounterEl.textContent = '0 BANK';
+      this.bankCounterEl.textContent = '';
       this.bankCounterEl.hidden = true;
     }
     this.updateScore(0);
@@ -3824,7 +3957,11 @@ export class HUD {
     this.updateFeathers(defaultMaxFeathers, defaultMaxFeathers);
     this.updateWeaponStance('popgun', true);
     this.mugshotIsRush = false;
+    this.mugshotIsCharging = false;
+    this.mugshotIsAirborne = false;
+    this.mugshotIsBossActive = false;
     this.mugshotOverrideMood = null;
+    this.lastRenderedMugshotKey = '';
     this.refreshPigeonMugshot();
   }
 
@@ -3864,7 +4001,16 @@ export class HUD {
     }
   }
 
-  private triggerMugshotMood(mood: MugshotMood, durationMs: number): void {
+  public triggerMugshotMood(
+    mood: 'hurt' | 'smug' | 'firing',
+    durationMs: number = 340
+  ): void {
+    if (this.mugshotOverrideMood === 'hurt' && mood !== 'hurt') {
+      return;
+    }
+    if (this.mugshotOverrideMood === 'smug' && mood === 'firing') {
+      return;
+    }
     if (this.mugshotOverrideTimeoutId !== null) {
       window.clearTimeout(this.mugshotOverrideTimeoutId);
     }
@@ -3877,21 +4023,64 @@ export class HUD {
     }, durationMs);
   }
 
+  public setMugshotState(state: {
+    isRush?: boolean;
+    isCharging?: boolean;
+    isAirborne?: boolean;
+    isBossActive?: boolean;
+  }): void {
+    let changed = false;
+    if (state.isRush !== undefined && state.isRush !== this.mugshotIsRush) {
+      this.mugshotIsRush = state.isRush;
+      changed = true;
+    }
+    if (state.isCharging !== undefined && state.isCharging !== this.mugshotIsCharging) {
+      this.mugshotIsCharging = state.isCharging;
+      changed = true;
+    }
+    if (state.isAirborne !== undefined && state.isAirborne !== this.mugshotIsAirborne) {
+      this.mugshotIsAirborne = state.isAirborne;
+      changed = true;
+    }
+    if (state.isBossActive !== undefined && state.isBossActive !== this.mugshotIsBossActive) {
+      this.mugshotIsBossActive = state.isBossActive;
+      changed = true;
+    }
+    if (changed) {
+      this.refreshPigeonMugshot();
+    }
+  }
+
   private refreshPigeonMugshot(): void {
     if (!this.mugshotEl) return;
     const resolved: MugshotMood =
-      this.mugshotOverrideMood ??
-      (this.mugshotIsRush
-        ? 'overdrive'
-        : this.lastFeathers > 0 && this.lastFeathers <= 1
-          ? 'critical'
-          : 'idle');
+      this.mugshotOverrideMood === 'hurt'
+        ? 'hurt'
+        : this.mugshotIsRush
+          ? 'rush'
+          : this.mugshotIsCharging
+            ? 'charging'
+            : this.mugshotOverrideMood === 'smug'
+              ? 'smug'
+              : this.lastFeathers > 0 && this.lastFeathers <= 1
+                ? 'low_hp'
+                : this.mugshotOverrideMood === 'firing'
+                  ? 'firing'
+                  : this.mugshotIsAirborne
+                    ? 'airborne'
+                    : this.mugshotIsBossActive
+                      ? 'boss'
+                      : 'idle';
     this.mugshotMood = resolved;
     this.mugshotEl.dataset.mood = resolved;
+    const blinkFlag = resolved === 'idle' ? this.mugshotBlink : false;
+    const renderKey = `${resolved}|${this.mugshotLook}|${blinkFlag ? 1 : 0}`;
+    if (renderKey === this.lastRenderedMugshotKey) return;
+    this.lastRenderedMugshotKey = renderKey;
     this.mugshotEl.innerHTML = renderPigeonMugshotSvg(
       resolved,
       this.mugshotLook,
-      this.mugshotBlink
+      blinkFlag
     );
   }
 
@@ -3947,8 +4136,11 @@ export class HUD {
       strip.appendChild(tag);
       const railBadge = document.createElement('span');
       railBadge.className = 'cork-rail-badge';
-      railBadge.textContent = 'RMB RAIL';
+      railBadge.textContent = this.isTouchDevice ? 'HOLD RAIL' : 'RMB RAIL';
       strip.appendChild(railBadge);
+      if (this.weaponStanceHudEl) {
+        strip.appendChild(this.weaponStanceHudEl);
+      }
       this.corkStripEl = strip;
       this.corkTagEl = tag;
       this.corkRailBadgeEl = railBadge;

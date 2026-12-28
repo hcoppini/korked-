@@ -6,9 +6,11 @@ import {
 import { InputManager } from '../engine/input/InputManager.js';
 import { audioSynth } from '../engine/audio/AudioSynth.js';
 import { rewardedAdService } from '../engine/ads/RewardedAdService.js';
+import { pokiService } from '../engine/poki/PokiService.js';
 import {
   AlleyLevel,
   type FizzCoolerToy,
+  getHazardLaunchDir,
   getNearestDryBankPoint,
   shouldTriggerCanalDunk,
 } from './world/AlleyLevel.js';
@@ -31,6 +33,7 @@ import {
   type MpRoomSnapshot,
   type MpSpawnAssignment,
   type MpWardrobeSync,
+  type MpWeaponSlot,
   type PlumageId,
 } from '../shared/MultiplayerTypes.js';
 import { Player } from './entities/Player.js';
@@ -114,9 +117,8 @@ const WARDROBE_STORAGE_KEY = 'dove.wardrobe';
 const WARDROBE_LOADOUT_STORAGE_KEY = 'dove.wardrobe.v2';
 const META_STORAGE_KEY = 'dove.meta';
 const MP_NICKNAME_STORAGE_KEY = 'dove.mp.nickname';
+const WARMUP_DONE_STORAGE_KEY = 'corked.warmupDone';
 
-/** If real pointer lock has not engaged this long after click, fall back to unlocked play. */
-const POINTER_LOCK_FALLBACK_MS = 280;
 /** Simulation time-scale applied to the world (not player camera) during kill hit-stop. */
 const HIT_STOP_TIME_SCALE = 0.08;
 const MAX_PREVIEW_POOL = 10;
@@ -536,8 +538,11 @@ export class GameApp {
   private lastTime = 0;
   private dioramaAngle = 0.4;
   private canalWadeSplashTimer = 0;
-  private fallbackTimerId: number | null = null;
   private wasActive = false;
+  private wasChargingRailgun = false;
+  private railgunMinDingPlayed = false;
+  private railgunFullDingPlayed = false;
+  private lastDryFireSfxMs = -1;
   private lastFeathersShown = -1;
   private activeRagdolls: Array<{
     group: THREE.Group;
@@ -617,12 +622,13 @@ export class GameApp {
   private waterFreezeCurrent = 0;
   private waterFreezeTarget = 0;
 
-  // Admin Mode cheat code ("adminhcoppini") — toggles immortality & debug wave/explore controls
-  private static readonly ADMIN_CHEAT_CODE = 'adminhcoppini';
+  // Admin Mode cheat code — toggles immortality & debug wave/explore controls (DEV only)
   private adminModeEnabled = false;
   private adminExploreMode = false;
   private adminCodeBuffer = '';
   private readonly handleAdminCodeKeyDown = (e: KeyboardEvent): void => {
+    if (!import.meta.env.DEV) return;
+    const adminCheatCode = 'adminhcoppini';
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (
       e.target instanceof HTMLInputElement ||
@@ -655,9 +661,9 @@ export class GameApp {
       return;
     }
     this.adminCodeBuffer = (this.adminCodeBuffer + e.key.toLowerCase()).slice(
-      -GameApp.ADMIN_CHEAT_CODE.length
+      -adminCheatCode.length
     );
-    if (this.adminCodeBuffer === GameApp.ADMIN_CHEAT_CODE) {
+    if (this.adminCodeBuffer === adminCheatCode) {
       this.adminCodeBuffer = '';
       this.adminModeEnabled = !this.adminModeEnabled;
       if (this.adminModeEnabled) {
@@ -726,6 +732,7 @@ export class GameApp {
   // Death cam state
   private deathCamElapsed = 0;
   private deathCamYaw = 0;
+  private isDisposed = false;
 
   // Scratch vectors & indicator objects for cinematics, Boss HUD, and water dry-bank hops
   private readonly _bossHudIndicator: BossHudIndicator = {
@@ -766,13 +773,16 @@ export class GameApp {
           this.hud.pulseCrosshairBloom(
             mode === 'railgun' || mode === 'archangel' ? 12 : 7
           );
+          this.hud.triggerMugshotMood('firing', 160);
           this.spawnPlayerCork(origin, dir, mode);
         },
         onToothpickStab: (origin, dir, isWhirlwind) => {
           this.hud.pulseCrosshairBloom(9);
+          this.hud.triggerMugshotMood('firing', 160);
           this.handleToothpickStab(origin, dir, isWhirlwind);
         },
         onRushStart: () => audioSynth.playRushStart(),
+        onRushEnd: () => audioSynth.playReload(),
       },
       events: {
         onJump: () => {
@@ -798,6 +808,11 @@ export class GameApp {
         },
         onLand: (impactSpeed) =>
           audioSynth.playLand(Math.min(1.5, impactSpeed / GameConfig.player.jumpForce)),
+        onStep: (isRush) => {
+          const footY = this.player.position.y - GameConfig.player.cameraHeight;
+          const inWater = this.currentWorldId === 'venice' && footY < -0.24;
+          audioSynth.playFootstep(isRush, inWater);
+        },
         onSlide: () => {
           audioSynth.playSlide();
           this.trySpawnBaguetteDecoy();
@@ -977,32 +992,48 @@ export class GameApp {
   private bindControls(container: HTMLElement): void {
     this.input.onLockChange((locked) => {
       if (locked) {
-        this.clearFallbackTimer();
-        this.input.setFallbackActive(false);
         audioSynth.unlock();
         if (this.screen === 'paused') {
           this.setScreen('playing');
         }
       } else {
-        this.input.setFallbackActive(false);
-        if (this.screen === 'playing' && !this.isGameOver) {
+        if (
+          this.screen === 'playing' &&
+          !this.isGameOver &&
+          !this.isAwaitingPerkPick &&
+          !this.hud.isPerkDraftVisible()
+        ) {
           this.setScreen('paused');
         }
       }
       this.syncActiveState();
     });
 
-    // Clicking canvas while paused resumes play
+    // Clicking canvas while paused resumes play, or retries pointer lock if unlocked during active play
     container.addEventListener('click', () => {
       if (this.screen === 'paused') {
         this.enterGame();
+      } else if (
+        this.screen === 'playing' &&
+        !this.isGameOver &&
+        !this.isAwaitingPerkPick &&
+        !this.hud.isPerkDraftVisible() &&
+        !this.input.isTouchDevice() &&
+        !this.input.isPointerLocked()
+      ) {
+        audioSynth.unlock();
+        this.input.requestLock();
       }
     });
 
     // Ghostrunner 0.2s Instant Restart on R or LMB (when ad revive is unavailable)
     this.input.onKeyAction('KeyR', () => {
-      if (this.screen === 'dead' && !rewardedAdService.isAdInProgress()) {
-        this.instantRestart(
+      if (
+        this.screen === 'dead' &&
+        !rewardedAdService.isAdInProgress() &&
+        !pokiService.isCommercialBreakInProgress()
+      ) {
+        void this.retryOrRestartWithAd(
           this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
         );
       }
@@ -1035,11 +1066,55 @@ export class GameApp {
         button === 0 &&
         this.screen === 'dead' &&
         !rewardedAdService.isAdInProgress() &&
-        (this.reviveUsedThisRun || this.gameMode !== 'survival')
+        !pokiService.isCommercialBreakInProgress() &&
+        (this.reviveUsedThisRun ||
+          this.gameMode !== 'survival' ||
+          !this.isAdReviveAvailable())
       ) {
-        this.instantRestart(
+        void this.retryOrRestartWithAd(
           this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
         );
+        return;
+      }
+
+      // Dry-fire / low-fizz trigger click feedback during active gameplay
+      if (
+        this.screen === 'playing' &&
+        !this.isGameOver &&
+        !this.isAwaitingPerkPick &&
+        !this.hud.isPerkDraftVisible() &&
+        !this.introFlyInActive &&
+        !this.worldTransitionActive &&
+        !this.bossIntroActive &&
+        !this.bossRewardActive &&
+        this.input.isActive()
+      ) {
+        const nowMs = performance.now();
+        if (this.lastDryFireSfxMs < 0 || nowMs - this.lastDryFireSfxMs >= 140) {
+          let shouldDryClick = false;
+          if (button === 0 && this.player.weaponSlot !== 'shiv' && !this.player.isRushActive) {
+            if (this.gameMode === 'classic') {
+              shouldDryClick = !this.player.hasCork;
+            } else {
+              shouldDryClick =
+                !this.player.isChargingRailgun &&
+                this.player.bottomlessFizzTimer <= 0 &&
+                this.player.fizzPressure <= 0;
+            }
+          } else if (
+            button === 2 &&
+            this.gameMode === 'survival' &&
+            !this.player.isRushActive &&
+            this.player.bottomlessFizzTimer <= 0 &&
+            this.player.fizzPressure < GameConfig.combat.railgunFizzCost
+          ) {
+            shouldDryClick = true;
+          }
+          if (shouldDryClick) {
+            this.lastDryFireSfxMs = nowMs;
+            audioSynth.playDryFire();
+          }
+        }
       }
     });
 
@@ -1093,7 +1168,9 @@ export class GameApp {
           this.cancelPerkSwap();
           return;
         }
-        this.input.setFallbackActive(false);
+        if (this.isAwaitingPerkPick || this.hud.isPerkDraftVisible()) {
+          return;
+        }
         if (this.input.isPointerLocked() && typeof document.exitPointerLock === 'function') {
           try {
             document.exitPointerLock();
@@ -1168,7 +1245,10 @@ export class GameApp {
       }
     });
 
-    window.addEventListener('keydown', this.handleAdminCodeKeyDown);
+    if (import.meta.env.DEV) {
+      window.addEventListener('keydown', this.handleAdminCodeKeyDown);
+    }
+    document.addEventListener('click', this.handleUiButtonClick);
 
     const toggleMute = () => {
       const muted = audioSynth.toggleMute();
@@ -1214,20 +1294,31 @@ export class GameApp {
     this.hud.bindMenuActions(
       {
         onPlaySurvival: () => this.startNewRun('survival'),
-        onPlayClassic: () => this.openMultiplayerBrowser(),
+        onPlayClassic: () => this.startQuickPlayMultiplayer(),
         onSkipWarmup: () => this.skipWarmupToWave1(),
+        onPause: () => {
+          if (this.screen === 'playing' && !this.isGameOver) {
+            if (this.isAwaitingPerkPick || this.hud.isPerkDraftVisible()) return;
+            this.releasePointerLockSafe();
+            this.setScreen('paused');
+            this.syncActiveState();
+          }
+        },
         onResume: () => this.enterGame(),
-        onRestart: () =>
-          this.instantRestart(
+        onRestart: () => {
+          void this.retryOrRestartWithAd(
             this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
-          ),
+          );
+        },
         onWatchAdRevive: () => {
           void this.triggerAdRevive();
         },
         onSelectWorldShortcut: (worldId) => this.selectStartWorld(worldId),
         onSelectPerk: (index) => this.selectPerk(index),
         onSwapPerkSlot: (slotIndex) => this.confirmPerkSwap(slotIndex),
-        onQuitToTitle: () => this.quitToTitle(),
+        onQuitToTitle: () => {
+          void this.quitToTitleWithAd();
+        },
         onFovChange: (fov) => {
           this.player.setBaseFov(fov);
           if (this.screen === 'title') {
@@ -1289,6 +1380,8 @@ export class GameApp {
 
     this.mpUI = new MultiplayerUI(
       {
+        onQuickPlay: () => this.startQuickPlayMultiplayer(),
+        onOpenRooms: () => this.openMultiplayerBrowser(),
         onCloseBrowser: () => this.closeMultiplayerBrowser(),
         onNicknameChange: (name) => {
           this.mpNickname = name;
@@ -1302,10 +1395,12 @@ export class GameApp {
         onLeaveRoom: () => {
           this.mpController.leaveRoom();
           this.isMultiplayerSession = false;
+          this.hud.setMultiplayerMode(false);
+          this.player.setAllowSlowMo(true);
           this.clearMpRemoteCorks();
           this.mpUI.showBrowser();
           this.setScreen('mp_browser');
-          this.mpController.requestRoomList();
+          this.mpController.connect(this.mpNickname, this.getMpWardrobeSync());
         },
         onUpdateConfig: (patch) => this.mpController.updateRoomConfig(patch),
         onSwitchTeam: () => this.mpController.switchTeam(),
@@ -1372,6 +1467,7 @@ export class GameApp {
       },
       onKicked: (reason) => {
         this.isMultiplayerSession = false;
+        this.hud.setMultiplayerMode(false);
         this.clearMpRemoteCorks();
         this.releasePointerLockSafe();
         this.mpUI.showBrowser();
@@ -1387,7 +1483,7 @@ export class GameApp {
         this.mpUI.showBanner(
           `${MP_MODE_META[room.config.mode].label} // ${room.config.name.toUpperCase()}`,
           String(seconds),
-          'CLASSIC 1-CHAMBER PVP — GET READY'
+          '100 HP REBOUND ARENA — GET READY'
         );
       },
       onRoundStart: (roundNumber, localSpawn, room) => {
@@ -1400,9 +1496,12 @@ export class GameApp {
         this.mpUI.showBanner(
           isRoundBased ? `ROUND ${roundNumber}` : MP_MODE_META[room.config.mode].label,
           'UNCORK!',
-          '1 CORK IN THE CHAMBER — BANK SHOTS & SHIV OVERDRIVE',
-          1100
+          'POPGUN, RMB RAILGUN & QUICK-SHIV — BANK SHOTS 1-TAP!',
+          1200
         );
+        if (this.screen === 'playing' && !this.isGameOver) {
+          pokiService.gameplayStart();
+        }
         audioSynth.playWaveStart();
       },
       onLocalSpawn: (spawn) => {
@@ -1410,10 +1509,22 @@ export class GameApp {
         this.mpUI.hideBanner();
       },
       onRemoteFire: (ev) => {
-        this.spawnRemoteVisualCork(ev.x, ev.y, ev.z, ev.dx, ev.dy, ev.dz);
+        this.spawnRemoteVisualCork(
+          ev.x,
+          ev.y,
+          ev.z,
+          ev.dx,
+          ev.dy,
+          ev.dz,
+          ev.weaponSlot,
+          ev.speed
+        );
       },
       onRemoteStab: (ev) => {
-        audioSynth.playToothpickStab();
+        const sp = audioSynth.computeSpatial({ x: ev.x, y: ev.y, z: ev.z });
+        if (sp.gain > 0.004) {
+          audioSynth.playToothpickStab(sp.gain, sp.pan);
+        }
         this.particles.emitFeatherBurst(new THREE.Vector3(ev.x, ev.y, ev.z), 6, 0xf5cd79);
       },
       onDamageEvent: (ev) => {
@@ -1428,6 +1539,7 @@ export class GameApp {
       },
       onLocalHpChange: (hp, maxHp) => {
         if (!this.isMultiplayerSession) return;
+        this.mpUI.setLocalHp(hp, maxHp);
         const maxDisplay = 3;
         const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
         this.player.feathers = hp > 0 ? Math.max(1, Math.ceil(ratio * maxDisplay)) : 0;
@@ -1443,19 +1555,29 @@ export class GameApp {
           this.mpUI.formatKillTags(ev) ||
           (ev.source === 'ricochet'
             ? `BANK SHOT (${ev.bounceCount}x)`
-            : ev.source === 'toothpick'
-              ? 'SHIV'
-              : 'CORK');
+            : ev.source === 'railgun'
+              ? 'RAILGUN'
+              : ev.source === 'toothpick'
+                ? 'SHIV'
+                : 'POPGUN');
         this.hud.showKillNotification(
           `${ev.killerName} [${tag}] ${ev.victimName}`,
           ev.source === 'ricochet' ? 'ricochet' : ev.source === 'toothpick' ? 'toothpick' : 'direct'
         );
 
         if (ev.killerId === localId) {
-          // Classic 1-Chamber: instant cork reload on kill!
-          this.player.reloadInstant();
-          this.hud.showHitmarker(ev.source === 'ricochet' ? 'bank_kill' : 'kill');
-          audioSynth.playKillChime(ev.source === 'ricochet');
+          this.player.refundFizz(50);
+          if (!this.player.hasCork) {
+            this.player.reloadInstant();
+          }
+          this.hud.showHitmarker(
+            ev.source === 'ricochet' || ev.source === 'railgun' ? 'bank_kill' : 'kill'
+          );
+          audioSynth.playKillChime(ev.source === 'ricochet' || ev.source === 'railgun');
+          if (ev.streakLabel) {
+            this.showStatusBanner(ev.streakLabel, 1500);
+            audioSynth.playGoldUpgradeProc();
+          }
         } else if (ev.victimId === localId) {
           audioSynth.playPlayerHurt();
           this.hud.flashDamage();
@@ -1463,7 +1585,7 @@ export class GameApp {
           this.mpUI.showBanner(
             `PLUCKED BY ${ev.killerName.toUpperCase()}`,
             isRoundBased ? 'SPECTATING' : 'RESPAWNING...',
-            isRoundBased ? 'NEXT ROUND STARTS SOON' : 'BACK IN 2 SECONDS'
+            isRoundBased ? 'NEXT ROUND STARTS SOON' : 'BACK IN ~2 SECONDS'
           );
         }
       },
@@ -1477,6 +1599,7 @@ export class GameApp {
         );
       },
       onMatchEnd: (_winnerTeam, winnerLabel, room) => {
+        pokiService.gameplayStop();
         this.releasePointerLockSafe();
         this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
         this.mpUI.showMatchEnd(room, winnerLabel, this.mpController.getLocalPlayerId());
@@ -1492,6 +1615,52 @@ export class GameApp {
     window.addEventListener('keydown', this.handleScoreboardKeyDown);
     window.addEventListener('keyup', this.handleScoreboardKeyUp);
     window.addEventListener('blur', this.handleScoreboardBlur);
+  }
+
+  private readonly handleUiButtonClick = (e: MouseEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const btn = target.closest('button, .perk-card, .wardrobe-item, .mp-room-row');
+    if (!btn) return;
+    if ((btn as HTMLButtonElement).disabled) return;
+    audioSynth.unlock();
+    audioSynth.playUiClick();
+  };
+
+  private resetRailgunChargeAudioState(): void {
+    this.wasChargingRailgun = false;
+    this.railgunMinDingPlayed = false;
+    this.railgunFullDingPlayed = false;
+  }
+
+  private updateRailgunChargeAudio(): void {
+    const isCharging =
+      this.screen === 'playing' &&
+      !this.isGameOver &&
+      !this.isAwaitingPerkPick &&
+      this.player.isChargingRailgun;
+
+    if (isCharging) {
+      if (!this.wasChargingRailgun) {
+        this.wasChargingRailgun = true;
+        this.railgunMinDingPlayed = false;
+        this.railgunFullDingPlayed = false;
+        audioSynth.startRailgunCharge();
+      }
+      const charge = this.player.railgunCharge;
+      audioSynth.updateRailgunCharge(charge);
+      if (!this.railgunMinDingPlayed && charge >= GameConfig.combat.railgunMinCharge) {
+        this.railgunMinDingPlayed = true;
+        audioSynth.playRailgunReady(false);
+      }
+      if (!this.railgunFullDingPlayed && charge >= 0.995) {
+        this.railgunFullDingPlayed = true;
+        audioSynth.playRailgunReady(true);
+      }
+    } else if (this.wasChargingRailgun) {
+      this.resetRailgunChargeAudioState();
+      audioSynth.stopRailgunCharge();
+    }
   }
 
   private readonly handleScoreboardKeyDown = (e: KeyboardEvent): void => {
@@ -1554,7 +1723,22 @@ export class GameApp {
   private setScreen(next: GameScreen): void {
     this.screen = next;
     this.syncPlayerModelVisibility();
+    if (
+      next === 'playing' &&
+      !this.isGameOver &&
+      !this.isAwaitingPerkPick &&
+      !this.hud.isPerkDraftVisible()
+    ) {
+      pokiService.gameplayStart();
+    } else {
+      pokiService.gameplayStop();
+    }
     if (next !== 'playing') {
+      audioSynth.stopRailgunCharge();
+      this.resetRailgunChargeAudioState();
+      if (next === 'paused' || next === 'title' || next === 'dead') {
+        audioSynth.stopAmbience();
+      }
       if (this.input.isTouchDevice()) {
         this.input.setTouchGameplayActive(false);
       }
@@ -1614,10 +1798,21 @@ export class GameApp {
 
   private startNewRun(mode: GameMode): void {
     this.gameMode = mode;
+    this.isMultiplayerSession = false;
+    this.hud.setMultiplayerMode(false);
     this.player.setGameMode(mode);
+    this.player.setAllowSlowMo(true);
     this.level.setDioramaVisible(false);
+    const shouldStartWarmup =
+      mode === 'survival' &&
+      this.selectedStartWorld === 'venice' &&
+      !this.readStorage(WARMUP_DONE_STORAGE_KEY);
     this.instantRestart(
-      mode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
+      shouldStartWarmup
+        ? 0
+        : mode === 'survival'
+          ? this.getStartWaveForWorld(this.selectedStartWorld)
+          : 1
     );
     this.startIntroFlyIn();
   }
@@ -1629,11 +1824,11 @@ export class GameApp {
       this.clearMpRemoteCorks();
       this.mpUI.hideAll();
     }
+    this.hud.setMultiplayerMode(false);
+    this.player.setAllowSlowMo(true);
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
-    this.clearFallbackTimer();
-    this.input.setFallbackActive(false);
     if (this.input.isTouchDevice()) {
       this.input.setTouchGameplayActive(false);
     }
@@ -1666,6 +1861,12 @@ export class GameApp {
     };
   }
 
+  private startQuickPlayMultiplayer(): void {
+    audioSynth.unlock();
+    this.mpUI.setArchangelUnlocked(this.archangelBeaten || isBrokenHaloUnlocked());
+    this.mpController.quickPlay(this.mpNickname, this.getMpWardrobeSync());
+  }
+
   private openMultiplayerBrowser(): void {
     audioSynth.unlock();
     this.releasePointerLockSafe();
@@ -1678,6 +1879,8 @@ export class GameApp {
   private closeMultiplayerBrowser(): void {
     this.mpController.leaveRoom();
     this.isMultiplayerSession = false;
+    this.hud.setMultiplayerMode(false);
+    this.player.setAllowSlowMo(true);
     this.clearMpRemoteCorks();
     this.mpUI.hideAll();
     this.setScreen('title');
@@ -1685,8 +1888,11 @@ export class GameApp {
 
   private enterMultiplayerMatch(mapId: MpMapId, room: MpRoomSnapshot): void {
     this.isMultiplayerSession = true;
-    this.gameMode = 'classic';
-    this.player.setGameMode('classic');
+    this.hud.setMultiplayerMode(true);
+    // CoD-Style MP Combat: snappy Fizz-Tank Popgun + Quick-Shiv + RMB Railgun (no 1-chamber lockout)
+    this.gameMode = 'survival';
+    this.player.setGameMode('survival');
+    this.player.setAllowSlowMo(false);
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
@@ -1704,10 +1910,20 @@ export class GameApp {
     this.applyWorldBlueprint(blueprint);
     this.level.setDioramaVisible(false);
     this.level.resetToys();
+    this.mpController.setLocalArenaWorld(
+      this.level.colliderSet.bankWalls,
+      this.level.spawnPoints,
+      this.level.colliderSet.hazardZones ?? []
+    );
     this.hud.updatePerkSlots([]);
     this.hud.updateBossHud(false);
+    this.player.selectWeaponSlot('popgun');
+    this.player.feathers = 3;
+    this.player.reloadInstant();
+    this.syncHudFeathers();
 
     this.mpUI.hideAll();
+    this.mpUI.setLocalHp(100, 100);
     this.mpUI.updateMatchHud(room, this.mpController.getLocalPlayerId());
     this.enterGame();
   }
@@ -1717,9 +1933,11 @@ export class GameApp {
     this.player.velocity.set(0, 0, 0);
     this.player.yaw = spawn.yaw;
     this.player.pitch = 0;
-    this.player.feathers = 1;
+    this.player.feathers = 3;
+    this.player.setGameMode('survival');
+    this.player.selectWeaponSlot('popgun');
     this.player.reloadInstant();
-    this.player.setGameMode('classic');
+    this.mpUI.setLocalHp(100, 100);
     this.syncHudFeathers();
   }
 
@@ -1729,11 +1947,20 @@ export class GameApp {
     z: number,
     dx: number,
     dy: number,
-    dz: number
+    dz: number,
+    weaponSlot?: MpWeaponSlot,
+    speed?: number
   ): void {
-    audioSynth.playCorkPop();
     const origin = new THREE.Vector3(x, y, z);
     const dir = new THREE.Vector3(dx, dy, dz).normalize();
+    const isRailgun = speed !== undefined && speed >= GameConfig.combat.railgunSpeed * 0.85;
+    const visualMode = isRailgun
+      ? 'railgun'
+      : weaponSlot === 'scatter'
+        ? 'scatter_pellet'
+        : weaponSlot === 'seltzer'
+          ? 'seltzer_burst'
+          : 'snap';
     const cork = new CorkProjectile(
       this.renderer.scene,
       origin,
@@ -1741,7 +1968,11 @@ export class GameApp {
       false,
       this.particles,
       undefined,
-      { mode: 'classic' }
+      {
+        mode: visualMode,
+        ...(speed !== undefined ? { speed } : {}),
+        listenerPosition: this.player.position,
+      }
     );
     this.mpRemoteCorks.push(cork);
   }
@@ -1780,29 +2011,14 @@ export class GameApp {
   private enterGame(): void {
     audioSynth.unlock();
     this.setScreen('playing');
+    audioSynth.startAmbience(this.currentWorldId);
     if (this.input.isTouchDevice()) {
-      this.clearFallbackTimer();
-      this.input.setFallbackActive(false);
       this.input.setTouchGameplayActive(true);
       this.syncActiveState();
       return;
     }
     this.input.requestLock();
-    this.clearFallbackTimer();
-    this.fallbackTimerId = window.setTimeout(() => {
-      this.fallbackTimerId = null;
-      if (!this.input.isPointerLocked() && this.screen === 'playing') {
-        this.input.setFallbackActive(true);
-        this.syncActiveState();
-      }
-    }, POINTER_LOCK_FALLBACK_MS);
-  }
-
-  private clearFallbackTimer(): void {
-    if (this.fallbackTimerId !== null) {
-      window.clearTimeout(this.fallbackTimerId);
-      this.fallbackTimerId = null;
-    }
+    this.syncActiveState();
   }
 
   private syncActiveState(): void {
@@ -1977,6 +2193,99 @@ export class GameApp {
       return new THREE.Vector3(21.9, 0.05, 21.9);
     }
     return new THREE.Vector3(0, 0.08, 22.0);
+  }
+
+  private handlePlayerHazards(): void {
+    const pHz = this.level.queryHazardAt(this.player.position);
+    const footY = this.player.position.y - GameConfig.player.cameraHeight;
+
+    if (pHz?.kind === 'ladder') {
+      const moveInput = this.input.getMoveAxes();
+      const climbingUp = moveInput.y > 0.1 || this.input.isKeyDown('Space');
+      if (climbingUp) {
+        this.player.velocity.y = 9.2;
+        if (this.player.position.y >= pHz.bounds.max.y - 0.55) {
+          this.player.velocity.y = Math.max(this.player.velocity.y, 5.2);
+        }
+      } else if (moveInput.y < -0.1) {
+        this.player.velocity.y = -6.5;
+      } else {
+        this.player.velocity.y = Math.max(this.player.velocity.y, -1.2);
+      }
+      return;
+    }
+
+    if (pHz?.kind === 'metro_updraft') {
+      this.player.applyUpwardLaunch(pHz.updraftVelY ?? 16.5);
+      const launchDir = getHazardLaunchDir(pHz);
+      if (launchDir) {
+        const horizBoost = pHz.pushForce ?? 13.0;
+        const proj =
+          this.player.velocity.x * launchDir.x + this.player.velocity.z * launchDir.z;
+        if (proj < horizBoost) {
+          const add = horizBoost - proj;
+          this.player.velocity.x += launchDir.x * add;
+          this.player.velocity.z += launchDir.z * add;
+        }
+      }
+      return;
+    }
+
+    if (pHz?.kind === 'canal_water' && this.player.position.y < 1.85) {
+      if (
+        this.player.applyCanalUpdraft(
+          GameConfig.arena.canalUpdraftPushX,
+          GameConfig.arena.canalUpdraftLiftY
+        )
+      ) {
+        this.particles.emitFeatherBurst(this.player.position, 10, 0x7dd3fc);
+      }
+      return;
+    }
+
+    const stuckAtDefaultFallbackOverAbyss =
+      pHz?.kind === 'rooftop_abyss' &&
+      Math.abs(this.player.position.x) < 0.75 &&
+      Math.abs(this.player.position.z - 2.5) < 0.75;
+
+    if (
+      (pHz?.kind === 'rooftop_abyss' && this.player.position.y < -1.2) ||
+      stuckAtDefaultFallbackOverAbyss ||
+      (footY < -4.0 && pHz?.kind !== 'canal_water')
+    ) {
+      this.rescuePlayerFromVoid();
+      if (!this.isMultiplayerSession && this.player.invulnTimer <= 0 && this.player.feathers > 1) {
+        this.damagePlayer(GameConfig.combat.directDamage, false, false);
+      }
+    }
+  }
+
+  private rescuePlayerFromVoid(): void {
+    const validSpawns: THREE.Vector3[] = [];
+    for (let i = 0; i < this.level.spawnPoints.length; i++) {
+      const sp = this.level.spawnPoints[i];
+      _districtQueryPt.set(sp.x, sp.y + 0.5, sp.z);
+      const hz = this.level.queryHazardAt(_districtQueryPt);
+      if (hz?.kind !== 'rooftop_abyss' && hz?.kind !== 'canal_water') {
+        validSpawns.push(sp);
+      }
+    }
+
+    let dest: THREE.Vector3 | null = null;
+    if (validSpawns.length > 0) {
+      dest = validSpawns[Math.floor(Math.random() * validSpawns.length)];
+    } else if (this.level.spawnPoints.length > 0) {
+      dest = this.level.getSafeSpawnPoint([this.player.position], 4.0);
+    }
+
+    const finalDest = dest ?? this.getPlayerSafeSpawnPos();
+    this.player.position.set(
+      finalDest.x,
+      finalDest.y + GameConfig.player.cameraHeight + 0.25,
+      finalDest.z
+    );
+    this.player.velocity.set(0, 0, 0);
+    this.particles.emitFeatherBurst(this.player.position, 12, 0xe2e8f0);
   }
 
   private disposeLandmarkGroup(group: THREE.Group): void {
@@ -2341,6 +2650,9 @@ export class GameApp {
     this.balconySpawns = [];
     this.sniperPerches = [];
     this.spawnAnchorsBuilt = false;
+    if (this.screen === 'playing') {
+      audioSynth.startAmbience(blueprint.id);
+    }
     return true;
   }
 
@@ -3521,6 +3833,7 @@ export class GameApp {
       this.skipIntroFlyIn();
     }
     if (this.wave !== 0) return;
+    this.writeStorage(WARMUP_DONE_STORAGE_KEY, '1');
     for (const b of this.bots) b.dispose();
     this.bots.length = 0;
     this.botTargets.length = 0;
@@ -3956,9 +4269,27 @@ export class GameApp {
         this.player.reloadInstant();
         return;
       }
-      audioSynth.playCorkPop();
-      this.spawnSinglePlayerCork(origin.clone(), direction.clone(), 'classic', true);
-      this.mpController.sendFireCork(origin, direction);
+      this.playWeaponFireSfx(mode);
+      const corkMode =
+        mode === 'railgun'
+          ? 'railgun'
+          : mode === 'scatter'
+            ? 'scatter_pellet'
+            : mode === 'seltzer'
+              ? 'seltzer_burst'
+              : mode === 'glacier'
+                ? 'glacier_cryo'
+                : mode === 'prism'
+                  ? 'prism_beam'
+                  : mode === 'archangel'
+                    ? 'archangel_beam'
+                    : 'snap';
+      this.spawnSinglePlayerCork(origin.clone(), direction.clone(), corkMode, false);
+      const mpSlot: MpWeaponSlot =
+        mode === 'railgun' ? 'popgun' : this.player.weaponSlot;
+      const fireSpeed =
+        mode === 'railgun' ? GameConfig.combat.railgunSpeed : undefined;
+      this.mpController.sendFireCork(origin, direction, mpSlot, fireSpeed);
       return;
     }
     if (this.bossRewardActive) {
@@ -4213,6 +4544,15 @@ export class GameApp {
                   isShrapnel: true,
                   maxBounces: 3,
                   enableMagnetism: true,
+                  suppressSpawnAudio: true,
+                  audioCallback: (event, bounceIndex, pos) => {
+                    if (event === 'ricochet') {
+                      const sp = audioSynth.computeSpatial(pos);
+                      if (sp.gain > 0.004) {
+                        audioSynth.playRicochet(bounceIndex, sp.gain * 0.35, sp.pan);
+                      }
+                    }
+                  },
                   onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
                     this.handlePlayerCorkHit(
                       isRicochet,
@@ -4280,9 +4620,9 @@ export class GameApp {
           this.addStyleHeat(28 * this.getStyleHeatMultiplier(true));
         },
         enableMagnetism:
-          mode === 'prism_beam' || mode === 'archangel_beam'
+          mode === 'snap' || mode === 'prism_beam' || mode === 'archangel_beam'
             ? true
-            : mode !== 'snap' && mode !== 'seltzer_burst'
+            : mode !== 'seltzer_burst'
               ? true
               : (snapMaxBounces ?? 0) > 0,
         enemyOrbs: mode === 'railgun' ? this.botCorks : undefined,
@@ -4326,7 +4666,10 @@ export class GameApp {
     maxRadius: number,
     colorHex: number
   ): void {
-    audioSynth.playCoolerBurst();
+    const sp = audioSynth.computeSpatial(origin);
+    if (sp.gain > 0.004) {
+      audioSynth.playCoolerBurst(sp.gain, sp.pan);
+    }
     this.particles.emitBreadcrumbBurst(origin, 16);
 
     const mat = new THREE.MeshBasicMaterial({
@@ -4359,7 +4702,10 @@ export class GameApp {
     ev: BossShockwaveEvent
   ): void {
     if (ev.isPlayerFriendly) {
-      audioSynth.playCoolerBurst();
+      const sp = audioSynth.computeSpatial(ev.origin);
+      if (sp.gain > 0.004) {
+        audioSynth.playCoolerBurst(sp.gain, sp.pan);
+      }
       this.particles.emitBreadcrumbBurst(ev.origin, 26);
       this.particles.emitBounceSpark(ev.origin, _wallNormal.set(0, 1, 0), 4);
       this.spawnVisualRing(ev.origin, ev.radius, 24.0, 0x34d399);
@@ -4457,7 +4803,10 @@ export class GameApp {
   }
 
   private spawnEnforcerFizzWave(origin: THREE.Vector3, isBoss: boolean): void {
-    audioSynth.playCoolerBurst();
+    const sp = audioSynth.computeSpatial(origin);
+    if (sp.gain > 0.004) {
+      audioSynth.playCoolerBurst(sp.gain, sp.pan);
+    }
     this.particles.emitBreadcrumbBurst(origin, 14);
 
     const mat = new THREE.MeshBasicMaterial({
@@ -5077,6 +5426,15 @@ export class GameApp {
           speed: 44.0,
           maxBounces: 2,
           enableMagnetism: true,
+          suppressSpawnAudio: true,
+          audioCallback: (event, bounceIndex, pos) => {
+            if (event === 'ricochet') {
+              const sp = audioSynth.computeSpatial(pos);
+              if (sp.gain > 0.004) {
+                audioSynth.playRicochet(bounceIndex, sp.gain * 0.45, sp.pan);
+              }
+            }
+          },
           onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
             this.handlePlayerCorkHit(
               isRicochet,
@@ -5119,6 +5477,15 @@ export class GameApp {
           mode: 'shrapnel',
           isShrapnel: true,
           enableMagnetism: true,
+          suppressSpawnAudio: true,
+          audioCallback: (event, bounceIndex, pos) => {
+            if (event === 'ricochet') {
+              const sp = audioSynth.computeSpatial(pos);
+              if (sp.gain > 0.004) {
+                audioSynth.playRicochet(bounceIndex, sp.gain * 0.45, sp.pan);
+              }
+            }
+          },
           onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
             this.handlePlayerCorkHit(
               isRicochet,
@@ -5556,6 +5923,15 @@ export class GameApp {
           isShrapnel: true,
           maxBounces: 3,
           enableMagnetism: true,
+          suppressSpawnAudio: true,
+          audioCallback: (event, bounceIndex, pos) => {
+            if (event === 'ricochet') {
+              const sp = audioSynth.computeSpatial(pos);
+              if (sp.gain > 0.004) {
+                audioSynth.playRicochet(bounceIndex, sp.gain * 0.45, sp.pan);
+              }
+            }
+          },
           onHit: (isRicochet, targetObj, bounceCount, hitPt, res, meta) =>
             this.handlePlayerCorkHit(
               isRicochet,
@@ -6480,6 +6856,7 @@ export class GameApp {
     this.lastKillRunSec = this.elapsedRunSec;
 
     if (this.multiKillCount >= 2) {
+      this.hud.triggerMugshotMood('smug', 1800);
       this.spawnGoldenFeather(at);
       this.player.refundFizz(25);
       const multiLabel =
@@ -6490,6 +6867,8 @@ export class GameApp {
             : 'PIGEON CHAOS!';
       this.showStatusBanner(multiLabel, 1250);
       audioSynth.playMultiKillBoom(this.multiKillCount);
+    } else if (isBank) {
+      this.hud.triggerMugshotMood('smug', 1800);
     }
 
     // Style-Powered Fizz Pop Shockwave (Railgun, Bank Shot, Parry, Headshot, or Style >= 3x)
@@ -6543,7 +6922,7 @@ export class GameApp {
 
   private damagePlayer(damage: number, isRicochet: boolean, isMelee: boolean): DamageResult {
     if (
-      this.adminModeEnabled ||
+      (import.meta.env.DEV && this.adminModeEnabled) ||
       this.introFlyInActive ||
       this.worldTransitionActive ||
       this.bossIntroActive
@@ -6572,8 +6951,16 @@ export class GameApp {
     return result;
   }
 
+  private isAdReviveAvailable(): boolean {
+    return (
+      !this.reviveUsedThisRun &&
+      this.gameMode === 'survival' &&
+      rewardedAdService.isAvailable()
+    );
+  }
+
   private handlePlayerDeath(): void {
-    if (this.adminModeEnabled) {
+    if (import.meta.env.DEV && this.adminModeEnabled) {
       this.player.feathers = Math.max(this.player.feathers, GameConfig.player.maxFeathers);
       this.syncHudFeathers();
       return;
@@ -6602,18 +6989,8 @@ export class GameApp {
     this.saveMetaProgress();
     this.syncMetaHud();
 
-    const reviveAvailable = !this.reviveUsedThisRun && this.gameMode === 'survival';
-    if (
-      reviveAvailable &&
-      this.input.isPointerLocked() &&
-      typeof document.exitPointerLock === 'function'
-    ) {
-      try {
-        document.exitPointerLock();
-      } catch {
-        // Ignore in headless environments
-      }
-    }
+    const reviveAvailable = this.isAdReviveAvailable();
+    this.releasePointerLockSafe();
 
     this.hud.showDeathScreen(
       this.wave,
@@ -6634,24 +7011,27 @@ export class GameApp {
     if (
       this.reviveUsedThisRun ||
       this.gameMode !== 'survival' ||
-      rewardedAdService.isAdInProgress()
+      !rewardedAdService.isAvailable() ||
+      rewardedAdService.isAdInProgress() ||
+      pokiService.isCommercialBreakInProgress()
     ) {
       return;
     }
 
+    pokiService.gameplayStop();
     this.hud.setAdReviveLoading(true);
-    const wasMuted = audioSynth.isMuted();
     const result = await rewardedAdService.showRewardedAd({
       onPauseAudio: () => {
-        if (!wasMuted) {
-          audioSynth.setMuted(true);
-        }
+        audioSynth.setAdMuted(true);
       },
       onResumeAudio: () => {
-        audioSynth.setMuted(wasMuted);
+        audioSynth.setAdMuted(false);
       },
     });
     this.hud.setAdReviveLoading(false);
+    if (this.isDisposed) {
+      return;
+    }
 
     if (!result.rewarded) {
       return;
@@ -6724,10 +7104,18 @@ export class GameApp {
   }
 
   public dispose(): void {
-    window.removeEventListener('keydown', this.handleAdminCodeKeyDown);
+    this.isDisposed = true;
+    pokiService.gameplayStop();
+    if (import.meta.env.DEV) {
+      window.removeEventListener('keydown', this.handleAdminCodeKeyDown);
+    }
+    document.removeEventListener('click', this.handleUiButtonClick);
     window.removeEventListener('keydown', this.handleScoreboardKeyDown);
     window.removeEventListener('keyup', this.handleScoreboardKeyUp);
     window.removeEventListener('blur', this.handleScoreboardBlur);
+    audioSynth.stopRailgunCharge();
+    this.resetRailgunChargeAudioState();
+    audioSynth.stopAmbience();
     this.cancelIntroFlyIn();
     this.cancelWorldTransitionCutscene();
     this.cancelBossIntroCutscene();
@@ -6754,6 +7142,8 @@ export class GameApp {
   }
 
   private clearArenaEntities(): void {
+    audioSynth.stopRailgunCharge();
+    this.resetRailgunChargeAudioState();
     this.cancelBossIntroCutscene();
     this.cancelBossRewardOverlay();
     this.unmountArchangelSkyArena();
@@ -6814,6 +7204,7 @@ export class GameApp {
     this.perkDraftChoices = [];
     this.pendingSwapCard = null;
     this.isAwaitingPerkPick = false;
+    this.player.setWeaponSwitchingBlocked(false);
     this.isIntermission = false;
     this.waveClearProcessed = false;
     this.waveStartGraceTimer = 0;
@@ -6831,8 +7222,40 @@ export class GameApp {
     }
   }
 
+  private async retryOrRestartWithAd(initialWave: number): Promise<void> {
+    if (
+      pokiService.isCommercialBreakInProgress() ||
+      rewardedAdService.isAdInProgress()
+    ) {
+      return;
+    }
+    this.releasePointerLockSafe();
+    await pokiService.commercialBreak(
+      () => audioSynth.setAdMuted(true),
+      () => audioSynth.setAdMuted(false)
+    );
+    if (this.isDisposed) return;
+    this.instantRestart(initialWave);
+  }
+
+  private async quitToTitleWithAd(): Promise<void> {
+    if (
+      pokiService.isCommercialBreakInProgress() ||
+      rewardedAdService.isAdInProgress()
+    ) {
+      return;
+    }
+    this.releasePointerLockSafe();
+    await pokiService.commercialBreak(
+      () => audioSynth.setAdMuted(true),
+      () => audioSynth.setAdMuted(false)
+    );
+    if (this.isDisposed) return;
+    this.quitToTitle();
+  }
+
   public restartGame(): void {
-    this.instantRestart(
+    void this.retryOrRestartWithAd(
       this.gameMode === 'survival' ? this.getStartWaveForWorld(this.selectedStartWorld) : 1
     );
   }
@@ -7006,7 +7429,12 @@ export class GameApp {
 
     this.perkDraftChoices = choices;
     if (this.perkDraftChoices.length > 0) {
+      this.isAwaitingPerkPick = true;
+      pokiService.gameplayStop();
+      this.player.setWeaponSwitchingBlocked(true);
       this.hud.showPerkDraft(this.perkDraftChoices, this.equippedPerks);
+      this.releasePointerLockSafe();
+      this.syncActiveState();
     }
   }
 
@@ -7037,6 +7465,7 @@ export class GameApp {
     this.isAwaitingPerkPick = false;
     this.pendingSwapCard = null;
     this.perkDraftChoices = [];
+    this.player.setWeaponSwitchingBlocked(false);
     this.hud.hidePerkDraft();
     this.hud.showHitmarker('parry');
     audioSynth.playPerkSelect();
@@ -7045,6 +7474,13 @@ export class GameApp {
     if (wasAwaiting) {
       this.startWave(this.wave + 1, true, GameConfig.bots.waveStartGraceSec);
     }
+    if (this.screen === 'playing' && !this.isGameOver) {
+      pokiService.gameplayStart();
+    }
+    if (!this.input.isTouchDevice() && !this.input.isPointerLocked() && this.screen === 'playing') {
+      this.input.requestLock();
+    }
+    this.syncActiveState();
   }
 
   private confirmPerkSwap(slotIdx: number): void {
@@ -7125,7 +7561,11 @@ export class GameApp {
       return;
     }
 
-    const active = this.input.isActive() && this.screen === 'playing' && !this.isGameOver;
+    const active =
+      this.input.isActive() &&
+      this.screen === 'playing' &&
+      !this.isGameOver &&
+      !this.isAwaitingPerkPick;
     if (active !== this.wasActive) this.syncActiveState();
 
     if (active) {
@@ -8358,19 +8798,27 @@ export class GameApp {
       this.bossIntroJustSkippedTimer = Math.max(0, this.bossIntroJustSkippedTimer - dt);
     }
     if (this.introFlyInActive) {
+      audioSynth.stopRailgunCharge();
+      this.resetRailgunChargeAudioState();
       if (this.stepIntroFlyIn(dt)) {
         return;
       }
     }
     if (this.worldTransitionActive) {
+      audioSynth.stopRailgunCharge();
+      this.resetRailgunChargeAudioState();
       this.stepWorldTransitionCutscene(dt);
       return;
     }
     if (this.bossIntroActive) {
+      audioSynth.stopRailgunCharge();
+      this.resetRailgunChargeAudioState();
       this.stepBossIntroCutscene(dt);
       return;
     }
     if (this.bossRewardActive) {
+      audioSynth.stopRailgunCharge();
+      this.resetRailgunChargeAudioState();
       this.stepBossRewardOverlay(dt);
       return;
     }
@@ -8383,13 +8831,25 @@ export class GameApp {
     }
 
     // 1. Player Movement, Wing-Glide & Focus Slow-Mo (unscaled dt keeps look & input snappy)
+    this.player.setWeaponSwitchingBlocked(
+      this.perkDraftChoices.length > 0 || this.pendingSwapCard !== null
+    );
     if (this.isMultiplayerSession) {
+      this.player.setAllowSlowMo(false);
       this.lastFocusTimeScale = 1.0;
       const mpRoom = this.mpController.getRoom();
       const canMove =
         mpRoom?.state === 'playing' && this.mpController.isLocalPlayerAlive();
       if (canMove) {
         this.player.update(dt, colliders);
+        this.handlePlayerHazards();
+        audioSynth.updateListener(
+          this.player.position.x,
+          this.player.position.y,
+          this.player.position.z,
+          this.player.yaw
+        );
+        this.updateRailgunChargeAudio();
         const mpMoveRatio =
           Math.hypot(this.player.velocity.x, this.player.velocity.z) /
           Math.max(1, GameConfig.player.baseSpeed);
@@ -8402,6 +8862,8 @@ export class GameApp {
         );
       } else {
         this.updateMultiplayerSpectatorCamera(dt);
+        const cam = this.renderer.camera;
+        audioSynth.updateListener(cam.position.x, cam.position.y, cam.position.z, cam.rotation.y);
       }
       this.mpController.update(dt);
       if (canMove) {
@@ -8414,7 +8876,8 @@ export class GameApp {
           this.player.isGrounded,
           this.player.isSliding,
           this.player.isRushActive,
-          this.player.hasCork
+          this.player.hasCork,
+          this.player.weaponSlot
         );
       }
       if (mpRoom) {
@@ -8437,7 +8900,15 @@ export class GameApp {
       return;
     }
 
+    this.player.setAllowSlowMo(true);
     this.player.update(dt, colliders);
+    audioSynth.updateListener(
+      this.player.position.x,
+      this.player.position.y,
+      this.player.position.z,
+      this.player.yaw
+    );
+    this.updateRailgunChargeAudio();
     const spMoveRatio =
       Math.hypot(this.player.velocity.x, this.player.velocity.z) /
       Math.max(1, GameConfig.player.baseSpeed);
@@ -8484,44 +8955,7 @@ export class GameApp {
         this.particles.emitFeatherBurst(this.player.position, 10, 0xffd32a);
       }
     } else {
-      const pHz = this.level.queryHazardAt(this.player.position);
-      if (pHz?.kind === 'ladder') {
-        const moveInput = this.input.getMoveAxes();
-        const climbingUp = moveInput.y > 0.1 || this.input.isKeyDown('Space');
-        if (climbingUp) {
-          this.player.velocity.y = 9.2;
-          // Gentle ledge step-up boost at the top of the ladder so player steps cleanly onto the roof
-          if (this.player.position.y >= pHz.bounds.max.y - 0.55) {
-            this.player.velocity.y = Math.max(this.player.velocity.y, 5.2);
-          }
-        } else if (moveInput.y < -0.1) {
-          this.player.velocity.y = -6.5;
-        } else {
-          this.player.velocity.y = Math.max(this.player.velocity.y, -1.2);
-        }
-      } else if (pHz?.kind === 'metro_updraft') {
-        this.player.velocity.y = Math.max(
-          this.player.velocity.y,
-          pHz.updraftVelY ?? 16.5
-        );
-      } else if (pHz?.kind === 'canal_water' && this.player.position.y < 1.85) {
-        if (
-          this.player.applyCanalUpdraft(
-            GameConfig.arena.canalUpdraftPushX,
-            GameConfig.arena.canalUpdraftLiftY
-          )
-        ) {
-          this.particles.emitFeatherBurst(this.player.position, 10, 0x7dd3fc);
-        }
-      } else if (pHz?.kind === 'rooftop_abyss' && this.player.position.y < -1.2) {
-        this.player.position.y = 2.8;
-        this.player.position.x *= 0.85;
-        this.player.position.z *= 0.85;
-        this.player.velocity.y = 14.0;
-        if (this.player.invulnTimer <= 0 && this.player.feathers > 1) {
-          this.damagePlayer(GameConfig.combat.directDamage, false, false);
-        }
-      }
+      this.handlePlayerHazards();
     }
 
     const focusTimeScale = this.player.getWorldTimeScale();
@@ -8865,6 +9299,7 @@ export class GameApp {
       this.activeBosses.length === 0
     ) {
       if (this.wave === 0) {
+        this.writeStorage(WARMUP_DONE_STORAGE_KEY, '1');
         this.warmupBankMarker.visible = false;
         this.player.reloadInstant();
         this.startWave(1, true);
@@ -9144,6 +9579,17 @@ export class GameApp {
       this.player.isInfraredActive
     );
 
+    const hasAliveBoss = this.activeBosses.some((b) => !b.isDead);
+    const isAirborneMugshot =
+      !this.player.isGrounded &&
+      (this.player.isGliding || Math.abs(this.player.velocity.y) > 3.5);
+    this.hud.setMugshotState({
+      isRush: this.player.isRushActive,
+      isCharging: this.player.isChargingRailgun,
+      isAirborne: isAirborneMugshot,
+      isBossActive: hasAliveBoss,
+    });
+
     const quickShivReady = this.player.quickShivReady;
     const unlockedBottleCount = this.player.unlockedBottles.size;
     if (
@@ -9321,10 +9767,38 @@ export class GameApp {
     }
   }
 
+  private isAimingAtBankMirrorOrGuildSign(): boolean {
+    const cam = this.renderer.camera;
+    cam.getWorldDirection(_camDir);
+    _losRay.set(cam.position, _camDir);
+    _losRay.near = 0.4;
+    _losRay.far = 55.0;
+    const hits = _losRay.intersectObjects(this.level.colliderSet.bankWalls, false);
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i];
+      if (hit.object.userData?.isFloor) continue;
+      const ud = hit.object.userData;
+      if (
+        ud?.targetPropKind === 'guild_sign' ||
+        (ud?.isTavernSign &&
+          ud?.targetPropKind !== 'chandelier' &&
+          ud?.targetPropKind !== 'bronze_bell') ||
+        (typeof ud?.colliderId === 'string' &&
+          /bankboard|mirror|guild_sign/i.test(ud.colliderId))
+      ) {
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
   private updateRicochetPreview(): void {
+    const isChargingRailgun = this.player.isChargingRailgun;
+    const aimingAtMirrorOrSign =
+      this.player.hasCork && !isChargingRailgun && this.isAimingAtBankMirrorOrGuildSign();
     const showPreview =
-      this.player.hasCork &&
-      (this.player.isChargingRailgun || this.gameMode === 'classic' || this.player.fizzPressure > 0);
+      this.player.hasCork && (isChargingRailgun || aimingAtMirrorOrSign);
     if (!showPreview) {
       this.hideRicochetPreview();
       this.updateThermalHighlights(false, _emptyTargetIdSet, []);
@@ -9422,7 +9896,8 @@ export class GameApp {
     const showFirstLegLine =
       previewMode === 'railgun' ||
       previewMode === 'classic' ||
-      this.player.isInfraredActive;
+      this.player.isInfraredActive ||
+      aimingAtMirrorOrSign;
     if (showFirstLegLine) {
       _camRight.copy(_xAxis).applyQuaternion(cam.quaternion);
       _camUp.copy(_yAxis).applyQuaternion(cam.quaternion);
@@ -9734,7 +10209,7 @@ export class GameApp {
       isIntermission: this.isIntermission,
       worldId: this.currentWorldId,
       perkRanks: Object.fromEntries(this.equippedPerks.map((ep) => [ep.id, ep.rank])),
-      reviveAvailable: !this.reviveUsedThisRun && this.gameMode === 'survival',
+      reviveAvailable: this.isAdReviveAvailable(),
       breadcrumbs: this.metaBreadcrumbs,
       multiplayer: {
         connected: this.mpController.client.getStatus() === 'connected',

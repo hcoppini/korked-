@@ -36,9 +36,17 @@ export type RemotePlayerHitCallback = (
 ) => void;
 
 const _headWorldPos = new THREE.Vector3();
+const _extrapolatedTarget = new THREE.Vector3();
 const _shieldColor = new THREE.Color();
 const _shieldCyan = new THREE.Color(0x38bdf8);
 const _shieldGold = new THREE.Color(0xfacc15);
+
+interface CachedFlashMaterial {
+  mat: THREE.Material;
+  baseColor?: THREE.Color;
+  baseEmissive?: THREE.Color;
+  baseEmissiveIntensity: number;
+}
 
 const TEAM_COLORS: Record<MpTeam, number> = {
   red: 0xef4444,
@@ -75,11 +83,17 @@ export class RemotePlayer implements ProjectileTarget {
   private shieldRingMat: THREE.MeshBasicMaterial;
   private shieldRingMesh: THREE.Mesh;
   private nameplateSprite: THREE.Sprite;
-  private nameplateTexture: THREE.CanvasTexture | null = null;
+  private nameplateCanvas: HTMLCanvasElement;
+  private nameplateCtx: CanvasRenderingContext2D | null;
+  private nameplateTexture: THREE.CanvasTexture;
   private nameplateMat: THREE.SpriteMaterial;
+  private flashMaterials: CachedFlashMaterial[] = [];
+  private lastWardrobeKey = '';
 
   private currentPos = new THREE.Vector3();
   private targetPos = new THREE.Vector3();
+  private snapshotVel = new THREE.Vector3();
+  private timeSinceSnapshot = 0;
   private prevPos = new THREE.Vector3();
   private smoothedSpeed = 0;
   private currentYaw = 0;
@@ -131,6 +145,8 @@ export class RemotePlayer implements ProjectileTarget {
     this.worldModel.setHeadwear(headwear);
     this.worldModel.setLayer(0);
     this.group.add(this.worldModel.group);
+    this.lastWardrobeKey = makeWardrobeKey(info.wardrobe);
+    this.rebuildMaterialFlashCache();
 
     // Fair torso cylinder + dedicated head sphere hitbox (recursive raycast via this.mesh)
     this.hitboxGeo = new THREE.CylinderGeometry(0.48, 0.48, 1.12, 8);
@@ -177,8 +193,14 @@ export class RemotePlayer implements ProjectileTarget {
     this.shieldRingMesh.visible = this.spawnProtected;
     this.group.add(this.shieldRingMesh);
 
-    // Overhead nameplate sprite
+    // Overhead nameplate sprite (single persistent 320x92 CanvasTexture; zero per-hit reallocations)
+    this.nameplateCanvas = document.createElement('canvas');
+    this.nameplateCanvas.width = 320;
+    this.nameplateCanvas.height = 92;
+    this.nameplateCtx = this.nameplateCanvas.getContext('2d');
+    this.nameplateTexture = new THREE.CanvasTexture(this.nameplateCanvas);
     this.nameplateMat = new THREE.SpriteMaterial({
+      map: this.nameplateTexture,
       transparent: true,
       depthTest: false,
       depthWrite: false,
@@ -200,7 +222,7 @@ export class RemotePlayer implements ProjectileTarget {
     const needsPlate =
       this.name !== info.name ||
       this.team !== info.team ||
-      this.hp !== nextHp ||
+      Math.ceil(this.hp) !== Math.ceil(nextHp) ||
       this.maxHp !== nextMaxHp ||
       this.spawnProtected !== nextShield;
 
@@ -213,15 +235,21 @@ export class RemotePlayer implements ProjectileTarget {
     this.shieldRingMesh.visible = this.spawnProtected;
     this.setAlive(info.alive);
 
-    const plumage: PlumageId = info.wardrobe.plumage ?? 'street_grey';
-    const headwear: HeadwearId = info.wardrobe.headwear ?? 'none';
-    const loadout = toWardrobeLoadout(info.wardrobe);
-    this.worldModel.applyWardrobeLoadout(
-      { ...loadout, plumage, headwear },
-      resolveDioramaFinish(loadout)
-    );
-    this.worldModel.setPlumage(plumage);
-    this.worldModel.setHeadwear(headwear);
+    const nextWardrobeKey = makeWardrobeKey(info.wardrobe);
+    if (nextWardrobeKey !== this.lastWardrobeKey) {
+      this.lastWardrobeKey = nextWardrobeKey;
+      this.restoreMaterialFlash();
+      const plumage: PlumageId = info.wardrobe.plumage ?? 'street_grey';
+      const headwear: HeadwearId = info.wardrobe.headwear ?? 'none';
+      const loadout = toWardrobeLoadout(info.wardrobe);
+      this.worldModel.applyWardrobeLoadout(
+        { ...loadout, plumage, headwear },
+        resolveDioramaFinish(loadout)
+      );
+      this.worldModel.setPlumage(plumage);
+      this.worldModel.setHeadwear(headwear);
+      this.rebuildMaterialFlashCache();
+    }
 
     if (this.hitFlashTimer <= 0) {
       this.teamRingMat.color.setHex(TEAM_COLORS[info.team]);
@@ -233,17 +261,26 @@ export class RemotePlayer implements ProjectileTarget {
   }
 
   public applyDamageVisual(remainingHp: number, maxHp: number): void {
-    this.hp = Math.max(0, remainingHp);
-    this.maxHp = Math.max(1, maxHp);
+    const clampedHp = Math.max(0, remainingHp);
+    const clampedMax = Math.max(1, maxHp);
+    const needsPlate =
+      Math.ceil(this.hp) !== Math.ceil(clampedHp) || this.maxHp !== clampedMax;
+    this.hp = clampedHp;
+    this.maxHp = clampedMax;
     this.hitFlashTimer = 0.2;
     this.teamRingMat.color.setHex(0xffffff);
     this.teamRingMat.opacity = 0.96;
     this.nameplateMat.color.setHex(0xffb4b4);
-    this.rebuildNameplate();
+    this.applyMaterialFlash(true);
+    if (needsPlate) {
+      this.rebuildNameplate();
+    }
   }
 
   public applyTransform(t: MpPlayerTransform, snap = false): void {
     this.targetPos.set(t.x, t.y, t.z);
+    this.snapshotVel.set(t.vx || 0, t.vy || 0, t.vz || 0);
+    this.timeSinceSnapshot = 0;
     this.targetYaw = t.yaw;
     this.isGrounded = t.isGrounded;
     this.isSliding = t.isSliding;
@@ -255,7 +292,7 @@ export class RemotePlayer implements ProjectileTarget {
     const nextShield =
       t.spawnProtected !== undefined ? Boolean(t.spawnProtected) : this.spawnProtected;
     const needsPlate =
-      this.hp !== nextHp ||
+      Math.ceil(this.hp) !== Math.ceil(nextHp) ||
       this.maxHp !== nextMaxHp ||
       this.spawnProtected !== nextShield;
     this.hp = nextHp;
@@ -307,9 +344,11 @@ export class RemotePlayer implements ProjectileTarget {
     const source: MpKillSource =
       meta?.mode === 'thrown_shiv'
         ? 'toothpick'
-        : isRicochet || bounceCount > 0
-          ? 'ricochet'
-          : 'direct';
+        : meta?.mode === 'railgun' || meta?.mode === 'archangel_beam'
+          ? 'railgun'
+          : isRicochet || bounceCount > 0
+            ? 'ricochet'
+            : 'direct';
     this.onLocalHit(this.id, source, bounceCount, hitPoint, isHeadshot);
     return { killed: false, armorBroken: false };
   }
@@ -321,14 +360,16 @@ export class RemotePlayer implements ProjectileTarget {
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
       if (this.hitFlashTimer > 0) {
-        const whitePhase = this.hitFlashTimer > 0.1;
+        const whitePhase = this.hitFlashTimer > 0.08;
         this.teamRingMat.color.setHex(whitePhase ? 0xffffff : 0xff4d4d);
         this.teamRingMat.opacity = 0.96;
         this.nameplateMat.color.setHex(whitePhase ? 0xffffff : 0xff9494);
+        this.applyMaterialFlash(whitePhase);
       } else {
         this.teamRingMat.color.setHex(TEAM_COLORS[this.team]);
         this.teamRingMat.opacity = 0.75;
         this.nameplateMat.color.setHex(0xffffff);
+        this.restoreMaterialFlash();
       }
     }
 
@@ -341,8 +382,13 @@ export class RemotePlayer implements ProjectileTarget {
     }
 
     this.prevPos.copy(this.currentPos);
-    const alpha = Math.min(1, dt * 16);
-    this.currentPos.lerp(this.targetPos, alpha);
+    this.timeSinceSnapshot = Math.min(0.15, this.timeSinceSnapshot + dt);
+    _extrapolatedTarget
+      .copy(this.targetPos)
+      .addScaledVector(this.snapshotVel, this.timeSinceSnapshot);
+
+    const alpha = Math.min(1, dt * 18);
+    this.currentPos.lerp(_extrapolatedTarget, alpha);
     this.currentYaw = lerpAngle(this.currentYaw, this.targetYaw, alpha);
 
     const safeDt = Math.max(0.001, dt);
@@ -350,7 +396,9 @@ export class RemotePlayer implements ProjectileTarget {
       this.currentPos.x - this.prevPos.x,
       this.currentPos.z - this.prevPos.z
     ) / safeDt;
-    this.smoothedSpeed += (instSpeed - this.smoothedSpeed) * Math.min(1, dt * 10);
+    const velSpeed = Math.hypot(this.snapshotVel.x, this.snapshotVel.z);
+    this.smoothedSpeed +=
+      (Math.max(instSpeed, velSpeed * 0.7) - this.smoothedSpeed) * Math.min(1, dt * 10);
 
     this.group.position.copy(this.currentPos);
     // PlayerWorldModel faces +Z by default while yaw=0 faces -Z
@@ -372,6 +420,8 @@ export class RemotePlayer implements ProjectileTarget {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.restoreMaterialFlash();
+    this.flashMaterials.length = 0;
     this.scene.remove(this.group);
     this.worldModel.dispose();
     this.hitboxGeo.dispose();
@@ -381,15 +431,68 @@ export class RemotePlayer implements ProjectileTarget {
     this.teamRingMat.dispose();
     this.shieldRingGeo.dispose();
     this.shieldRingMat.dispose();
-    this.nameplateTexture?.dispose();
+    this.nameplateTexture.dispose();
     this.nameplateMat.dispose();
   }
 
+  private rebuildMaterialFlashCache(): void {
+    this.flashMaterials.length = 0;
+    const seen = new Set<THREE.Material>();
+    this.worldModel.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat || seen.has(mat)) continue;
+        seen.add(mat);
+        const lit = mat as THREE.MeshLambertMaterial;
+        if (lit.emissive instanceof THREE.Color) {
+          this.flashMaterials.push({
+            mat,
+            baseEmissive: lit.emissive.clone(),
+            baseEmissiveIntensity: lit.emissiveIntensity ?? 1,
+          });
+        } else if ((mat as THREE.MeshBasicMaterial).color instanceof THREE.Color) {
+          this.flashMaterials.push({
+            mat,
+            baseColor: (mat as THREE.MeshBasicMaterial).color.clone(),
+            baseEmissiveIntensity: 1,
+          });
+        }
+      }
+    });
+  }
+
+  private applyMaterialFlash(whitePhase: boolean): void {
+    const hex = whitePhase ? 0xffffff : 0xff6b6b;
+    for (let i = 0; i < this.flashMaterials.length; i++) {
+      const entry = this.flashMaterials[i];
+      if (entry.baseEmissive) {
+        const lit = entry.mat as THREE.MeshLambertMaterial;
+        lit.emissive.setHex(hex);
+        lit.emissiveIntensity = whitePhase ? 0.92 : 0.45;
+      } else if (entry.baseColor) {
+        (entry.mat as THREE.MeshBasicMaterial).color.setHex(hex);
+      }
+    }
+  }
+
+  private restoreMaterialFlash(): void {
+    for (let i = 0; i < this.flashMaterials.length; i++) {
+      const entry = this.flashMaterials[i];
+      if (entry.baseEmissive) {
+        const lit = entry.mat as THREE.MeshLambertMaterial;
+        lit.emissive.copy(entry.baseEmissive);
+        lit.emissiveIntensity = entry.baseEmissiveIntensity;
+      } else if (entry.baseColor) {
+        (entry.mat as THREE.MeshBasicMaterial).color.copy(entry.baseColor);
+      }
+    }
+  }
+
   private rebuildNameplate(): void {
-    const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = 92;
-    const ctx = canvas.getContext('2d');
+    const canvas = this.nameplateCanvas;
+    const ctx = this.nameplateCtx;
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       // Pill background
@@ -454,12 +557,12 @@ export class RemotePlayer implements ProjectileTarget {
       ctx.fillText(`${Math.ceil(this.hp)}`, 294, barY + barH / 2 + 1);
     }
 
-    this.nameplateTexture?.dispose();
-    this.nameplateTexture = new THREE.CanvasTexture(canvas);
     this.nameplateTexture.needsUpdate = true;
-    this.nameplateMat.map = this.nameplateTexture;
-    this.nameplateMat.needsUpdate = true;
   }
+}
+
+function makeWardrobeKey(w: MpWardrobeSync): string {
+  return `${w.popgun}|${w.shiv}|${w.wingBling}|${w.plumage ?? 'street_grey'}|${w.headwear ?? 'none'}`;
 }
 
 function lerpAngle(a: number, b: number, t: number): number {

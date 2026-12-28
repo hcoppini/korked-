@@ -54,6 +54,8 @@ export interface AlleyTextureSet {
   nyRooftopBasalt: THREE.Texture | THREE.CanvasTexture | null;
   nyDecoParapet: THREE.Texture | THREE.CanvasTexture | null;
   nyDecoFacade: THREE.Texture | THREE.CanvasTexture | null;
+  nyLimestoneFacade: THREE.Texture | THREE.CanvasTexture | null;
+  nyBrickFacade: THREE.Texture | THREE.CanvasTexture | null;
   nySteamGrate: THREE.Texture | THREE.CanvasTexture | null;
   nySkybridgeDeck: THREE.Texture | THREE.CanvasTexture | null;
   nyDecoAwning: THREE.CanvasTexture | null;
@@ -88,7 +90,7 @@ function configureTexture(
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = Math.min(Math.max(1, maxAnisotropy), 4);
+  texture.anisotropy = Math.min(Math.max(1, maxAnisotropy), 8);
   texture.needsUpdate = true;
   return texture;
 }
@@ -855,39 +857,11 @@ function buildSidewalkStoneCanvas(): HTMLCanvasElement {
 }
 
 export function upgradeCanvasToWebP(
-  canvas: HTMLCanvasElement,
-  targetTexture: THREE.Texture,
-  isDisposed?: () => boolean
+  _canvas: HTMLCanvasElement,
+  _targetTexture: THREE.Texture,
+  _isDisposed?: () => boolean
 ): void {
-  if (typeof canvas.toBlob !== 'function' || typeof createImageBitmap !== 'function') {
-    return;
-  }
-
-  try {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob || isDisposed?.()) {
-          return;
-        }
-        void createImageBitmap(blob)
-          .then((bitmap) => {
-            if (isDisposed?.()) {
-              bitmap.close();
-              return;
-            }
-            targetTexture.image = bitmap;
-            targetTexture.needsUpdate = true;
-          })
-          .catch(() => {
-            // Silently fall back to synchronous CanvasTexture bitmap
-          });
-      },
-      'image/webp',
-      0.86
-    );
-  } catch {
-    // Silently no-op when WebP encoding is unavailable
-  }
+  // Lossy WebP re-encoding removed so procedural textures remain crisp at full lossless fidelity.
 }
 
 function buildMasegniStoneCanvas(): HTMLCanvasElement {
@@ -2416,6 +2390,118 @@ function buildNyDecoFacadeCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+function buildNyLimestoneFacadeCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(91207);
+
+  ctx.fillStyle = '#ddd6ca';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle ashlar stone masonry courses
+  const rows = 8;
+  const rowH = size / rows;
+  for (let r = 0; r < rows; r++) {
+    const y = r * rowH;
+    const cols = 4;
+    const colW = size / cols;
+    const offset = r % 2 === 0 ? 0 : colW * 0.5;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset;
+      const shade = 212 + Math.floor((rand() - 0.5) * 14);
+      ctx.fillStyle = `rgb(${shade}, ${shade - 5}, ${shade - 14})`;
+      ctx.fillRect(x + 1, y + 1, colW - 2, rowH - 2);
+    }
+    ctx.fillStyle = 'rgba(72, 68, 62, 0.28)';
+    ctx.fillRect(0, y, size, 1.5);
+  }
+
+  // Vertical Art Deco limestone pilasters & recessed steel-frame sash windows
+  const bays = 2;
+  const bayW = size / bays;
+  for (let b = 0; b < bays; b++) {
+    const bx = b * bayW;
+    ctx.fillStyle = '#e8e2d6';
+    ctx.fillRect(bx, 0, 14, size);
+    ctx.fillStyle = '#cfc6b8';
+    ctx.fillRect(bx + 14, 0, 4, size);
+
+    for (let row = 0; row < 2; row++) {
+      const wx = bx + 28;
+      const wy = 24 + row * 124;
+      const ww = bayW - 44;
+      const wh = 82;
+
+      ctx.fillStyle = '#252b34';
+      ctx.fillRect(wx, wy, ww, wh);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(wx + 4, wy + 4, ww - 8, wh - 8);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(wx + 7, wy + 7, ww - 14, (wh - 18) * 0.5);
+      ctx.fillRect(wx + 7, wy + 11 + (wh - 18) * 0.5, ww - 14, (wh - 18) * 0.5);
+      // Steel center mullion + stone sill
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(wx + ww * 0.5 - 2, wy + 4, 4, wh - 8);
+      ctx.fillStyle = '#ede8de';
+      ctx.fillRect(wx - 4, wy + wh, ww + 8, 8);
+    }
+  }
+
+  return canvas;
+}
+
+function buildNyBrickFacadeCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+  const rand = createRng(94321);
+
+  // Mortar base
+  ctx.fillStyle = '#9e9286';
+  ctx.fillRect(0, 0, size, size);
+
+  const rows = 16;
+  const cols = 8;
+  const brickH = size / rows;
+  const brickW = size / cols;
+  for (let r = 0; r < rows; r++) {
+    const y = r * brickH;
+    const offset = r % 2 === 0 ? 0 : brickW * 0.5;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * brickW + offset;
+      const tone = 198 + Math.floor((rand() - 0.5) * 32);
+      ctx.fillStyle = `rgb(${tone}, ${Math.floor(tone * 0.86)}, ${Math.floor(tone * 0.78)})`;
+      ctx.fillRect(x + 1.5, y + 1.5, brickW - 3, brickH - 3);
+    }
+  }
+
+  // Manhattan cast-stone lintels & recessed double-hung steel windows (no shutters)
+  const bays = 2;
+  const bayW = size / bays;
+  for (let b = 0; b < bays; b++) {
+    const bx = b * bayW;
+    for (let row = 0; row < 2; row++) {
+      const wx = bx + 24;
+      const wy = 24 + row * 124;
+      const ww = bayW - 48;
+      const wh = 80;
+
+      ctx.fillStyle = '#e2d8c8';
+      ctx.fillRect(wx - 4, wy - 10, ww + 8, 10);
+      ctx.fillStyle = '#1f242c';
+      ctx.fillRect(wx, wy, ww, wh);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(wx + 5, wy + 5, ww - 10, wh - 10);
+      ctx.fillStyle = '#1f242c';
+      ctx.fillRect(wx + 4, wy + wh * 0.5 - 2, ww - 8, 4);
+      ctx.fillRect(wx + ww * 0.5 - 2, wy + 4, 4, wh - 8);
+      ctx.fillStyle = '#d6cbb8';
+      ctx.fillRect(wx - 4, wy + wh, ww + 8, 8);
+    }
+  }
+
+  return canvas;
+}
+
 function buildNySteamGrateCanvas(): HTMLCanvasElement {
   const size = 256;
   const [canvas, ctx] = makeCanvas(size, size);
@@ -2611,6 +2697,8 @@ export function createAlleyTextures(
       nyRooftopBasalt: null,
       nyDecoParapet: null,
       nyDecoFacade: null,
+      nyLimestoneFacade: null,
+      nyBrickFacade: null,
       nySteamGrate: null,
       nySkybridgeDeck: null,
       nyDecoAwning: null,
@@ -2622,7 +2710,6 @@ export function createAlleyTextures(
     };
   }
 
-  let disposed = false;
   const tracked: THREE.CanvasTexture[] = [];
   const make = (canvas: HTMLCanvasElement, rx: number, ry: number): THREE.CanvasTexture => {
     const tex = configureTexture(new THREE.CanvasTexture(canvas), rx, ry, maxAnisotropy);
@@ -2630,11 +2717,7 @@ export function createAlleyTextures(
     return tex;
   };
   const makeWebP = (canvas: HTMLCanvasElement, rx: number, ry: number): THREE.CanvasTexture => {
-    const tex = make(canvas, rx, ry);
-    if (!lowPower) {
-      upgradeCanvasToWebP(canvas, tex, () => disposed);
-    }
-    return tex;
+    return make(canvas, rx, ry);
   };
   const makeBump = (canvas: HTMLCanvasElement, rx: number, ry: number): THREE.CanvasTexture => {
     const tex = configureTexture(
@@ -2755,6 +2838,8 @@ export function createAlleyTextures(
   const nyRooftopBasalt = makeWebP(buildNyRooftopBasaltCanvas(), 14, 14);
   const nyDecoParapet = makeWebP(buildNyDecoParapetCanvas(), 6, 1);
   const nyDecoFacade = makeWebP(buildNyDecoFacadeCanvas(), 2, 1.4);
+  const nyLimestoneFacade = make(buildNyLimestoneFacadeCanvas(), 2, 1.4);
+  const nyBrickFacade = make(buildNyBrickFacadeCanvas(), 2, 1.4);
   const nySteamGrate = makeWebP(buildNySteamGrateCanvas(), 1, 1);
   const nySkybridgeDeck = makeWebP(buildNySkybridgeDeckCanvas(), 3, 2);
   const nyDecoAwning = make(buildNyDecoAwningCanvas(), 2, 1);
@@ -2818,6 +2903,8 @@ export function createAlleyTextures(
     nyRooftopBasalt,
     nyDecoParapet,
     nyDecoFacade,
+    nyLimestoneFacade,
+    nyBrickFacade,
     nySteamGrate,
     nySkybridgeDeck,
     nyDecoAwning,
@@ -2826,7 +2913,6 @@ export function createAlleyTextures(
     roofBump,
     woodBump,
     dispose: () => {
-      disposed = true;
       for (const tex of tracked) {
         if (typeof ImageBitmap !== 'undefined' && tex.image instanceof ImageBitmap) {
           tex.image.close();

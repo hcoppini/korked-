@@ -564,26 +564,17 @@ export const VENICE_ARCHITECTURE: VeniceArchitecturalLayout = {
     { id: 'stall_bounce_canal_nw', gx: 13.5, gz: 13.5, y: 0.0, yaw: 0.0, color: 'olive', width: 3.2, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
     { id: 'stall_bounce_canal_sw', gx: 13.5, gz: 21.5, y: 0.0, yaw: Math.PI, color: 'red', width: 3.2, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
 
-    // 6 East Piazza Edge Mini-Market Stalls (gelato/pastries/champagne glass displays along piazza edges, clear of Rialto & main lanes)
-    { id: 'stall_piazza_nw', gx: 23.5, gz: 11.0, y: 0.0, yaw: 0.0, color: 'red', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_n', gx: 27.6, gz: 10.6, y: 0.0, yaw: 0.0, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_e_n', gx: 31.8, gz: 13.5, y: 0.0, yaw: -Math.PI * 0.5, color: 'olive', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_e_s', gx: 31.8, gz: 20.5, y: 0.0, yaw: -Math.PI * 0.5, color: 'red', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_se', gx: 29.8, gz: 24.2, y: 0.0, yaw: Math.PI, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_sw', gx: 24.5, gz: 24.2, y: 0.0, yaw: Math.PI, color: 'olive', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    // 8 Aligned East Piazza Mini-Market Stalls (framing the Piazza perimeter & fountain ring cleanly)
+    { id: 'stall_piazza_nw', gx: 24.0, gz: 11.0, y: 0.0, yaw: 0.0, color: 'red', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_n', gx: 28.0, gz: 11.0, y: 0.0, yaw: 0.0, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_e_n', gx: 31.5, gz: 13.5, y: 0.0, yaw: -Math.PI * 0.5, color: 'olive', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_fountain_e', gx: 31.5, gz: 17.5, y: 0.0, yaw: -Math.PI * 0.5, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_e_s', gx: 31.5, gz: 21.0, y: 0.0, yaw: -Math.PI * 0.5, color: 'red', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_se', gx: 29.0, gz: 24.0, y: 0.0, yaw: Math.PI, color: 'teal', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_sw', gx: 24.5, gz: 24.0, y: 0.0, yaw: Math.PI, color: 'olive', width: 3.4, depth: 2.4, isBouncePad: true, hasGlassDisplay: true },
+    { id: 'stall_piazza_north_court', gx: 26.0, gz: 8.0, y: 0.0, yaw: 0.0, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
 
-    // 4 Mid-Piazza Fruit & Bread Market Stands (break up the open foreground tiles & add Krunker-style jump cover)
-    { id: 'stall_piazza_mid_sw', gx: 23.4, gz: 22.0, y: 0.0, yaw: 0.36, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_mid_s', gx: 28.4, gz: 22.4, y: 0.0, yaw: -0.18, color: 'teal', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_mid_nw', gx: 24.0, gz: 13.8, y: 0.0, yaw: -0.34, color: 'olive', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_mid_ne', gx: 30.2, gz: 13.4, y: 0.0, yaw: 0.42, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-
-    // 8 Tactical Cover & Bounce-Pad Market Stalls flanking Rialto approaches, Fountain ring, & West Mercato
-    { id: 'stall_piazza_rialto_n', gx: 24.5, gz: 15.0, y: 0.0, yaw: Math.PI * 0.22, color: 'teal', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_rialto_s', gx: 21.8, gz: 20.6, y: 0.0, yaw: -Math.PI * 0.22, color: 'red', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_fountain_e', gx: 31.0, gz: 17.0, y: 0.0, yaw: -Math.PI * 0.5, color: 'olive', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_north_court', gx: 25.5, gz: 8.2, y: 0.0, yaw: 0.15, color: 'red', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
-    { id: 'stall_piazza_south_court', gx: 27.2, gz: 27.2, y: 0.0, yaw: -0.15, color: 'teal', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
+    // West Mercato Flanking Stalls
     { id: 'stall_mercato_rialto_n', gx: 11.2, gz: 14.8, y: 0.0, yaw: -Math.PI * 0.2, color: 'olive', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
     { id: 'stall_mercato_rialto_s', gx: 11.2, gz: 19.6, y: 0.0, yaw: Math.PI * 0.2, color: 'red', width: 3.0, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
     { id: 'stall_mercato_south', gx: 6.5, gz: 25.5, y: 0.0, yaw: 0.25, color: 'teal', width: 3.2, depth: 2.2, isBouncePad: true, hasGlassDisplay: true },
@@ -696,9 +687,9 @@ const VENICE_TILES: readonly (readonly GridTileCode[])[] = buildVeniceTiles(VENI
 
 export const VENICE_PROPS: readonly WorldPropPlacement[] = [
   // 4 Murano Glass Chandelier targets (Rialto arch, North Bridge arch, South Bridge arch, Piazza Loggia ceiling)
-  { id: 'venice_chandelier_rialto', kind: 'chandelier', gx: 18, gz: 17, y: 11.2 },
-  { id: 'venice_chandelier_north_bridge', kind: 'chandelier', gx: 18, gz: 4, y: 6.5 },
-  { id: 'venice_chandelier_south_bridge', kind: 'chandelier', gx: 18, gz: 30, y: 6.5 },
+  { id: 'venice_chandelier_rialto', kind: 'chandelier', gx: 17.5, gz: 17, y: 11.2 },
+  { id: 'venice_chandelier_north_bridge', kind: 'chandelier', gx: 17.5, gz: 4.5, y: 6.8 },
+  { id: 'venice_chandelier_south_bridge', kind: 'chandelier', gx: 17.5, gz: 30.5, y: 6.8 },
   { id: 'venice_chandelier_ne_portico', kind: 'chandelier', gx: 30, gz: 11, y: 4.6 },
 
   // 6 Facade-Mounted wrought-iron Guild Sign ricochet mirrors (attached to building facades, clear of bridges & sightlines)
@@ -848,7 +839,7 @@ export function validateVeniceBlueprint(
 
   // Verify no prop spawns inside a solid wall or over deep canal water
   for (const p of bp.props) {
-    const tile = bp.tiles[p.gz]?.[p.gx];
+    const tile = bp.tiles[Math.round(p.gz)]?.[Math.round(p.gx)];
     if (tile === 'CALLE_WALL' || tile === 'CORNER_PILLAR') {
       warnings.push(`Prop ${p.id} at (${p.gx},${p.gz}) is inside a solid wall (${tile})`);
     }

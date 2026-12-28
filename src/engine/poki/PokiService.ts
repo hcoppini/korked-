@@ -12,8 +12,6 @@ interface PokiWindow extends Window {
   PokiSDK?: PokiSDKLike;
 }
 
-const COMMERCIAL_BREAK_COOLDOWN_MS = 90_000;
-
 /**
  * Safe singleton wrapper around window.PokiSDK.
  * Never throws when the SDK is absent, blocked by an adblocker, or running outside Poki.
@@ -22,8 +20,8 @@ export class PokiService {
   private initPromise: Promise<void> | null = null;
   private loadingFinishedSent: boolean = false;
   private gameplayActive: boolean = false;
-  private lastCommercialBreakAt: number = 0;
   private commercialBreakInProgress: boolean = false;
+  private adBlocked: boolean = false;
 
   private getSdk(): PokiSDKLike | undefined {
     if (typeof window === 'undefined') {
@@ -48,6 +46,10 @@ export class PokiService {
     return this.commercialBreakInProgress;
   }
 
+  public isAdBlocked(): boolean {
+    return this.adBlocked;
+  }
+
   public canShowCommercialBreak(): boolean {
     const sdk = this.getSdk();
     if (!sdk || typeof sdk.commercialBreak !== 'function') {
@@ -55,12 +57,6 @@ export class PokiService {
     }
     if (this.commercialBreakInProgress) {
       return false;
-    }
-    if (this.lastCommercialBreakAt > 0) {
-      const elapsed = Date.now() - this.lastCommercialBreakAt;
-      if (elapsed < COMMERCIAL_BREAK_COOLDOWN_MS) {
-        return false;
-      }
     }
     return true;
   }
@@ -79,8 +75,10 @@ export class PokiService {
     this.initPromise = (async () => {
       try {
         await sdk.init?.();
+        this.adBlocked = false;
       } catch {
         // Adblockers or local non-Poki environments may reject init(); continue safely.
+        this.adBlocked = true;
       }
     })();
 
@@ -146,25 +144,22 @@ export class PokiService {
     if (this.commercialBreakInProgress) {
       return;
     }
-    const now = Date.now();
-    if (
-      this.lastCommercialBreakAt > 0 &&
-      now - this.lastCommercialBreakAt < COMMERCIAL_BREAK_COOLDOWN_MS
-    ) {
-      return;
-    }
 
     this.commercialBreakInProgress = true;
     this.gameplayStop();
-    onPause?.();
+    let beforeAdInvoked = false;
     try {
-      await sdk.commercialBreak();
+      await sdk.commercialBreak(() => {
+        beforeAdInvoked = true;
+        onPause?.();
+      });
     } catch {
       // Never throw on adblock or failed break
     } finally {
-      this.lastCommercialBreakAt = Date.now();
       this.commercialBreakInProgress = false;
-      onResume?.();
+      if (beforeAdInvoked) {
+        onResume?.();
+      }
     }
   }
 

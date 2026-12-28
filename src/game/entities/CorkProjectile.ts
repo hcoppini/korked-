@@ -37,6 +37,7 @@ export interface CorkProjectileOptions {
   boreMult?: number;
   pinballGrowth?: boolean;
   pierceArmor?: boolean;
+  suppressSpawnAudio?: boolean;
   onDrillShockwave?: (hitPoint: THREE.Vector3, dir: THREE.Vector3) => void;
   isShrapnel?: boolean;
   prismColorHex?: number;
@@ -85,8 +86,8 @@ export interface CorkPreviewResult {
 }
 
 interface AudioSynthWithVolume {
-  playCorkPop(pitchMul?: number, volume?: number): void;
-  playRicochet(bounceIndex?: number, volume?: number): void;
+  playCorkPop(pitchMul?: number, volume?: number, pan?: number): void;
+  playRicochet(bounceIndex?: number, volume?: number, pan?: number): void;
 }
 
 const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
@@ -2705,7 +2706,7 @@ export class CorkProjectile {
     this.scene.add(this.trailMesh);
 
     // Fire VFX & audio
-    if (this.mode !== 'railgun') {
+    if (this.mode !== 'railgun' && !mergedOptions?.suppressSpawnAudio) {
       this.particles?.emitMuzzlePuff(origin, _tmpDir);
       this.emitAudio('pop', 0, origin);
     } else {
@@ -2777,7 +2778,7 @@ export class CorkProjectile {
         return 150;
       case 'snap':
       case 'classic':
-        return 60;
+        return 65;
       case 'shrapnel':
         return 35;
       case 'thrown_shiv':
@@ -3190,28 +3191,30 @@ export class CorkProjectile {
     }
 
     let volume = 1.0;
-    if (!this.isPlayer && this.listenerPosition) {
-      const dist = position.distanceTo(this.listenerPosition);
-      const maxHear = GameConfig.audio.maxHearDistance;
-      if (dist >= maxHear) {
-        return;
+    let pan = 0;
+    if (!this.isPlayer) {
+      if (audioSynth.hasListenerPose()) {
+        const sp = audioSynth.computeSpatial(position);
+        if (sp.gain <= 0.004) {
+          return;
+        }
+        volume = sp.gain;
+        pan = sp.pan;
+      } else if (this.listenerPosition) {
+        const dist = position.distanceTo(this.listenerPosition);
+        const maxHear = GameConfig.audio.maxHearDistance;
+        if (dist >= maxHear) {
+          return;
+        }
+        volume = Math.max(0.05, 1.0 - dist / maxHear);
       }
-      volume = Math.max(0.05, 1.0 - dist / maxHear);
     }
 
     const synth = audioSynth as unknown as AudioSynthWithVolume;
     if (event === 'pop') {
-      if (volume < 0.999) {
-        synth.playCorkPop(1.0, volume);
-      } else {
-        audioSynth.playCorkPop(1.0);
-      }
+      synth.playCorkPop(1.0, volume, pan);
     } else {
-      if (volume < 0.999) {
-        synth.playRicochet(bounceIndex, volume);
-      } else {
-        audioSynth.playRicochet(bounceIndex);
-      }
+      synth.playRicochet(bounceIndex, volume, pan);
     }
   }
 
@@ -3381,11 +3384,12 @@ export class CorkProjectile {
       _tmpSideB.crossVectors(_tmpSegDir, _tmpSideA).normalize();
 
       const t = 1 - i / (this.trailCount - 1);
-      const halfWidth = (0.008 + 0.068 * t) * widthBoost;
-      const alpha = 0.9 * t * t;
-      const r = headR * (0.65 + 0.35 * t);
-      const g = headG * (0.55 + 0.45 * t);
-      const b = headB * (0.4 + 0.6 * t);
+      const fade = t * t;
+      const halfWidth = 0.076 * Math.pow(t, 0.85) * widthBoost;
+      const alpha = 0.9 * fade;
+      const r = headR * (0.65 + 0.35 * t) * fade;
+      const g = headG * (0.55 + 0.45 * t) * fade;
+      const b = headB * (0.4 + 0.6 * t) * fade;
 
       const vBase = i * TRAIL_VERTS_PER_POINT;
       const pBase = vBase * 3;

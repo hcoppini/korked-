@@ -19,6 +19,8 @@ import type { MpConnectionStatus } from '../multiplayer/MultiplayerClient.js';
 import { isBrokenHaloUnlocked } from '../combat/BossDropAbilities.js';
 
 export interface MultiplayerUICallbacks {
+  onQuickPlay?: () => void;
+  onOpenRooms?: () => void;
   onCloseBrowser: () => void;
   onNicknameChange: (name: string) => void;
   onRefreshRooms: () => void;
@@ -162,6 +164,7 @@ export class MultiplayerUI {
   private customPanelEl: HTMLElement | null = null;
   private damageToastEl: HTMLElement | null = null;
   private damageToastTimer: number | null = null;
+  private hudHpEl: HTMLElement | null = null;
 
   constructor(callbacks: MultiplayerUICallbacks, initialNickname: string) {
     this.callbacks = callbacks;
@@ -170,6 +173,7 @@ export class MultiplayerUI {
     }
     this.loadStoredCustomization();
     this.injectCustomStyles();
+    this.mountQuickPlayControls();
     this.mountCustomizationPanel();
     this.normalizeArenaCopy();
     this.populateCreateOptions('ffa');
@@ -220,6 +224,16 @@ export class MultiplayerUI {
     }, 950);
   }
 
+  public setLocalHp(hp: number, maxHp: number): void {
+    const el = this.ensureHudHpEl();
+    if (!el) return;
+    const clamped = Math.max(0, Math.round(hp));
+    const ratio = maxHp > 0 ? clamped / maxHp : 0;
+    el.textContent = `${clamped} HP`;
+    el.classList.toggle('is-mid', ratio <= 0.5 && ratio > 0.25);
+    el.classList.toggle('is-low', ratio <= 0.25);
+  }
+
   public formatKillTags(ev: MpKillEvent): string {
     const tags: string[] = [];
     if (ev.isHeadshot) tags.push('HEADSHOT');
@@ -228,7 +242,9 @@ export class MultiplayerUI {
     } else if (ev.source === 'ricochet') {
       tags.push('BANK');
     }
-    if (ev.source === 'toothpick' || ev.weaponSlot === 'shiv') {
+    if (ev.source === 'railgun') {
+      tags.push('RAILGUN');
+    } else if (ev.source === 'toothpick' || ev.weaponSlot === 'shiv') {
       tags.push('SHIV');
     } else if (ev.source === 'hazard') {
       tags.push('HAZARD');
@@ -282,13 +298,11 @@ export class MultiplayerUI {
           ? 'ONLINE'
           : status === 'connecting'
             ? 'CONNECTING...'
-            : status === 'error'
-              ? 'SERVER OFFLINE'
-              : 'OFFLINE';
+            : 'BOT ARENA READY';
     }
-    if (detail && (status === 'error' || status === 'disconnected' || status === 'connecting')) {
+    if (detail && status === 'connecting') {
       this.showError(detail);
-    } else if (status === 'connected') {
+    } else {
       this.clearErrors();
     }
   }
@@ -312,8 +326,17 @@ export class MultiplayerUI {
   public renderPublicRooms(rooms: MpPublicRoomSummary[]): void {
     if (!this.roomListEl) return;
     if (rooms.length === 0) {
-      this.roomListEl.innerHTML =
-        '<div class="mp-empty-state">No public rooms yet. Create one on the right or join via a 6-character code!</div>';
+      this.roomListEl.innerHTML = `
+        <div class="mp-empty-state">
+          <div>No public online rooms active right now. Join a friend via 6-character code, create a room, or drop straight into Smart-Bot PvP!</div>
+          <button id="mp-btn-empty-quickplay" class="poster-btn primary mp-compact-btn" type="button" style="margin-top: 10px;">
+            QUICK PLAY (BOT ARENA)
+          </button>
+        </div>
+      `;
+      document
+        .getElementById('mp-btn-empty-quickplay')
+        ?.addEventListener('click', () => this.callbacks.onQuickPlay?.());
       return;
     }
 
@@ -933,8 +956,90 @@ export class MultiplayerUI {
         from { transform: translate(-50%, 8px) scale(0.92); opacity: 0.4; }
         to { transform: translate(-50%, 0) scale(1); opacity: 1; }
       }
+      .mp-hud-hp {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: #4ade80;
+        padding: 2px 8px;
+        border: 1px solid rgba(74, 222, 128, 0.4);
+        background: rgba(20, 83, 45, 0.35);
+      }
+      .mp-hud-hp.is-mid {
+        color: #fbbf24;
+        border-color: rgba(251, 191, 36, 0.45);
+        background: rgba(120, 53, 15, 0.35);
+      }
+      .mp-hud-hp.is-low {
+        color: #f87171;
+        border-color: rgba(248, 113, 113, 0.55);
+        background: rgba(127, 29, 29, 0.45);
+      }
     `;
     document.head.appendChild(style);
+  }
+
+  private mountQuickPlayControls(): void {
+    // Update Title screen primary MP button to 1-click QUICK PLAY + add ROOMS / FRIEND CODE secondary button
+    const quickBtn = document.getElementById('btn-play-classic');
+    if (quickBtn) {
+      const span = quickBtn.querySelector('span');
+      if (span) {
+        span.textContent = 'MULTIPLAYER — QUICK PLAY';
+      } else {
+        quickBtn.textContent = 'MULTIPLAYER — QUICK PLAY';
+      }
+      quickBtn.setAttribute(
+        'title',
+        '1-Click Drop-In PvP (Online or Instant Smart-Bot Arena)'
+      );
+      if (!document.getElementById('btn-play-mp-rooms')) {
+        const roomsBtn = document.createElement('button');
+        roomsBtn.id = 'btn-play-mp-rooms';
+        roomsBtn.type = 'button';
+        roomsBtn.className = 'poster-btn';
+        roomsBtn.title = 'Browse Rooms, Create Private Lobby, or Join with Friend Code';
+        roomsBtn.innerHTML = '<span>ROOMS / FRIEND CODE</span>';
+        roomsBtn.addEventListener('click', () => {
+          this.callbacks.onOpenRooms?.();
+        });
+        quickBtn.insertAdjacentElement('afterend', roomsBtn);
+      }
+    }
+
+    // Add 1-click QUICK PLAY button inside Room Browser header
+    const headerRight = this.browserOverlay?.querySelector('.mp-header-right');
+    if (headerRight && !document.getElementById('mp-btn-browser-quickplay')) {
+      const qpBtn = document.createElement('button');
+      qpBtn.id = 'mp-btn-browser-quickplay';
+      qpBtn.type = 'button';
+      qpBtn.className = 'poster-btn primary mp-compact-btn';
+      qpBtn.textContent = 'QUICK PLAY';
+      qpBtn.addEventListener('click', () => {
+        this.callbacks.onQuickPlay?.();
+      });
+      headerRight.insertAdjacentElement('afterbegin', qpBtn);
+    }
+
+    this.ensureHudHpEl();
+  }
+
+  private ensureHudHpEl(): HTMLElement | null {
+    if (this.hudHpEl) return this.hudHpEl;
+    if (!this.matchHud) return null;
+    const existing = document.getElementById('mp-hud-hp');
+    if (existing) {
+      this.hudHpEl = existing;
+      return existing;
+    }
+    const el = document.createElement('span');
+    el.id = 'mp-hud-hp';
+    el.className = 'mp-hud-hp';
+    el.textContent = `${MP_MAX_HP} HP`;
+    this.matchHud.insertAdjacentElement('afterbegin', el);
+    this.hudHpEl = el;
+    return el;
   }
 
   private mountCustomizationPanel(): void {

@@ -34,6 +34,14 @@ export class MultiplayerClient {
     return this.serverUrl;
   }
 
+  public hasConfiguredServer(): boolean {
+    if (hasExplicitServerConfig()) return true;
+    const isLocal =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    return isLocal;
+  }
+
   public onMessage(listener: MpMessageListener): () => void {
     this.messageListeners.add(listener);
     return () => this.messageListeners.delete(listener);
@@ -45,12 +53,23 @@ export class MultiplayerClient {
   }
 
   public connect(): void {
+    if (!this.hasConfiguredServer()) {
+      this.shouldReconnect = false;
+      this.clearReconnectTimer();
+      this.setStatus('disconnected', 'Local Smart-Bot Arena ready.');
+      return;
+    }
     this.shouldReconnect = true;
     this.clearReconnectTimer();
     this.openSocket();
   }
 
   private openSocket(): void {
+    if (!this.hasConfiguredServer()) {
+      this.shouldReconnect = false;
+      this.setStatus('disconnected', 'Local Smart-Bot Arena ready.');
+      return;
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -59,8 +78,8 @@ export class MultiplayerClient {
     this.setStatus(
       'connecting',
       this.reconnectAttempts > 0
-        ? `Waking server (${hostLabel})... attempt ${this.reconnectAttempts + 1}`
-        : `Connecting to ${hostLabel}...`
+        ? `Joining arena server... (${this.reconnectAttempts + 1})`
+        : 'Connecting to multiplayer arena...'
     );
 
     try {
@@ -90,60 +109,44 @@ export class MultiplayerClient {
       ws.addEventListener('close', () => {
         if (this.ws !== ws) return;
         this.ws = null;
-        if (this.shouldReconnect && this.reconnectAttempts < 20) {
+        if (this.shouldReconnect && this.reconnectAttempts < 6) {
           this.scheduleReconnect(hostLabel);
         } else {
-          this.setStatus('disconnected', `Disconnected from ${hostLabel}.`);
+          this.setStatus('disconnected', 'Local Smart-Bot Arena ready.');
         }
       });
 
       ws.addEventListener('error', () => {
         if (this.ws !== ws) return;
-        const isLocal =
-          window.location.hostname === 'localhost' ||
-          window.location.hostname === '127.0.0.1';
-        const sameOriginVercel =
-          !isLocal && this.serverUrl.includes(window.location.host);
-        if (sameOriginVercel) {
-          this.shouldReconnect = false;
-          this.setStatus(
-            'error',
-            `VITE_MP_SERVER_URL is not set on this build (tried ${hostLabel}). Add it in Vercel Env Vars and redeploy.`
-          );
-          return;
-        }
-        if (this.shouldReconnect && this.reconnectAttempts < 20) {
+        if (this.shouldReconnect && this.reconnectAttempts < 6) {
           this.setStatus(
             'connecting',
-            `Waking multiplayer server (${hostLabel})... Render free tier can take ~30–50s on first connect.`
+            'Waking arena server... or click Quick Play for instant Smart-Bot PvP!'
           );
         } else {
-          this.setStatus(
-            'error',
-            isLocal
-              ? 'Unable to reach multiplayer server. Start it with "npm run dev:mp".'
-              : `Could not reach multiplayer server (${hostLabel}).`
-          );
+          this.shouldReconnect = false;
+          this.setStatus('disconnected', 'Local Smart-Bot Arena ready.');
         }
       });
     } catch {
-      this.setStatus('error', `Invalid WebSocket URL: ${this.serverUrl}`);
+      this.shouldReconnect = false;
+      this.setStatus('disconnected', 'Local Smart-Bot Arena ready.');
     }
   }
 
-  private scheduleReconnect(hostLabel: string): void {
+  private scheduleReconnect(_hostLabel: string): void {
     this.clearReconnectTimer();
     this.reconnectAttempts += 1;
     this.setStatus(
       'connecting',
-      `Waking server (${hostLabel})... retrying (${this.reconnectAttempts}/20)`
+      `Connecting to arena server... (${this.reconnectAttempts}/6)`
     );
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       if (this.shouldReconnect) {
         this.openSocket();
       }
-    }, 3000);
+    }, 2500);
   }
 
   private clearReconnectTimer(): void {
@@ -182,6 +185,18 @@ export class MultiplayerClient {
       listener(status, detail);
     }
   }
+}
+
+function hasExplicitServerConfig(): boolean {
+  try {
+    const param = new URLSearchParams(window.location.search).get('mpServer');
+    if (param && param.trim().length > 0) return true;
+  } catch {
+    // ignore
+  }
+  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_MP_SERVER_URL;
+  return Boolean(envUrl && envUrl.trim().length > 0);
 }
 
 function resolveDefaultWsUrl(): string {

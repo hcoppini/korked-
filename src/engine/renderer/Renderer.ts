@@ -6,6 +6,59 @@ export const RENDER_LAYER_WORLD = 0;
 export const RENDER_LAYER_LOCAL_PLAYER_3P = 1;
 
 export type EnvironmentFreezeState = 'normal' | 'freeze' | 'blizzard' | 'thaw';
+export type BossAtmosphereMode = 'none' | 'ice_freeze' | 'nicobar_prism' | 'archangel_divine';
+
+export interface CorkedAtmosphereUserData {
+  skyColor: number;
+  sunColor: number;
+  freezeAmount: number;
+}
+
+interface BossAtmosphereOverride {
+  skyColor: number;
+  fogColor: number;
+  fogDensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  sunColor: number;
+  sunIntensityMult: number;
+  fillColor: number;
+  skyDomeTint: number;
+}
+
+const BOSS_ATMOSPHERE_PRESETS: Record<
+  Exclude<BossAtmosphereMode, 'none' | 'ice_freeze'>,
+  BossAtmosphereOverride
+> = {
+  nicobar_prism: {
+    skyColor: 0x1b1536,
+    fogColor: 0x1b1536,
+    fogDensity: 0.008,
+    hemiSky: 0x8b6dff,
+    hemiGround: 0x22163b,
+    sunColor: 0xc4b5fd,
+    sunIntensityMult: 0.85,
+    fillColor: 0x4e3b88,
+    skyDomeTint: 0x261d4a,
+  },
+  archangel_divine: {
+    skyColor: 0x2b2012,
+    fogColor: 0x4a3518,
+    fogDensity: 0.0085,
+    hemiSky: 0xffd97d,
+    hemiGround: 0x6b4b1e,
+    sunColor: 0xffe29a,
+    sunIntensityMult: 1.25,
+    fillColor: 0xffc95c,
+    skyDomeTint: 0x4d3618,
+  },
+};
+
+const WORLD_SUN_POSITIONS: Record<BaseWorldTheme, readonly [number, number, number]> = {
+  venice: [-48, 68, 38],
+  paris: [73, 46, -22],
+  newyork: [36, 46, -69],
+};
 
 interface AtmosphereBaseline {
   skyColor: number;
@@ -81,6 +134,8 @@ export class Renderer {
   private targetFreezeBlend = 0;
   private currentFogDensityMult = 1.0;
   private targetFogDensityMult = 1.0;
+  private bossAtmosphereMode: BossAtmosphereMode = 'none';
+  private atmosphereDirty = false;
 
   private readonly scratchColorA = new THREE.Color();
   private readonly scratchColorB = new THREE.Color();
@@ -141,6 +196,13 @@ export class Renderer {
     this.setupLighting();
     this.setupSkybox();
     this.setupResize();
+
+    this.scene.userData.__corkedRendererBridge = {
+      setBossAtmosphere: (mode: BossAtmosphereMode): void => {
+        this.setBossAtmosphere(mode);
+      },
+    };
+    this.syncSceneAtmosphereUserData();
   }
 
   private static probeSoftwareRenderer(): boolean {
@@ -162,6 +224,11 @@ export class Renderer {
 
   private static detectTouchDevice(): boolean {
     const hasWindow = typeof window !== 'undefined';
+    if (hasWindow && typeof window.matchMedia === 'function') {
+      const hasCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+      const hasFinePointer = window.matchMedia('(pointer: fine)').matches;
+      return hasCoarsePointer && !hasFinePointer;
+    }
     const hasNavigator = typeof navigator !== 'undefined';
     return (
       (hasWindow && 'ontouchstart' in window) ||
@@ -251,7 +318,7 @@ export class Renderer {
         nadir: 0x7a6d62,
         sunColor: 0xffe8be,
         sunIntensity: 3.9,
-        sunPos: [-22, 28, -24],
+        sunPos: [36.5, 23, -11],
         sidePanelA: 0xe8cfa8, // Warm Lutetian limestone bounce
         sidePanelB: 0x9ab6d4, // Parisian zinc-sky bounce
         bottomPanel: 0x8c7f70, // Warm cobblestone bounce
@@ -262,7 +329,7 @@ export class Renderer {
         nadir: 0x6e655a,
         sunColor: 0xfff3de,
         sunIntensity: 3.8,
-        sunPos: [-24, 28, -18],
+        sunPos: [18, 23, -34.5],
         sidePanelA: 0xdacbb4, // Warm Midtown limestone bounce
         sidePanelB: 0xc49c84, // Warm Manhattan brownstone bounce
         bottomPanel: 0x73695d,
@@ -705,6 +772,10 @@ export class Renderer {
       this.scene.fog = new THREE.FogExp2(atm.fogColor, atm.fogDensity);
     }
 
+    const theme = toBaseWorldTheme(resolvedWorldId);
+    const sunPos = WORLD_SUN_POSITIONS[theme];
+    this.sunLight.position.set(sunPos[0], sunPos[1], sunPos[2]);
+
     this.hemiLight.color.setHex(atm.hemiSky);
     this.hemiLight.groundColor.setHex(atm.hemiGround);
     this.sunLight.color.setHex(atm.sunColor);
@@ -715,7 +786,7 @@ export class Renderer {
       paris: 0xa88cb8,
       newyork: 0xe2e8f0,
     };
-    const resolvedFillColor = fillColors[toBaseWorldTheme(resolvedWorldId)];
+    const resolvedFillColor = fillColors[theme];
     this.fillLight.color.setHex(resolvedFillColor);
 
     this.baselineAtmosphere = {
@@ -732,12 +803,15 @@ export class Renderer {
     this.targetFreezeBlend = 0;
     this.currentFogDensityMult = 1.0;
     this.targetFogDensityMult = 1.0;
+    this.bossAtmosphereMode = 'none';
+    this.atmosphereDirty = false;
     if (this.skyMat) {
       this.skyMat.color.setHex(0xffffff);
     }
 
     this.paintSkybox(resolvedWorldId);
     this.buildEnvironmentMap(resolvedWorldId);
+    this.syncSceneAtmosphereUserData();
     if (this.isSoftwareRenderer) {
       this.shadowWarmupFrames = 2;
       this.renderer.shadowMap.needsUpdate = true;
@@ -753,6 +827,15 @@ export class Renderer {
     } else {
       this.camera.layers.disable(RENDER_LAYER_LOCAL_PLAYER_3P);
     }
+  }
+
+  public setBossAtmosphere(mode: BossAtmosphereMode): void {
+    if (this.disposed || this.bossAtmosphereMode === mode) {
+      return;
+    }
+    this.bossAtmosphereMode = mode;
+    this.atmosphereDirty = true;
+    this.applyResolvedAtmosphere();
   }
 
   public setEnvironmentFreezeState(state: EnvironmentFreezeState): void {
@@ -775,49 +858,71 @@ export class Renderer {
         this.targetFogDensityMult = 1.0;
         break;
     }
+    this.atmosphereDirty = true;
   }
 
-  private applyBlendedColor(
-    target: THREE.Color,
-    baseHex: number,
-    freezeHex: number,
-    blizzardHex: number,
-    freezeT: number,
-    blizzardT: number
-  ): void {
-    this.scratchColorA.setHex(baseHex);
-    this.scratchColorB.setHex(freezeHex);
-    this.scratchColorA.lerp(this.scratchColorB, freezeT);
-    if (blizzardT > 0) {
-      this.scratchColorC.setHex(blizzardHex);
-      this.scratchColorA.lerp(this.scratchColorC, blizzardT);
-    }
-    target.copy(this.scratchColorA);
+  private syncSceneAtmosphereUserData(): void {
+    const skyHex =
+      this.scene.background instanceof THREE.Color
+        ? this.scene.background.getHex()
+        : this.baselineAtmosphere.skyColor;
+    const sunHex = this.sunLight.color.getHex();
+    const effectiveFreeze =
+      this.bossAtmosphereMode === 'ice_freeze'
+        ? Math.max(this.currentFreezeBlend, 0.85)
+        : this.currentFreezeBlend;
+    this.scene.userData.__corkedAtmosphereState = {
+      skyColor: skyHex,
+      sunColor: sunHex,
+      freezeAmount: THREE.MathUtils.clamp(effectiveFreeze, 0, 1),
+    } satisfies CorkedAtmosphereUserData;
   }
 
-  public updateAtmosphereEffects(dt: number): void {
-    if (this.disposed || !Number.isFinite(dt) || dt <= 0) {
+  private applyResolvedAtmosphere(): void {
+    const base = this.baselineAtmosphere;
+    const darkBoss =
+      this.bossAtmosphereMode === 'nicobar_prism' ||
+      this.bossAtmosphereMode === 'archangel_divine'
+        ? BOSS_ATMOSPHERE_PRESETS[this.bossAtmosphereMode]
+        : null;
+
+    if (darkBoss) {
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.setHex(darkBoss.skyColor);
+      } else {
+        this.scene.background = new THREE.Color(darkBoss.skyColor);
+      }
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(darkBoss.fogColor);
+        this.scene.fog.density = Math.max(
+          base.fogDensity * this.currentFogDensityMult,
+          darkBoss.fogDensity
+        );
+      }
+      this.hemiLight.color.setHex(darkBoss.hemiSky);
+      this.hemiLight.groundColor.setHex(darkBoss.hemiGround);
+      this.sunLight.color.setHex(darkBoss.sunColor);
+      this.sunLight.intensity = base.sunIntensity * darkBoss.sunIntensityMult;
+      this.fillLight.color.setHex(darkBoss.fillColor);
+      if (this.skyMat) {
+        this.skyMat.color.setHex(darkBoss.skyDomeTint);
+      }
+      this.atmosphereDirty = false;
+      this.syncSceneAtmosphereUserData();
       return;
     }
 
-    const blendDiff = Math.abs(this.targetFreezeBlend - this.currentFreezeBlend);
-    const fogDiff = Math.abs(this.targetFogDensityMult - this.currentFogDensityMult);
-    if (blendDiff < 0.0005 && fogDiff < 0.0005) {
-      if (this.currentFreezeBlend === this.targetFreezeBlend && this.currentFogDensityMult === this.targetFogDensityMult) {
-        return;
-      }
-      this.currentFreezeBlend = this.targetFreezeBlend;
-      this.currentFogDensityMult = this.targetFogDensityMult;
-    } else {
-      const step = Math.min(dt, 0.1);
-      const alpha = 1 - Math.exp(-3.2 * step);
-      this.currentFreezeBlend += (this.targetFreezeBlend - this.currentFreezeBlend) * alpha;
-      this.currentFogDensityMult += (this.targetFogDensityMult - this.currentFogDensityMult) * alpha;
-    }
+    const effectiveFreezeBlend =
+      this.bossAtmosphereMode === 'ice_freeze'
+        ? Math.max(this.currentFreezeBlend, 0.8)
+        : this.currentFreezeBlend;
+    const effectiveFogMult =
+      this.bossAtmosphereMode === 'ice_freeze'
+        ? Math.max(this.currentFogDensityMult, 1.35)
+        : this.currentFogDensityMult;
 
-    const freezeT = THREE.MathUtils.clamp(this.currentFreezeBlend / 0.8, 0, 1);
-    const blizzardT = THREE.MathUtils.clamp((this.currentFreezeBlend - 0.8) / 0.2, 0, 1);
-    const base = this.baselineAtmosphere;
+    const freezeT = THREE.MathUtils.clamp(effectiveFreezeBlend / 0.8, 0, 1);
+    const blizzardT = THREE.MathUtils.clamp((effectiveFreezeBlend - 0.8) / 0.2, 0, 1);
 
     if (this.scene.background instanceof THREE.Color) {
       this.applyBlendedColor(
@@ -839,7 +944,11 @@ export class Renderer {
         freezeT,
         blizzardT
       );
-      this.scene.fog.density = base.fogDensity * this.currentFogDensityMult;
+      const targetDensity = base.fogDensity * effectiveFogMult;
+      this.scene.fog.density =
+        this.bossAtmosphereMode === 'ice_freeze'
+          ? Math.max(targetDensity, 0.011)
+          : targetDensity;
     }
 
     this.applyBlendedColor(
@@ -886,6 +995,53 @@ export class Renderer {
         blizzardT
       );
     }
+    this.atmosphereDirty = false;
+    this.syncSceneAtmosphereUserData();
+  }
+
+  private applyBlendedColor(
+    target: THREE.Color,
+    baseHex: number,
+    freezeHex: number,
+    blizzardHex: number,
+    freezeT: number,
+    blizzardT: number
+  ): void {
+    this.scratchColorA.setHex(baseHex);
+    this.scratchColorB.setHex(freezeHex);
+    this.scratchColorA.lerp(this.scratchColorB, freezeT);
+    if (blizzardT > 0) {
+      this.scratchColorC.setHex(blizzardHex);
+      this.scratchColorA.lerp(this.scratchColorC, blizzardT);
+    }
+    target.copy(this.scratchColorA);
+  }
+
+  public updateAtmosphereEffects(dt: number): void {
+    if (this.disposed || !Number.isFinite(dt) || dt <= 0) {
+      return;
+    }
+
+    const blendDiff = Math.abs(this.targetFreezeBlend - this.currentFreezeBlend);
+    const fogDiff = Math.abs(this.targetFogDensityMult - this.currentFogDensityMult);
+    if (blendDiff < 0.0005 && fogDiff < 0.0005) {
+      if (
+        !this.atmosphereDirty &&
+        this.currentFreezeBlend === this.targetFreezeBlend &&
+        this.currentFogDensityMult === this.targetFogDensityMult
+      ) {
+        return;
+      }
+      this.currentFreezeBlend = this.targetFreezeBlend;
+      this.currentFogDensityMult = this.targetFogDensityMult;
+    } else {
+      const step = Math.min(dt, 0.1);
+      const alpha = 1 - Math.exp(-3.2 * step);
+      this.currentFreezeBlend += (this.targetFreezeBlend - this.currentFreezeBlend) * alpha;
+      this.currentFogDensityMult += (this.targetFogDensityMult - this.currentFogDensityMult) * alpha;
+    }
+
+    this.applyResolvedAtmosphere();
   }
 
   private setupResize(): void {

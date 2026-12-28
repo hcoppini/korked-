@@ -417,13 +417,17 @@ export function createNewYorkLandmarkGroup(): THREE.Group {
 
   const winTexA = createLitWindowTexture(11);
   const winTexB = createLitWindowTexture(29);
-  const towerMatA = new THREE.MeshBasicMaterial({
+  const towerMatA = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: winTexA ?? undefined,
+    roughness: 0.76,
+    metalness: 0.12,
   });
-  const towerMatB = new THREE.MeshBasicMaterial({
+  const towerMatB = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: winTexB ?? undefined,
+    roughness: 0.76,
+    metalness: 0.12,
   });
 
   // 1. Iconic Empire State Building (NW-North Hero Landmark)

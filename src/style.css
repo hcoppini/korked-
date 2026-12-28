@@ -357,226 +357,48 @@ body {
     drop-shadow(0 2px 4px rgba(0, 0, 0, 0.95));
 }
 
-/* Bottom-Center Unified 4-Slot Arcade Weapon Hotbar & Quick-Shiv Pip */
+/* Compact Quick-Shiv Pip (docked alongside #cork-ammo-strip) */
 .weapon-stance-hud {
-  position: fixed;
-  left: 50%;
-  bottom: 18px;
-  transform: translateX(-50%);
-  z-index: 14;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: rgba(12, 11, 10, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(253, 246, 233, 0.16);
-  border-bottom: 2px solid rgba(253, 246, 233, 0.22);
-  border-radius: 6px;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.56);
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
-}
-
-.stance-row {
-  display: flex;
-  align-items: stretch;
-  gap: 5px;
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid rgba(253, 246, 233, 0.18);
 }
 
 .stance-key {
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: rgba(253, 246, 233, 0.08);
-  color: rgba(230, 213, 184, 0.82);
-  line-height: 1.3;
-}
-
-.hotbar-tile,
-.stance-option {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: rgba(253, 246, 233, 0.04);
-  border: 1px solid rgba(253, 246, 233, 0.11);
-  border-top: 2px solid transparent;
-  border-radius: 4px;
-  color: rgba(230, 213, 184, 0.58);
-  white-space: nowrap;
-  transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease,
-    color 0.12s ease,
-    box-shadow 0.12s ease,
-    transform 0.12s ease;
-}
-
-.hotbar-name {
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  line-height: 1;
-}
-
-.hotbar-bonus,
-.stance-option small {
-  font-family: var(--font-mono);
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.04em;
-  color: var(--gold);
-  opacity: 0.72;
-}
-
-.stance-option[hidden] {
-  display: none !important;
-}
-
-/* Per-weapon accent colors */
-.hotbar-tile[data-slot='popgun'] {
-  --slot-accent: #34d399;
-}
-
-.hotbar-tile[data-slot='scatter'] {
-  --slot-accent: #f97316;
-}
-
-.hotbar-tile[data-slot='seltzer'] {
-  --slot-accent: #2dd4bf;
-}
-
-.hotbar-tile[data-slot='shiv'] {
-  --slot-accent: #ffd32a;
-}
-
-.hotbar-tile[data-slot='glacier'] {
-  --slot-accent: #38bdf8;
-}
-
-.hotbar-tile[data-slot='prism'] {
-  --slot-accent: #e879f9;
-}
-
-.hotbar-tile[data-slot='archangel'] {
-  --slot-accent: #ffd32a;
-}
-
-/* Subtle accent hint on evolved boss weapons even when inactive */
-.hotbar-tile.is-evolved:not(.active) {
-  border-color: rgba(253, 246, 233, 0.2);
-}
-
-.hotbar-tile[data-slot='glacier']:not(.active) {
-  border-color: rgba(56, 189, 248, 0.36);
-  color: rgba(186, 230, 253, 0.85);
-}
-
-.hotbar-tile[data-slot='prism']:not(.active) {
-  border-color: rgba(232, 121, 249, 0.36);
-  color: rgba(245, 208, 254, 0.85);
-}
-
-.hotbar-tile[data-slot='archangel']:not(.active) {
-  border-color: rgba(255, 211, 42, 0.38);
-  color: rgba(254, 240, 138, 0.88);
-}
-
-/* Active weapon tile */
-.hotbar-tile.active,
-.stance-option.active {
-  background: rgba(253, 246, 233, 0.13);
-  border-color: var(--slot-accent, var(--emerald));
-  border-top: 3px solid var(--slot-accent, var(--emerald));
-  color: #ffffff;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile.active .stance-key {
-  background: var(--slot-accent, var(--emerald));
-  color: #0f0d0c;
-}
-
-.hotbar-tile.active .hotbar-name {
-  color: #ffffff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-}
-
-.hotbar-tile[data-slot='popgun'].active {
-  box-shadow: 0 0 14px rgba(52, 211, 153, 0.36), 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile[data-slot='scatter'].active {
-  box-shadow: 0 0 14px rgba(249, 115, 22, 0.38), 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile[data-slot='seltzer'].active {
-  box-shadow: 0 0 14px rgba(45, 212, 191, 0.36), 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile[data-slot='shiv'].active {
-  box-shadow: 0 0 16px rgba(255, 211, 42, 0.42), 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile[data-slot='shiv'].active .hotbar-name {
-  color: var(--gold);
-}
-
-.hotbar-tile[data-slot='glacier'].active {
-  background: rgba(56, 189, 248, 0.16);
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.48), 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile[data-slot='glacier'].active .hotbar-name {
-  color: #7dd3fc;
-}
-
-.hotbar-tile[data-slot='prism'].active {
-  background: rgba(232, 121, 249, 0.16);
-  box-shadow: 0 0 16px rgba(232, 121, 249, 0.48), 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile[data-slot='prism'].active .hotbar-name {
-  color: #f5d0fe;
-}
-
-.hotbar-tile[data-slot='archangel'].active {
-  background: rgba(255, 211, 42, 0.18);
-  box-shadow: 0 0 18px rgba(255, 211, 42, 0.52), 0 4px 12px rgba(0, 0, 0, 0.45);
-}
-
-.hotbar-tile[data-slot='archangel'].active .hotbar-name {
-  color: #fef08a;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(253, 246, 233, 0.1);
+  color: rgba(230, 213, 184, 0.9);
+  line-height: 1.25;
 }
 
 .quick-shiv-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  border-radius: 4px;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
   background: rgba(253, 246, 233, 0.04);
-  border: 1px solid rgba(253, 246, 233, 0.12);
+  border: 1px solid rgba(253, 246, 233, 0.14);
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 9px;
+  font-weight: 900;
   letter-spacing: 0.08em;
-  color: rgba(230, 213, 184, 0.45);
+  color: rgba(230, 213, 184, 0.48);
   white-space: nowrap;
   transition: color 0.1s ease, border-color 0.1s ease, background-color 0.1s ease;
 }
 
 .quick-shiv-pill.ready {
   color: var(--cream);
-  background: rgba(52, 211, 153, 0.11);
-  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.48);
 }
 
 .quick-shiv-pill.ready::after {
@@ -722,6 +544,10 @@ body {
 }
 
 /* Top-Right Wave, Style Multiplier & Score Backing Pill */
+#hud-overlay[data-multiplayer='true'] .top-right-hud {
+  display: none !important;
+}
+
 .top-right-hud {
   position: fixed;
   top: 20px;
@@ -929,6 +755,29 @@ body {
 .wave-banner.show {
   opacity: 1;
   transform: translate(-50%, 0) skewX(-5deg);
+}
+
+.pointer-lock-hint {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%) skewX(-4deg);
+  z-index: 15;
+  padding: 10px 24px;
+  background: rgba(15, 13, 12, 0.9);
+  border: 2px solid var(--gold);
+  border-left: 6px solid var(--terracotta);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 4px 4px 0 rgba(15, 13, 12, 0.92);
+  font-family: var(--font-display);
+  font-size: 22px;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.pointer-lock-hint[hidden] {
+  display: none !important;
 }
 
 /* ============================================================================
@@ -1437,6 +1286,14 @@ body {
   background: var(--cream);
   color: var(--ink);
   border-left-color: var(--terracotta);
+}
+
+.title-actions .poster-btn.primary {
+  padding: 17px 22px;
+  font-size: 24px;
+  letter-spacing: 0.1em;
+  border-left-width: 7px;
+  box-shadow: 0 8px 24px rgba(217, 93, 57, 0.42), 5px 5px 0 rgba(15, 13, 12, 0.92);
 }
 
 .poster-btn.primary {
@@ -2161,6 +2018,20 @@ body {
   font-size: 11px;
 }
 
+.touch-btn-pause {
+  left: max(18px, env(safe-area-inset-left, 18px));
+  top: calc(max(14px, env(safe-area-inset-top, 14px)) + 124px);
+  width: 44px;
+  height: 44px;
+  border-color: rgba(253, 246, 233, 0.44);
+  background: rgba(15, 13, 12, 0.72);
+}
+
+.touch-btn-pause .touch-btn-label {
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+
 /* Portrait Orientation Overlay (Shown ONLY on portrait coarse-pointer devices) */
 .rotate-device-overlay {
   display: none;
@@ -2251,28 +2122,9 @@ body {
     padding: 6px 12px;
   }
 
-  .weapon-stance-hud {
-    top: calc(max(14px, env(safe-area-inset-top, 14px)) + 54px);
-    left: max(18px, env(safe-area-inset-left, 18px));
-    right: auto;
+  .bottom-left-hud #cork-ammo-strip {
+    top: calc(100% + 8px);
     bottom: auto;
-    transform: none;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    padding: 5px 8px;
-  }
-
-  .weapon-stance-hud .hotbar-tile {
-    padding: 4px 7px;
-  }
-
-  .weapon-stance-hud .hotbar-name {
-    font-size: 12px;
-  }
-
-  .weapon-stance-hud .stance-key {
-    display: none;
   }
 
   .top-right-hud {

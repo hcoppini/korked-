@@ -1772,8 +1772,8 @@ export function buildParisCrepeCart(ctx: ParisPrefabContext, spec: ParisCrepeCar
   const canopyMat = spec.color === 'forest' ? mats.stripedForest : mats.stripedBurgundy;
   const bodyMat = spec.color === 'forest' ? mats.shopForest : mats.shopBurgundy;
 
-  // Simple smooth box collider so movement never snags on decorative wheels/handles
-  ctx.addBoxCollider(spec.id, wx, spec.y, wz, 2.7, 1.35, 1.85, mats.proxy, {
+  // Simple smooth box collider lowered to 0.94m so players shoot cleanly over it at 1.25m pigeon-eye height
+  ctx.addBoxCollider(spec.id, wx, spec.y, wz, 2.7, 0.94, 1.85, mats.proxy, {
     isBankWall: true,
     isLowProp: true,
     isWalkable: true,
@@ -1787,44 +1787,44 @@ export function buildParisCrepeCart(ctx: ParisPrefabContext, spec: ParisCrepeCar
   g.position.set(wx, spec.y, wz);
   g.rotation.y = spec.yaw;
 
-  // Paneled wooden cart body & marble counter top
-  addMesh(g, ctx.getBoxGeo(2.45, 0.92, 1.45), bodyMat, 0, 0.72, 0, { castShadow: true });
-  addMesh(g, ctx.getBoxGeo(2.6, 0.1, 1.6), mats.marbleTable, 0, 1.22, 0);
-  addMesh(g, ctx.getBoxGeo(2.52, 0.08, 1.52), mats.gold, 0, 1.15, 0);
+  // Paneled wooden cart body & marble counter top (top ~0.87m, griddles ~0.94m)
+  addMesh(g, ctx.getBoxGeo(2.45, 0.56, 1.45), bodyMat, 0, 0.50, 0, { castShadow: true });
+  addMesh(g, ctx.getBoxGeo(2.6, 0.08, 1.6), mats.marbleTable, 0, 0.83, 0);
+  addMesh(g, ctx.getBoxGeo(2.52, 0.06, 1.52), mats.gold, 0, 0.77, 0);
 
   // Spoked brass-rimmed wooden carriage wheels
   const wheelGeo = getCachedGeo(
     ctx,
-    'crepe_cart_wheel',
-    () => new THREE.CylinderGeometry(0.42, 0.42, 0.1, 12)
+    'crepe_cart_wheel_low',
+    () => new THREE.CylinderGeometry(0.30, 0.30, 0.1, 12)
   );
   for (const sz of [-0.78, 0.78]) {
-    addMesh(g, wheelGeo, mats.woodDark, -0.55, 0.42, sz, { rx: Math.PI * 0.5 });
-    addMesh(g, wheelGeo, mats.brass, 0.65, 0.34, sz, { rx: Math.PI * 0.5 });
+    addMesh(g, wheelGeo, mats.woodDark, -0.55, 0.30, sz, { rx: Math.PI * 0.5 });
+    addMesh(g, wheelGeo, mats.brass, 0.65, 0.26, sz, { rx: Math.PI * 0.5 });
   }
 
   // Twin cast-iron crêpe griddles + golden crêpes + Nutella/berry jars
   const griddleGeo = getCachedGeo(
     ctx,
     'crepe_griddle',
-    () => new THREE.CylinderGeometry(0.36, 0.38, 0.08, 12)
+    () => new THREE.CylinderGeometry(0.36, 0.38, 0.05, 12)
   );
   const crepeGeo = getCachedGeo(
     ctx,
     'crepe_disc',
     () => new THREE.CylinderGeometry(0.28, 0.28, 0.03, 10)
   );
-  addMesh(g, griddleGeo, mats.iron, -0.52, 1.3, 0.05);
-  addMesh(g, crepeGeo, mats.crepeGold, -0.52, 1.35, 0.05);
-  addMesh(g, griddleGeo, mats.iron, 0.32, 1.3, 0.05);
-  addMesh(g, crepeGeo, mats.crepeGold, 0.32, 1.35, 0.05);
-  addMesh(g, ctx.getBoxGeo(0.18, 0.26, 0.18), mats.woodDark, 0.92, 1.38, -0.25);
-  addMesh(g, ctx.getBoxGeo(0.16, 0.24, 0.16), mats.geraniumRed, 0.92, 1.37, 0.15);
+  addMesh(g, griddleGeo, mats.iron, -0.52, 0.895, 0.05);
+  addMesh(g, crepeGeo, mats.crepeGold, -0.52, 0.925, 0.05);
+  addMesh(g, griddleGeo, mats.iron, 0.32, 0.895, 0.05);
+  addMesh(g, crepeGeo, mats.crepeGold, 0.32, 0.925, 0.05);
+  addMesh(g, ctx.getBoxGeo(0.18, 0.14, 0.18), mats.woodDark, 0.92, 0.94, -0.25);
+  addMesh(g, ctx.getBoxGeo(0.16, 0.12, 0.16), mats.geraniumRed, 0.92, 0.93, 0.15);
 
   // Brass corner poles & pitched striped crêperie canopy
   for (const sx of [-1.1, 1.1]) {
     for (const sz of [-0.65, 0.65]) {
-      addMesh(g, ctx.getBoxGeo(0.06, 1.55, 0.06), mats.brass, sx, 2.0, sz);
+      addMesh(g, ctx.getBoxGeo(0.06, 1.92, 0.06), mats.brass, sx, 1.83, sz);
     }
   }
   const roofGeo = getMansardRoofGeo(ctx, 2.65, 1.75, 0.68, 0.18);

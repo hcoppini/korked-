@@ -10,10 +10,9 @@ export class InputManager {
   public isLocked: boolean = false;
 
   private element: HTMLElement;
-  private readonly touchMode: boolean;
+  private touchMode: boolean;
   private touchActive: boolean = false;
   private pointerLocked: boolean = false;
-  private fallbackActive: boolean = false;
   private sensitivity: number = 1.0;
   private spikeClamp: number = 120;
   private ignoreNextMove: boolean = false;
@@ -138,7 +137,7 @@ export class InputManager {
       e.code === 'ArrowLeft' ||
       e.code === 'ArrowRight'
     ) {
-      if (this.isActive() || !isFormControl) {
+      if (this.isActive() && !isFormControl) {
         e.preventDefault();
       }
     }
@@ -348,6 +347,10 @@ export class InputManager {
     return this.touchMode;
   }
 
+  public enableTouchMode(): void {
+    this.touchMode = true;
+  }
+
   public requestLock(): void {
     if (this.disposed || this.touchMode) return;
     try {
@@ -381,13 +384,6 @@ export class InputManager {
     }
   }
 
-  public setFallbackActive(active: boolean): void {
-    if (this.disposed) return;
-    const wasActive = this.isActive();
-    this.fallbackActive = Boolean(active);
-    this.syncModeTransition(wasActive, this.fallbackActive);
-  }
-
   public setTouchGameplayActive(active: boolean): void {
     if (this.disposed) return;
     const wasActive = this.isActive();
@@ -396,7 +392,7 @@ export class InputManager {
   }
 
   public isActive(): boolean {
-    return this.pointerLocked || this.fallbackActive || (this.touchMode && this.touchActive);
+    return this.pointerLocked || (this.touchMode && this.touchActive);
   }
 
   public setVirtualMoveAxes(x: number, y: number): void {

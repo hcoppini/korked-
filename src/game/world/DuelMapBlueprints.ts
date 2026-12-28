@@ -77,9 +77,9 @@ const VENICE_DUEL_TILES: readonly (readonly GridTileCode[])[] = [
   /* 1 */ [CW,  C,  C,  C,  C,  C,  C,  C,  C,  C, CW],
   /* 2 */ [CW,  C,  C,  M,  C,  C,  C,  M,  C,  C, CW],
   /* 3 */ [CW,  C,  A,  C,  C,  I,  C,  C,  A,  C, CW],
-  /* 4 */ [CW,  C,  C,  C,  C,  C,  C,  C,  C,  C, CW],
+  /* 4 */ [CW,  C,  C,  C,  I,  C,  I,  C,  C,  C, CW],
   /* 5 */ [CW,  N,  N,  R,  N,  H,  N,  R,  N,  N, CW],
-  /* 6 */ [CW,  C,  C,  C,  C,  C,  C,  C,  C,  C, CW],
+  /* 6 */ [CW,  C,  C,  C,  I,  C,  I,  C,  C,  C, CW],
   /* 7 */ [CW,  C,  A,  C,  C,  I,  C,  C,  A,  C, CW],
   /* 8 */ [CW,  C,  C,  M,  C,  C,  C,  M,  C,  C, CW],
   /* 9 */ [CW,  C,  C,  C,  C,  C,  C,  C,  C,  C, CW],
@@ -91,8 +91,8 @@ const VENICE_DUEL_PROPS: readonly WorldPropPlacement[] = [
   { id: 'vduel_sign_ne', kind: 'guild_sign', gx: 9, gz: 1, y: 2.2, yaw: -Math.PI * 0.25 },
   { id: 'vduel_sign_sw', kind: 'guild_sign', gx: 1, gz: 9, y: 2.2, yaw: -Math.PI * 0.25 },
   { id: 'vduel_sign_se', kind: 'guild_sign', gx: 9, gz: 9, y: 2.2, yaw: Math.PI * 0.25 },
-  { id: 'vduel_bell_w', kind: 'bronze_bell', gx: 3, gz: 5, y: 4.5 },
-  { id: 'vduel_bell_e', kind: 'bronze_bell', gx: 7, gz: 5, y: 4.5 },
+  { id: 'vduel_bell_w', kind: 'bronze_bell', gx: 2, gz: 4, y: 2.0 },
+  { id: 'vduel_bell_e', kind: 'bronze_bell', gx: 8, gz: 6, y: 2.0 },
 ];
 
 export const VENICE_DUEL_BLUEPRINT: WorldGridBlueprint = {
@@ -106,7 +106,16 @@ export const VENICE_DUEL_BLUEPRINT: WorldGridBlueprint = {
   props: VENICE_DUEL_PROPS,
   atmosphere: { ...VENICE_MAP_BLUEPRINT.atmosphere },
   teamSpawns: SYMMETRIC_TEAM_SPAWNS,
-  ffaSpawns: SYMMETRIC_FFA_SPAWNS,
+  ffaSpawns: [
+    { x: 0, y: 0.1, z: -14, yaw: Math.PI },
+    { x: 0, y: 0.1, z: 14, yaw: 0 },
+    { x: -14, y: 0.1, z: -10, yaw: -Math.PI * 0.65 },
+    { x: 14, y: 0.1, z: 10, yaw: Math.PI * 0.35 },
+    { x: 14, y: 0.1, z: -10, yaw: Math.PI * 0.65 },
+    { x: -14, y: 0.1, z: 10, yaw: -Math.PI * 0.35 },
+    { x: -16, y: 0.1, z: -4, yaw: -Math.PI * 0.45 },
+    { x: 16, y: 0.1, z: 4, yaw: Math.PI * 0.55 },
+  ],
 };
 
 /**
@@ -120,9 +129,9 @@ const PARIS_DUEL_TILES: readonly (readonly GridTileCode[])[] = [
   /* 1 */ [MW,  C,  C,  C,  C,  C,  C,  C,  C,  C, MW],
   /* 2 */ [MW,  C,  M,  C,  F,  F,  F,  C,  M,  C, MW],
   /* 3 */ [MW,  C,  C,  A,  F,  K,  F,  A,  C,  C, MW],
-  /* 4 */ [MW,  C,  F,  F,  F,  F,  F,  F,  F,  C, MW],
+  /* 4 */ [MW,  C,  F,  F,  I,  F,  I,  F,  F,  C, MW],
   /* 5 */ [MW,  C,  P,  F,  F,  D,  F,  F,  P,  C, MW],
-  /* 6 */ [MW,  C,  F,  F,  F,  F,  F,  F,  F,  C, MW],
+  /* 6 */ [MW,  C,  F,  F,  I,  F,  I,  F,  F,  C, MW],
   /* 7 */ [MW,  C,  C,  A,  F,  K,  F,  A,  C,  C, MW],
   /* 8 */ [MW,  C,  M,  C,  F,  F,  F,  C,  M,  C, MW],
   /* 9 */ [MW,  C,  C,  C,  C,  C,  C,  C,  C,  C, MW],
@@ -134,8 +143,8 @@ const PARIS_DUEL_PROPS: readonly WorldPropPlacement[] = [
   { id: 'pduel_sign_ne', kind: 'guild_sign', gx: 9, gz: 1, y: 2.25, yaw: -Math.PI * 0.25 },
   { id: 'pduel_sign_sw', kind: 'guild_sign', gx: 1, gz: 9, y: 2.25, yaw: -Math.PI * 0.25 },
   { id: 'pduel_sign_se', kind: 'guild_sign', gx: 9, gz: 9, y: 2.25, yaw: Math.PI * 0.25 },
-  { id: 'pduel_bell_n', kind: 'bronze_bell', gx: 5, gz: 2, y: 4.5 },
-  { id: 'pduel_bell_s', kind: 'bronze_bell', gx: 5, gz: 8, y: 4.5 },
+  { id: 'pduel_bell_n', kind: 'bronze_bell', gx: 3, gz: 4, y: 2.0 },
+  { id: 'pduel_bell_s', kind: 'bronze_bell', gx: 7, gz: 6, y: 2.0 },
 ];
 
 export const PARIS_DUEL_BLUEPRINT: WorldGridBlueprint = {
@@ -162,11 +171,11 @@ const NEW_YORK_DUEL_TILES: readonly (readonly GridTileCode[])[] = [
   /* 0 */ [AB, AB, AB, AB, AB, AB, AB, AB, AB, AB, AB],
   /* 1 */ [AB,  C,  C,  C,  C, HP,  C,  C,  C,  C, AB],
   /* 2 */ [AB,  C, HV,  C,  C,  C,  C,  C, HV,  C, AB],
-  /* 3 */ [AB,  C,  C,  A,  C,  C,  C,  A,  C,  C, AB],
-  /* 4 */ [AB,  C,  C,  C,  C,  V,  C,  C,  C,  C, AB],
-  /* 5 */ [AB,  V, AB,  S, AB, AB, AB,  S, AB,  V, AB],
-  /* 6 */ [AB,  C,  C,  C,  C,  V,  C,  C,  C,  C, AB],
-  /* 7 */ [AB,  C,  C,  A,  C,  C,  C,  A,  C,  C, AB],
+  /* 3 */ [AB,  C,  C,  A,  C,  I,  C,  A,  C,  C, AB],
+  /* 4 */ [AB,  V,  C,  C,  I,  V,  I,  C,  C,  V, AB],
+  /* 5 */ [AB, AB, AB,  S, AB, AB, AB,  S, AB, AB, AB],
+  /* 6 */ [AB,  V,  C,  C,  I,  V,  I,  C,  C,  V, AB],
+  /* 7 */ [AB,  C,  C,  A,  C,  I,  C,  A,  C,  C, AB],
   /* 8 */ [AB,  C, HV,  C,  C,  C,  C,  C, HV,  C, AB],
   /* 9 */ [AB,  C,  C,  C,  C, HP,  C,  C,  C,  C, AB],
   /*10 */ [AB, AB, AB, AB, AB, AB, AB, AB, AB, AB, AB],

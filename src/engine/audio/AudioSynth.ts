@@ -4,9 +4,17 @@ import type { DoveDebugSnapshot } from '../../game/types/CombatTypes.js';
 export type AudioDiagnostics = DoveDebugSnapshot['audio'];
 
 const PENTATONIC_FREQS = [523.25, 659.25, 783.99, 1046.5, 1318.51] as const;
-const KILL_CHORD_FREQS = [1046.5, 1567.98, 2093.0] as const;
+const KILL_CHORD_FREQS = [523.25, 783.99, 1046.5] as const;
 const KILL_COMBO_SEMITONES = [0, 2, 4, 7, 9, 12] as const;
 const MASTER_GAIN_LEVEL = 0.85;
+const SPATIAL_MAX_DISTANCE = 45.0;
+const SPATIAL_REF_DISTANCE = 3.5;
+const KILL_CHIME_GATE_MS = 60;
+
+export interface SpatialAudioParams {
+  gain: number;
+  pan: number;
+}
 
 /**
  * Drop-in local audio samples in public/sfx/.
@@ -26,16 +34,136 @@ export class AudioSynth {
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted: boolean = false;
+  private adMuted: boolean = false;
+  private tabHidden: boolean = typeof document !== 'undefined' ? document.hidden : false;
+  private windowBlurred: boolean = false;
+  private lifecycleBound: boolean = false;
   private masterVolume: number = 1.0;
   private unlocked: boolean = false;
   private eventsPlayed: number = 0;
   private lastCue: string | null = null;
   private lastKillChimeMs: number = -1;
+  private lastKillChimeGateMs: number = -1;
   private killChimeStreak: number = 0;
+
+  // 3D listener pose for stereo panning & distance attenuation
+  private listenerX: number = 0;
+  private listenerY: number = 0;
+  private listenerZ: number = 0;
+  private listenerYaw: number = 0;
+  private hasListener: boolean = false;
+
+  // Procedural world ambience bed
+  private ambienceBuffer: AudioBuffer | null = null;
+  private desiredAmbienceWorld: string | null = null;
+  private ambienceWorldId: string | null = null;
+  private ambienceGain: GainNode | null = null;
+  private ambienceSources: AudioScheduledSourceNode[] = [];
+
+  // Continuous Railgun charge loop
+  private railgunChargeGain: GainNode | null = null;
+  private railgunChargeFilter: BiquadFilterNode | null = null;
+  private railgunChargeOsc: OscillatorNode | null = null;
+  private railgunChargeNoise: AudioBufferSourceNode | null = null;
 
   // Drop-in real sample buffers (cork gun samples)
   private sampleBuffers: Map<SfxSampleKey, AudioBuffer> = new Map();
   private samplePreloadStarted: boolean = false;
+
+  constructor() {
+    this.bindLifecycleListeners();
+  }
+
+  private readonly handleVisibilityChange = (): void => {
+    this.tabHidden = typeof document !== 'undefined' ? document.hidden : false;
+    if (this.tabHidden) {
+      this.suspendContext();
+    } else {
+      this.resumeContextIfAllowed();
+    }
+  };
+
+  private readonly handleWindowBlur = (): void => {
+    this.windowBlurred = true;
+    this.suspendContext();
+  };
+
+  private readonly handleWindowFocus = (): void => {
+    this.windowBlurred = false;
+    this.tabHidden = typeof document !== 'undefined' ? document.hidden : false;
+    this.resumeContextIfAllowed();
+  };
+
+  private bindLifecycleListeners(): void {
+    if (this.lifecycleBound) return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    this.lifecycleBound = true;
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('focus', this.handleWindowFocus);
+  }
+
+  public dispose(): void {
+    if (!this.lifecycleBound) return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    this.lifecycleBound = false;
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('focus', this.handleWindowFocus);
+  }
+
+  private shouldSuspendAudio(): boolean {
+    return this.adMuted || this.tabHidden || this.windowBlurred;
+  }
+
+  private isEffectivelyMuted(): boolean {
+    return this.muted || this.shouldSuspendAudio();
+  }
+
+  private suspendContext(): void {
+    if (this.ctx && this.masterGain && this.ctx.state !== 'closed') {
+      try {
+        const t = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(t);
+        this.masterGain.gain.setValueAtTime(0, t);
+      } catch {
+        // Ignore automation errors in headless environments
+      }
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      this.unlocked = false;
+      try {
+        void this.ctx.suspend().catch(() => {
+          // Ignore suspend errors in restricted environments
+        });
+      } catch {
+        // Ignore synchronous suspend errors
+      }
+    }
+  }
+
+  private resumeContextIfAllowed(): void {
+    if (this.shouldSuspendAudio()) {
+      return;
+    }
+    this.syncMasterGain();
+    if (this.ctx && this.ctx.state === 'suspended') {
+      try {
+        void this.ctx
+          .resume()
+          .then(() => {
+            if (this.ctx && this.ctx.state === 'running') {
+              this.unlocked = true;
+            }
+          })
+          .catch(() => {
+            // Headless browsers without audio hardware may reject resume()
+          });
+      } catch {
+        // Ignore synchronous resume errors in restricted environments
+      }
+    }
+  }
 
   private initContext(allowResume: boolean): AudioContext | null {
     if (typeof window === 'undefined') {
@@ -61,7 +189,7 @@ export class AudioSynth {
 
         const masterGain = ctx.createGain();
         masterGain.gain.setValueAtTime(
-          this.muted ? 0 : MASTER_GAIN_LEVEL * this.masterVolume,
+          this.isEffectivelyMuted() ? 0 : MASTER_GAIN_LEVEL * this.masterVolume,
           ctx.currentTime
         );
 
@@ -96,7 +224,12 @@ export class AudioSynth {
       }
     }
 
-    if (allowResume && this.ctx && this.ctx.state === 'suspended') {
+    if (this.shouldSuspendAudio() && this.ctx.state === 'running') {
+      this.suspendContext();
+      return this.ctx;
+    }
+
+    if (allowResume && !this.shouldSuspendAudio() && this.ctx && this.ctx.state === 'suspended') {
       try {
         void this.ctx
           .resume()
@@ -117,7 +250,7 @@ export class AudioSynth {
   }
 
   private canSynthesize(): boolean {
-    if (this.muted) return false;
+    if (this.isEffectivelyMuted()) return false;
     const ctx = this.initContext(false);
     return Boolean(ctx && this.masterGain && this.compressor && ctx.state !== 'closed');
   }
@@ -143,6 +276,22 @@ export class AudioSynth {
     return src;
   }
 
+  private getDestination(pan: number = 0): AudioNode {
+    if (
+      !this.ctx ||
+      !this.masterGain ||
+      !Number.isFinite(pan) ||
+      Math.abs(pan) <= 0.01 ||
+      typeof this.ctx.createStereoPanner !== 'function'
+    ) {
+      return this.masterGain!;
+    }
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), this.ctx.currentTime);
+    panner.connect(this.masterGain);
+    return panner;
+  }
+
   private scheduleTone(
     type: OscillatorType,
     startFreq: number,
@@ -150,7 +299,8 @@ export class AudioSynth {
     startTime: number,
     duration: number,
     peakGain: number,
-    attackSec: number = 0
+    attackSec: number = 0.004,
+    destination?: AudioNode
   ): void {
     if (!this.ctx || !this.masterGain) return;
     const osc = this.ctx.createOscillator();
@@ -158,31 +308,38 @@ export class AudioSynth {
     const safeStart = Math.max(20, startFreq);
     const safeEnd = Math.max(20, endFreq);
     const safePeak = Math.max(0.002, peakGain);
+    const safeDur = Math.max(0.008, duration);
+    const safeAttack = Math.min(safeDur * 0.45, Math.max(0.0035, attackSec));
 
     osc.type = type;
     osc.frequency.setValueAtTime(safeStart, startTime);
     if (Math.abs(safeEnd - safeStart) > 0.5) {
-      osc.frequency.exponentialRampToValueAtTime(safeEnd, startTime + duration);
+      osc.frequency.exponentialRampToValueAtTime(safeEnd, startTime + safeDur);
     }
 
-    if (attackSec > 0.001) {
-      gain.gain.setValueAtTime(0.001, startTime);
-      gain.gain.linearRampToValueAtTime(safePeak, startTime + attackSec);
-    } else {
-      gain.gain.setValueAtTime(safePeak, startTime);
-    }
-    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(safePeak, startTime + safeAttack);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + safeDur);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(destination ?? this.masterGain);
     osc.start(startTime);
-    osc.stop(startTime + duration + 0.01);
+    osc.stop(startTime + safeDur + 0.01);
   }
 
   public unlock(): void {
+    if (typeof document !== 'undefined') {
+      this.tabHidden = document.hidden;
+      if (typeof document.hasFocus === 'function' && document.hasFocus()) {
+        this.windowBlurred = false;
+      }
+    }
     const ctx = this.initContext(true);
     if (ctx) {
       this.preloadSamples();
+      if (this.desiredAmbienceWorld && !this.ambienceGain && this.canSynthesize()) {
+        this.startAmbience(this.desiredAmbienceWorld);
+      }
     }
   }
 
@@ -214,7 +371,8 @@ export class AudioSynth {
     key: SfxSampleKey,
     pitchMul: number = 1.0,
     volume: number = 1.0,
-    jitter: number = 0.05
+    jitter: number = 0.05,
+    pan: number = 0
   ): boolean {
     if (!this.ctx || !this.masterGain || this.muted) return false;
     const buffer = this.sampleBuffers.get(key);
@@ -233,7 +391,7 @@ export class AudioSynth {
       gain.gain.setValueAtTime(v, this.ctx.currentTime);
 
       src.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.getDestination(pan));
       src.start(this.ctx.currentTime);
       return true;
     } catch {
@@ -241,9 +399,170 @@ export class AudioSynth {
     }
   }
 
-  public startAmbience(): void {}
+  private getOrCreateAmbienceBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.ambienceBuffer && this.ambienceBuffer.sampleRate === ctx.sampleRate) {
+      return this.ambienceBuffer;
+    }
+    const sampleRate = ctx.sampleRate || 44100;
+    const length = Math.max(1, Math.floor(sampleRate * 2.5));
+    const buffer = ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.950 * b2 + white * 0.048;
+      data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.08) * 1.4));
+    }
+    const fadeSamples = Math.min(512, Math.floor(length * 0.05));
+    for (let i = 0; i < fadeSamples; i++) {
+      const w = i / fadeSamples;
+      data[i] = data[i] * w + data[length - 1 - i] * (1 - w);
+    }
+    this.ambienceBuffer = buffer;
+    return buffer;
+  }
 
-  public stopAmbience(): void {}
+  private stopAmbienceInternal(): void {
+    const sources = this.ambienceSources;
+    this.ambienceSources = [];
+    const gain = this.ambienceGain;
+    this.ambienceGain = null;
+    this.ambienceWorldId = null;
+
+    if (!this.ctx || this.ctx.state === 'closed') return;
+    const t = this.ctx.currentTime;
+    if (gain) {
+      try {
+        gain.gain.cancelScheduledValues(t);
+        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), t);
+        gain.gain.linearRampToValueAtTime(0.0001, t + 0.08);
+      } catch {
+        // Ignore
+      }
+    }
+    for (let i = 0; i < sources.length; i++) {
+      try {
+        sources[i].stop(t + 0.09);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public startAmbience(worldId: string = 'venice'): void {
+    const normalized =
+      worldId === 'paris' || worldId === 'paris_duel'
+        ? 'paris'
+        : worldId === 'newyork' || worldId === 'newyork_duel'
+          ? 'newyork'
+          : 'venice';
+    this.desiredAmbienceWorld = normalized;
+    if (this.ambienceWorldId === normalized && this.ambienceGain) {
+      return;
+    }
+    this.stopAmbienceInternal();
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) {
+      return;
+    }
+
+    try {
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      const buf = this.getOrCreateAmbienceBuffer(ctx);
+      const busGain = ctx.createGain();
+      busGain.gain.setValueAtTime(0.0001, t);
+      busGain.gain.linearRampToValueAtTime(0.032, t + 0.65);
+      busGain.connect(this.masterGain);
+
+      const startedSources: AudioScheduledSourceNode[] = [];
+
+      // Layer 1: Subtle filtered breeze common to all arenas
+      const breezeSrc = ctx.createBufferSource();
+      breezeSrc.buffer = buf;
+      breezeSrc.loop = true;
+      const breezeFilter = ctx.createBiquadFilter();
+      breezeFilter.type = normalized === 'newyork' ? 'bandpass' : 'lowpass';
+      breezeFilter.Q.setValueAtTime(normalized === 'newyork' ? 1.2 : 0.7, t);
+      breezeFilter.frequency.setValueAtTime(
+        normalized === 'newyork' ? 620 : normalized === 'paris' ? 500 : 420,
+        t
+      );
+
+      const breezeLfo = ctx.createOscillator();
+      breezeLfo.type = 'sine';
+      breezeLfo.frequency.setValueAtTime(normalized === 'newyork' ? 0.22 : 0.14, t);
+      const breezeLfoGain = ctx.createGain();
+      breezeLfoGain.gain.setValueAtTime(normalized === 'newyork' ? 180 : 110, t);
+      breezeLfo.connect(breezeLfoGain);
+      breezeLfoGain.connect(breezeFilter.frequency);
+
+      const breezeGain = ctx.createGain();
+      breezeGain.gain.setValueAtTime(normalized === 'newyork' ? 0.75 : 0.65, t);
+      breezeSrc.connect(breezeFilter);
+      breezeFilter.connect(breezeGain);
+      breezeGain.connect(busGain);
+      breezeSrc.start(t);
+      breezeLfo.start(t);
+      startedSources.push(breezeSrc, breezeLfo);
+
+      // Layer 2: World-specific subtle texture (Venice canal water / Paris boulevard / NY rooftop wind)
+      const detailSrc = ctx.createBufferSource();
+      detailSrc.buffer = buf;
+      detailSrc.loop = true;
+      const detailFilter = ctx.createBiquadFilter();
+      const detailGain = ctx.createGain();
+      const detailLfo = ctx.createOscillator();
+      const detailLfoGain = ctx.createGain();
+
+      if (normalized === 'venice') {
+        detailFilter.type = 'bandpass';
+        detailFilter.frequency.setValueAtTime(780, t);
+        detailFilter.Q.setValueAtTime(1.6, t);
+        detailGain.gain.setValueAtTime(0.32, t);
+        detailLfo.frequency.setValueAtTime(0.28, t);
+        detailLfoGain.gain.setValueAtTime(0.16, t);
+      } else if (normalized === 'paris') {
+        detailFilter.type = 'lowpass';
+        detailFilter.frequency.setValueAtTime(240, t);
+        detailFilter.Q.setValueAtTime(0.8, t);
+        detailGain.gain.setValueAtTime(0.38, t);
+        detailLfo.frequency.setValueAtTime(0.18, t);
+        detailLfoGain.gain.setValueAtTime(0.12, t);
+      } else {
+        detailFilter.type = 'lowpass';
+        detailFilter.frequency.setValueAtTime(185, t);
+        detailFilter.Q.setValueAtTime(1.0, t);
+        detailGain.gain.setValueAtTime(0.45, t);
+        detailLfo.frequency.setValueAtTime(0.16, t);
+        detailLfoGain.gain.setValueAtTime(0.15, t);
+      }
+
+      detailLfo.type = 'sine';
+      detailLfo.connect(detailLfoGain);
+      detailLfoGain.connect(detailGain.gain);
+      detailSrc.connect(detailFilter);
+      detailFilter.connect(detailGain);
+      detailGain.connect(busGain);
+      detailSrc.start(t, 0.7);
+      detailLfo.start(t);
+      startedSources.push(detailSrc, detailLfo);
+
+      this.ambienceGain = busGain;
+      this.ambienceSources = startedSources;
+      this.ambienceWorldId = normalized;
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  public stopAmbience(): void {
+    this.desiredAmbienceWorld = null;
+    this.stopAmbienceInternal();
+  }
 
   private syncMasterGain(): void {
     if (this.ctx && this.masterGain && this.ctx.state !== 'closed') {
@@ -251,7 +570,7 @@ export class AudioSynth {
         const t = this.ctx.currentTime;
         this.masterGain.gain.cancelScheduledValues(t);
         this.masterGain.gain.setTargetAtTime(
-          this.muted ? 0 : MASTER_GAIN_LEVEL * this.masterVolume,
+          this.isEffectivelyMuted() ? 0 : MASTER_GAIN_LEVEL * this.masterVolume,
           t,
           0.015
         );
@@ -264,6 +583,26 @@ export class AudioSynth {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.syncMasterGain();
+  }
+
+  public setAdMuted(muted: boolean): void {
+    const next = Boolean(muted);
+    if (this.adMuted === next) {
+      if (next) {
+        this.suspendContext();
+      }
+      return;
+    }
+    this.adMuted = next;
+    if (next) {
+      this.suspendContext();
+    } else {
+      this.resumeContextIfAllowed();
+    }
+  }
+
+  public isAdMuted(): boolean {
+    return this.adMuted;
   }
 
   public setMasterVolume(volume: number): void {
@@ -294,6 +633,63 @@ export class AudioSynth {
     };
   }
 
+  public updateListener(x: number, y: number, z: number, yaw: number): void {
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(z) ||
+      !Number.isFinite(yaw)
+    ) {
+      return;
+    }
+    this.listenerX = x;
+    this.listenerY = y;
+    this.listenerZ = z;
+    this.listenerYaw = yaw;
+    this.hasListener = true;
+  }
+
+  public hasListenerPose(): boolean {
+    return this.hasListener;
+  }
+
+  public computeSpatial(
+    pos: { x: number; y: number; z: number } | null | undefined,
+    maxDistance: number = SPATIAL_MAX_DISTANCE
+  ): SpatialAudioParams {
+    if (
+      !pos ||
+      !this.hasListener ||
+      !Number.isFinite(pos.x) ||
+      !Number.isFinite(pos.y) ||
+      !Number.isFinite(pos.z)
+    ) {
+      return { gain: 1.0, pan: 0 };
+    }
+
+    const dx = pos.x - this.listenerX;
+    const dy = pos.y - this.listenerY;
+    const dz = pos.z - this.listenerZ;
+    const dist = Math.hypot(dx, dy, dz);
+    const safeMax = Math.max(1, maxDistance);
+
+    if (dist >= safeMax) {
+      return { gain: 0, pan: 0 };
+    }
+
+    const inv = SPATIAL_REF_DISTANCE / Math.max(SPATIAL_REF_DISTANCE, dist);
+    const falloffWindow = Math.max(0, 1 - Math.pow(dist / safeMax, 2));
+    const gain = Math.max(0, Math.min(1, inv * falloffWindow));
+
+    const rightX = Math.cos(this.listenerYaw);
+    const rightZ = -Math.sin(this.listenerYaw);
+    const denom = Math.max(0.5, dist);
+    const rawPan = (dx * rightX + dz * rightZ) / denom;
+    const pan = Math.max(-0.95, Math.min(0.95, rawPan));
+
+    return { gain, pan };
+  }
+
   public computeDistanceVolume(
     distance: number,
     maxDistance: number = GameConfig.audio.maxHearDistance
@@ -304,16 +700,17 @@ export class AudioSynth {
     return Math.pow(linear, 1.5);
   }
 
-  private synthCorkPop(pitchMul: number, volume: number): void {
+  private synthCorkPop(pitchMul: number, volume: number, pan: number = 0): void {
     if (!this.ctx || !this.masterGain) return;
     const v = this.clampVolume(volume);
     if (v <= 0.002) return;
 
     const p = Number.isFinite(pitchMul) ? Math.max(0.25, Math.min(4.0, pitchMul)) : 1.0;
     const t = this.ctx.currentTime;
+    const dest = this.getDestination(pan);
 
     // 1. Tight low-end body thump (160->65Hz, 55ms) for tactile punch
-    this.scheduleTone('sine', 160 * Math.min(1.25, Math.max(0.7, p)), 65, t, 0.055, 0.48 * v);
+    this.scheduleTone('sine', 160 * Math.min(1.25, Math.max(0.7, p)), 65, t, 0.055, 0.48 * v, 0.004, dest);
 
     // 2. Low-pass filtered noise burst (air uncork thump)
     const noise = this.createNoiseSource(0.055);
@@ -325,33 +722,34 @@ export class AudioSynth {
       filter.frequency.exponentialRampToValueAtTime(115, t + 0.055);
 
       const noiseGain = this.ctx.createGain();
-      noiseGain.gain.setValueAtTime(Math.max(0.002, 0.56 * v), t);
+      noiseGain.gain.setValueAtTime(0.0001, t);
+      noiseGain.gain.linearRampToValueAtTime(Math.max(0.002, 0.56 * v), t + 0.004);
       noiseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
 
       noise.connect(filter);
       filter.connect(noiseGain);
-      noiseGain.connect(this.masterGain);
+      noiseGain.connect(dest);
     }
 
     // 3. Sine pitch drop (pressurized pop transient)
-    this.scheduleTone('sine', Math.max(40, 390 * p), 58, t, 0.095, 0.72 * v);
+    this.scheduleTone('sine', Math.max(40, 390 * p), 58, t, 0.095, 0.72 * v, 0.004, dest);
   }
 
   // 1. Cork Pop: Pressurized champagne uncork
-  public playCorkPop(pitchMul: number = 1.0, volume: number = 1.0): void {
+  public playCorkPop(pitchMul: number = 1.0, volume: number = 1.0, pan: number = 0): void {
     this.recordCue('cork_pop');
     if (!this.canSynthesize()) return;
-    if (this.tryPlaySample('cork_pop', pitchMul, volume, 0.06)) return;
+    if (this.tryPlaySample('cork_pop', pitchMul, volume, 0.06, pan)) return;
 
     try {
-      this.synthCorkPop(pitchMul, volume);
+      this.synthCorkPop(pitchMul, volume, pan);
     } catch {
       // Headless-safe
     }
   }
 
   // 2. Ricochet Ping: Ascending pentatonic tones per bounce
-  public playRicochet(bounceIndex: number = 0, volume: number = 1.0): void {
+  public playRicochet(bounceIndex: number = 0, volume: number = 1.0, pan: number = 0): void {
     this.recordCue('ricochet');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
@@ -360,43 +758,20 @@ export class AudioSynth {
 
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
       const idx = Math.max(0, Math.min(PENTATONIC_FREQS.length - 1, Math.floor(bounceIndex)));
       const freq = PENTATONIC_FREQS[idx];
 
-      // Body triangle ping
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.04, t + 0.025);
-
-      gain.gain.setValueAtTime(Math.max(0.002, 0.42 * v), t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(t);
-      osc.stop(t + 0.17);
-
-      // Octave shimmer
-      const shimmer = this.ctx.createOscillator();
-      const shimmerGain = this.ctx.createGain();
-      shimmer.type = 'sine';
-      shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.setValueAtTime(Math.max(0.002, 0.15 * v), t);
-      shimmerGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-
-      shimmer.connect(shimmerGain);
-      shimmerGain.connect(this.masterGain);
-      shimmer.start(t);
-      shimmer.stop(t + 0.11);
+      // Body triangle ping + octave shimmer with soft attack
+      this.scheduleTone('triangle', freq, freq * 1.04, t, 0.16, 0.42 * v, 0.004, dest);
+      this.scheduleTone('sine', freq * 2, freq * 2, t, 0.1, 0.15 * v, 0.004, dest);
     } catch {
       // Headless-safe
     }
   }
 
   // 3. Toothpick Shiv Stab: Sharper metallic blade whoosh + crisp high transient
-  public playToothpickStab(volume: number = 1.0): void {
+  public playToothpickStab(volume: number = 1.0, pan: number = 0): void {
     this.recordCue('toothpick_stab');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
@@ -405,6 +780,7 @@ export class AudioSynth {
 
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
 
       const noise = this.createNoiseSource(0.085);
       if (noise) {
@@ -415,17 +791,18 @@ export class AudioSynth {
         bp.frequency.exponentialRampToValueAtTime(850, t + 0.085);
 
         const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(Math.max(0.002, 0.45 * v), t);
+        nGain.gain.setValueAtTime(0.0001, t);
+        nGain.gain.linearRampToValueAtTime(Math.max(0.002, 0.45 * v), t + 0.004);
         nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
 
         noise.connect(bp);
         bp.connect(nGain);
-        nGain.connect(this.masterGain);
+        nGain.connect(dest);
       }
 
       // Crisp high metallic blade transients
-      this.scheduleTone('triangle', 2650, 1850, t, 0.042, 0.22 * v);
-      this.scheduleTone('sine', 3980, 2750, t, 0.036, 0.14 * v);
+      this.scheduleTone('triangle', 2650, 1850, t, 0.042, 0.22 * v, 0.004, dest);
+      this.scheduleTone('sine', 3980, 2750, t, 0.036, 0.14 * v, 0.004, dest);
 
       const osc = this.ctx.createOscillator();
       const lp = this.ctx.createBiquadFilter();
@@ -437,12 +814,13 @@ export class AudioSynth {
       lp.type = 'lowpass';
       lp.frequency.setValueAtTime(4200, t);
 
-      gain.gain.setValueAtTime(Math.max(0.002, 0.25 * v), t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(Math.max(0.002, 0.25 * v), t + 0.004);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
 
       osc.connect(lp);
       lp.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(dest);
       osc.start(t);
       osc.stop(t + 0.085);
     } catch {
@@ -450,14 +828,23 @@ export class AudioSynth {
     }
   }
 
-  // 4. GW2 Kill Chime: Juicy pop + pentatonic harmonic bell chord (+ flourish on bank shots)
+  // 4. GW2 Kill Chime: Juicy pop + warm celebratory harmonic chord (60ms priority gate)
   public playKillChime(isBankShot: boolean = false, comboCount?: number): void {
-    this.recordCue('kill_chime');
-    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) {
+      this.recordCue('kill_chime');
+      return;
+    }
 
     try {
       const t = this.ctx.currentTime;
       const nowMs = typeof performance !== 'undefined' ? performance.now() : t * 1000;
+
+      // 60ms priority gate: prevent stacking 5 piercing chords on a multi-kill frame
+      if (this.lastKillChimeGateMs >= 0 && nowMs - this.lastKillChimeGateMs < KILL_CHIME_GATE_MS) {
+        return;
+      }
+      this.lastKillChimeGateMs = nowMs;
+      this.recordCue('kill_chime');
 
       let effectiveCombo: number;
       if (comboCount !== undefined && Number.isFinite(comboCount)) {
@@ -473,20 +860,27 @@ export class AudioSynth {
       this.lastKillChimeMs = nowMs;
 
       const stepIdx = Math.min(KILL_COMBO_SEMITONES.length - 1, Math.max(0, effectiveCombo - 1));
-      const pitchRatio = Math.pow(2, KILL_COMBO_SEMITONES[stepIdx] / 12);
+      const pitchRatio = Math.min(1.5, Math.pow(2, KILL_COMBO_SEMITONES[stepIdx] / 12));
 
       // Internal synthCorkPop avoids double-counting eventsPlayed or overwriting lastCue
-      this.synthCorkPop((isBankShot ? 1.5 : 1.38) * Math.min(1.35, pitchRatio), 0.8);
+      this.synthCorkPop((isBankShot ? 1.42 : 1.32) * Math.min(1.3, pitchRatio), 0.78);
+
+      // Gentle lowpass bus keeps chord warm & punchy without piercing 2-4kHz spikes
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2400, t);
+      lp.connect(this.masterGain);
 
       for (let idx = 0; idx < KILL_CHORD_FREQS.length; idx++) {
         const freq = KILL_CHORD_FREQS[idx] * pitchRatio;
-        this.scheduleTone('sine', freq, freq, t, 0.68, 0.28 / (idx + 1));
+        const oscType: OscillatorType = idx === 0 ? 'triangle' : 'sine';
+        this.scheduleTone(oscType, freq, freq, t, 0.52, 0.24 / (idx + 1), 0.005, lp);
       }
 
       if (isBankShot) {
         // Delayed celebratory harmonic flourish for trick-shot bank kills
-        this.scheduleTone('triangle', 1318.51 * pitchRatio, 1318.51 * pitchRatio, t + 0.055, 0.55, 0.2);
-        this.scheduleTone('sine', 2637.02 * pitchRatio, 2637.02 * pitchRatio, t + 0.11, 0.55, 0.16);
+        this.scheduleTone('triangle', 783.99 * pitchRatio, 783.99 * pitchRatio, t + 0.048, 0.45, 0.16, 0.005, lp);
+        this.scheduleTone('sine', 1318.51 * pitchRatio, 1318.51 * pitchRatio, t + 0.095, 0.45, 0.13, 0.005, lp);
       }
     } catch {
       // Headless-safe
@@ -494,7 +888,7 @@ export class AudioSynth {
   }
 
   // 5. Feather Armor Break: Alarmed pigeon squawk + flutter burst
-  public playFeatherBreak(volume: number = 1.0): void {
+  public playFeatherBreak(volume: number = 1.0, pan: number = 0): void {
     this.recordCue('feather_break');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
@@ -503,6 +897,7 @@ export class AudioSynth {
 
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
 
       const osc = this.ctx.createOscillator();
       const bp = this.ctx.createBiquadFilter();
@@ -517,12 +912,13 @@ export class AudioSynth {
       bp.frequency.setValueAtTime(1200, t);
       bp.Q.setValueAtTime(1.5, t);
 
-      gain.gain.setValueAtTime(Math.max(0.002, 0.35 * v), t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(Math.max(0.002, 0.35 * v), t + 0.004);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
 
       osc.connect(bp);
       bp.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(dest);
       osc.start(t);
       osc.stop(t + 0.2);
 
@@ -535,12 +931,13 @@ export class AudioSynth {
         nBp.frequency.exponentialRampToValueAtTime(900, t + 0.14);
 
         const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(Math.max(0.002, 0.3 * v), t);
+        nGain.gain.setValueAtTime(0.0001, t);
+        nGain.gain.linearRampToValueAtTime(Math.max(0.002, 0.3 * v), t + 0.004);
         nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
 
         noise.connect(nBp);
         nBp.connect(nGain);
-        nGain.connect(this.masterGain);
+        nGain.connect(dest);
       }
     } catch {
       // Headless-safe
@@ -574,12 +971,16 @@ export class AudioSynth {
   }
 
   // 7. Mid-Air Pigeon Flap
-  public playFlap(): void {
+  public playFlap(volume: number = 1.0, pan: number = 0): void {
     this.recordCue('flap');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
+    const v = this.clampVolume(volume);
+    if (v <= 0.002) return;
+
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
 
       const noise = this.createNoiseSource(0.12);
       if (noise) {
@@ -590,27 +991,16 @@ export class AudioSynth {
         bp.frequency.exponentialRampToValueAtTime(320, t + 0.12);
 
         const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.01, t);
-        nGain.gain.linearRampToValueAtTime(0.38, t + 0.025);
+        nGain.gain.setValueAtTime(0.001, t);
+        nGain.gain.linearRampToValueAtTime(0.38 * v, t + 0.025);
         nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
 
         noise.connect(bp);
         bp.connect(nGain);
-        nGain.connect(this.masterGain);
+        nGain.connect(dest);
       }
 
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(280, t);
-      osc.frequency.exponentialRampToValueAtTime(180, t + 0.08);
-      gain.gain.setValueAtTime(0.14, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
-
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(t);
-      osc.stop(t + 0.09);
+      this.scheduleTone('sine', 280, 180, t, 0.085, 0.14 * v, 0.004, dest);
     } catch {
       // Headless-safe
     }
@@ -705,37 +1095,15 @@ export class AudioSynth {
     }
   }
 
-  // 10. Popgun Cork Reload Click
+  // 10. Popgun Cork Reload Click & Bottle-Seat Pop
   public playReload(): void {
     this.recordCue('reload');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
     try {
       const t = this.ctx.currentTime;
-
-      const click = this.ctx.createOscillator();
-      const clickGain = this.ctx.createGain();
-      click.type = 'triangle';
-      click.frequency.setValueAtTime(520, t);
-      click.frequency.exponentialRampToValueAtTime(780, t + 0.03);
-      clickGain.gain.setValueAtTime(0.22, t);
-      clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
-      click.connect(clickGain);
-      clickGain.connect(this.masterGain);
-      click.start(t);
-      click.stop(t + 0.04);
-
-      const snap = this.ctx.createOscillator();
-      const snapGain = this.ctx.createGain();
-      snap.type = 'sine';
-      snap.frequency.setValueAtTime(240, t + 0.045);
-      snap.frequency.exponentialRampToValueAtTime(480, t + 0.09);
-      snapGain.gain.setValueAtTime(0.3, t + 0.045);
-      snapGain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
-      snap.connect(snapGain);
-      snapGain.connect(this.masterGain);
-      snap.start(t + 0.045);
-      snap.stop(t + 0.1);
+      this.scheduleTone('triangle', 520, 780, t, 0.035, 0.22, 0.004);
+      this.scheduleTone('sine', 240, 480, t + 0.045, 0.055, 0.3, 0.004);
     } catch {
       // Headless-safe
     }
@@ -1022,26 +1390,44 @@ export class AudioSynth {
     }
   }
 
-  // 19. Enforcer Tin-Can Helmet CLANG
-  public playArmorClang(): void {
+  // 19. Enforcer Tin-Can Helmet CLANG (bandpass/lowpass filtered square partials + soft attack)
+  public playArmorClang(volume: number = 1.0, pan: number = 0): void {
     this.recordCue('armor_clang');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
+    const v = this.clampVolume(volume);
+    if (v <= 0.002) return;
+
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1550, t);
+      bp.frequency.exponentialRampToValueAtTime(980, t + 0.15);
+      bp.Q.setValueAtTime(1.15, t);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2600, t);
+      lp.frequency.exponentialRampToValueAtTime(1350, t + 0.15);
+
+      bp.connect(lp);
+      lp.connect(dest);
+
       const freqs = [920, 1460, 2180];
       for (let i = 0; i < freqs.length; i++) {
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(freqs[i], t);
-        osc.frequency.exponentialRampToValueAtTime(freqs[i] * 0.92, t + 0.14);
-        gain.gain.setValueAtTime(0.14 / (i + 1), t);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
-        osc.connect(gain);
-        gain.connect(this.masterGain);
-        osc.start(t);
-        osc.stop(t + 0.16);
+        this.scheduleTone(
+          'square',
+          freqs[i],
+          freqs[i] * 0.92,
+          t,
+          0.15,
+          (0.14 * v) / (i + 1),
+          0.004,
+          bp
+        );
       }
     } catch {
       // Headless-safe
@@ -1057,16 +1443,7 @@ export class AudioSynth {
       const t = this.ctx.currentTime;
       const freqs = [1760, 2637.02, 3520];
       for (let i = 0; i < freqs.length; i++) {
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freqs[i], t);
-        gain.gain.setValueAtTime(0.24 / (i + 1), t);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
-        osc.connect(gain);
-        gain.connect(this.masterGain);
-        osc.start(t);
-        osc.stop(t + 0.27);
+        this.scheduleTone('triangle', freqs[i], freqs[i], t, 0.26, 0.24 / (i + 1), 0.004);
       }
     } catch {
       // Headless-safe
@@ -1074,17 +1451,21 @@ export class AudioSynth {
   }
 
   // 21. Explosive Fizz Cooler Shockwave: Low-end boom + pressurized soda hiss + staggered fizzy crackles
-  public playCoolerBurst(): void {
+  public playCoolerBurst(volume: number = 1.0, pan: number = 0): void {
     this.recordCue('cooler_burst');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
+    const v = this.clampVolume(volume);
+    if (v <= 0.002) return;
+
     try {
       const t = this.ctx.currentTime;
-      this.synthCorkPop(0.55, 0.9);
+      const dest = this.getDestination(pan);
+      this.synthCorkPop(0.55, 0.9 * v, pan);
 
       // Punchy low-end boom
-      this.scheduleTone('sine', 125, 30, t, 0.35, 0.66);
-      this.scheduleTone('triangle', 180, 42, t, 0.24, 0.3);
+      this.scheduleTone('sine', 125, 30, t, 0.35, 0.66 * v, 0.004, dest);
+      this.scheduleTone('triangle', 180, 42, t, 0.24, 0.3 * v, 0.004, dest);
 
       // Pressurized soda hiss
       const hiss = this.createNoiseSource(0.42);
@@ -1094,11 +1475,12 @@ export class AudioSynth {
         hp.frequency.setValueAtTime(1250, t);
         hp.frequency.exponentialRampToValueAtTime(2400, t + 0.38);
         const gain = this.ctx.createGain();
-        gain.gain.setValueAtTime(0.38, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.38 * v, t + 0.004);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
         hiss.connect(hp);
         hp.connect(gain);
-        gain.connect(this.masterGain);
+        gain.connect(dest);
       }
 
       // Staggered fizzy crackle pops
@@ -1106,8 +1488,8 @@ export class AudioSynth {
       const crackleFreqs = [1380, 1080, 1560, 920];
       for (let i = 0; i < crackleOffsets.length; i++) {
         const start = t + crackleOffsets[i];
-        const amp = 0.22 - i * 0.035;
-        this.scheduleTone('triangle', crackleFreqs[i], crackleFreqs[i] * 0.42, start, 0.032, amp);
+        const amp = (0.22 - i * 0.035) * v;
+        this.scheduleTone('triangle', crackleFreqs[i], crackleFreqs[i] * 0.42, start, 0.032, amp, 0.004, dest);
 
         const tick = this.createNoiseSource(0.03, start);
         if (tick) {
@@ -1116,11 +1498,12 @@ export class AudioSynth {
           bp.Q.setValueAtTime(2.0, start);
           bp.frequency.setValueAtTime(2600 + i * 350, start);
           const tGain = this.ctx.createGain();
-          tGain.gain.setValueAtTime(amp * 0.9, start);
+          tGain.gain.setValueAtTime(0.0001, start);
+          tGain.gain.linearRampToValueAtTime(Math.max(0.002, amp * 0.9), start + 0.0035);
           tGain.gain.exponentialRampToValueAtTime(0.001, start + 0.03);
           tick.connect(bp);
           bp.connect(tGain);
-          tGain.connect(this.masterGain);
+          tGain.connect(dest);
         }
       }
     } catch {
@@ -1155,7 +1538,7 @@ export class AudioSynth {
   }
 
   // 23. Lobber Bottle-Shake Telegraph
-  public playBottleShake(volume: number = 0.65): void {
+  public playBottleShake(volume: number = 0.65, pan: number = 0): void {
     this.recordCue('bottle_shake');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
@@ -1164,20 +1547,22 @@ export class AudioSynth {
 
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
       for (let i = 0; i < 3; i++) {
         const start = t + i * 0.07;
-        const noise = this.createNoiseSource(0.045);
+        const noise = this.createNoiseSource(0.045, start);
         if (!noise) continue;
         const bp = this.ctx.createBiquadFilter();
         bp.type = 'bandpass';
         bp.frequency.setValueAtTime(2800 + i * 400, start);
         bp.Q.setValueAtTime(2.5, start);
         const gain = this.ctx.createGain();
-        gain.gain.setValueAtTime(0.22 * v, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(0.22 * v, start + 0.004);
         gain.gain.exponentialRampToValueAtTime(0.001, start + 0.045);
         noise.connect(bp);
         bp.connect(gain);
-        gain.connect(this.masterGain);
+        gain.connect(dest);
       }
     } catch {
       // Headless-safe
@@ -1581,12 +1966,16 @@ export class AudioSynth {
   }
 
   // 36. Ice Shatter: Crisp high-frequency crystalline crack for phase shift & defeat
-  public playIceShatter(): void {
+  public playIceShatter(volume: number = 1.0, pan: number = 0): void {
     this.recordCue('ice_shatter');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
 
+    const v = this.clampVolume(volume);
+    if (v <= 0.002) return;
+
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
 
       const noise = this.createNoiseSource(0.2);
       if (noise) {
@@ -1595,28 +1984,28 @@ export class AudioSynth {
         hp.frequency.setValueAtTime(2800, t);
 
         const gain = this.ctx.createGain();
-        gain.gain.setValueAtTime(0.42, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.42 * v, t + 0.004);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
 
         noise.connect(hp);
         hp.connect(gain);
-        gain.connect(this.masterGain);
+        gain.connect(dest);
       }
 
       const shardFreqs = [2480, 3320, 4180, 1920];
       for (let i = 0; i < shardFreqs.length; i++) {
         const start = t + i * 0.022;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(shardFreqs[i], start);
-        osc.frequency.exponentialRampToValueAtTime(shardFreqs[i] * 0.72, start + 0.14);
-        gain.gain.setValueAtTime(0.2 / (1 + i * 0.2), start);
-        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.16);
-        osc.connect(gain);
-        gain.connect(this.masterGain);
-        osc.start(start);
-        osc.stop(start + 0.17);
+        this.scheduleTone(
+          i % 2 === 0 ? 'triangle' : 'sine',
+          shardFreqs[i],
+          shardFreqs[i] * 0.72,
+          start,
+          0.15,
+          (0.2 * v) / (1 + i * 0.2),
+          0.004,
+          dest
+        );
       }
     } catch {
       // Headless-safe
@@ -1649,8 +2038,8 @@ export class AudioSynth {
       // Headless-safe
     }
   }
-  // 38. Expressive Pigeon Coo / Alert Trill (uses sfx/pigeon_coo.ogg if installed)
-  public playPigeonCoo(pitchMul: number = 1.0, volume: number = 0.65): void {
+  // 38. Expressive Pigeon Coo / Alert Trill
+  public playPigeonCoo(pitchMul: number = 1.0, volume: number = 0.65, pan: number = 0): void {
     this.recordCue('pigeon_coo');
     if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
     const v = this.clampVolume(volume);
@@ -1658,6 +2047,7 @@ export class AudioSynth {
 
     try {
       const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
       const p = Number.isFinite(pitchMul) ? Math.max(0.65, Math.min(1.6, pitchMul)) : 1.0;
 
       // Two-syllable organic street-pigeon coo with gentle throat trill LFO
@@ -1681,13 +2071,13 @@ export class AudioSynth {
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(1150, t);
 
-      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.setValueAtTime(0.0001, t);
       gain.gain.linearRampToValueAtTime(0.24 * v, t + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(dest);
 
       osc.start(t);
       lfo.start(t);
@@ -2016,6 +2406,313 @@ export class AudioSynth {
         if (i === 2) {
           this.scheduleTone('sine', freq * 2, freq * 2, start, 0.34, 0.11, 0.01);
         }
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 47. Spatial Sniper Scope Lock Chirp
+  public playSniperLock(volume: number = 1.0, pan: number = 0): void {
+    this.recordCue('sniper_lock');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    const v = this.clampVolume(volume);
+    if (v <= 0.002) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
+      this.scheduleTone('triangle', 1760, 2349.32, t, 0.055, 0.18 * v, 0.004, dest);
+      this.scheduleTone('sine', 2637.02, 2637.02, t + 0.04, 0.075, 0.14 * v, 0.004, dest);
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 48. Crisp Soft Sneaker-Patter Footstep (and wet Venice canal water splash!)
+  public playFootstep(isRush: boolean = false, inWater: boolean = false): void {
+    this.recordCue(inWater ? 'footstep_water' : 'footstep');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const pitchJitter = 0.92 + Math.random() * 0.18;
+      const rushGain = isRush ? 1.25 : 1.0;
+
+      if (inWater) {
+        const splash = this.createNoiseSource(0.13, t);
+        if (splash) {
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.setValueAtTime(0.95, t);
+          bp.frequency.setValueAtTime(1650 * pitchJitter, t);
+          bp.frequency.exponentialRampToValueAtTime(680, t + 0.13);
+          const sGain = this.ctx.createGain();
+          sGain.gain.setValueAtTime(0.0001, t);
+          sGain.gain.linearRampToValueAtTime(0.16 * rushGain, t + 0.006);
+          sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+          splash.connect(bp);
+          bp.connect(sGain);
+          sGain.connect(this.masterGain);
+        }
+        const droplet = this.createNoiseSource(0.08, t + 0.02);
+        if (droplet) {
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(2700, t + 0.02);
+          const dGain = this.ctx.createGain();
+          dGain.gain.setValueAtTime(0.0001, t + 0.02);
+          dGain.gain.linearRampToValueAtTime(0.085 * rushGain, t + 0.026);
+          dGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+          droplet.connect(hp);
+          hp.connect(dGain);
+          dGain.connect(this.masterGain);
+        }
+        this.scheduleTone('sine', 420 * pitchJitter, 760 * pitchJitter, t + 0.01, 0.045, 0.045 * rushGain, 0.004);
+      } else {
+        const patter = this.createNoiseSource(0.04, t);
+        if (patter) {
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.setValueAtTime(1.2, t);
+          bp.frequency.setValueAtTime(1100 * pitchJitter, t);
+          bp.frequency.exponentialRampToValueAtTime(580, t + 0.04);
+          const pGain = this.ctx.createGain();
+          pGain.gain.setValueAtTime(0.0001, t);
+          pGain.gain.linearRampToValueAtTime(0.08 * rushGain, t + 0.004);
+          pGain.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+          patter.connect(bp);
+          bp.connect(pGain);
+          pGain.connect(this.masterGain);
+        }
+        this.scheduleTone('sine', 128 * pitchJitter, 58, t, 0.038, 0.065 * rushGain, 0.004);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 49. Rising Fizzy Railgun Charge Loop & Ready Dings
+  public startRailgunCharge(): void {
+    if (this.railgunChargeGain) return;
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      const buf = this.getOrCreateAmbienceBuffer(ctx);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.055, t + 0.04);
+      gain.connect(this.masterGain);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.setValueAtTime(2.0, t);
+      filter.frequency.setValueAtTime(900, t);
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      noise.loop = true;
+      noise.connect(filter);
+      filter.connect(gain);
+      noise.start(t);
+
+      const osc = ctx.createOscillator();
+      const oscGain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, t);
+      oscGain.gain.setValueAtTime(0.42, t);
+      osc.connect(oscGain);
+      oscGain.connect(gain);
+      osc.start(t);
+
+      this.railgunChargeGain = gain;
+      this.railgunChargeFilter = filter;
+      this.railgunChargeOsc = osc;
+      this.railgunChargeNoise = noise;
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  public updateRailgunCharge(charge: number): void {
+    if (!this.canSynthesize() || !this.ctx) return;
+    if (!this.railgunChargeGain) {
+      this.startRailgunCharge();
+    }
+    if (!this.railgunChargeGain || !this.railgunChargeFilter || !this.railgunChargeOsc) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const c = Number.isFinite(charge) ? Math.max(0, Math.min(1, charge)) : 0;
+      this.railgunChargeFilter.frequency.setTargetAtTime(900 + c * 2700, t, 0.025);
+      this.railgunChargeOsc.frequency.setTargetAtTime(240 + c * 520, t, 0.025);
+      this.railgunChargeGain.gain.setTargetAtTime(0.055 + c * 0.085, t, 0.025);
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  public stopRailgunCharge(): void {
+    const gain = this.railgunChargeGain;
+    const osc = this.railgunChargeOsc;
+    const noise = this.railgunChargeNoise;
+    this.railgunChargeGain = null;
+    this.railgunChargeFilter = null;
+    this.railgunChargeOsc = null;
+    this.railgunChargeNoise = null;
+
+    if (!this.ctx || this.ctx.state === 'closed') return;
+    const t = this.ctx.currentTime;
+    try {
+      if (gain) {
+        gain.gain.cancelScheduledValues(t);
+        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), t);
+        gain.gain.linearRampToValueAtTime(0.0001, t + 0.03);
+      }
+      osc?.stop(t + 0.04);
+      noise?.stop(t + 0.04);
+    } catch {
+      // Ignore
+    }
+  }
+
+  public playRailgunReady(isFull: boolean = false): void {
+    this.recordCue(isFull ? 'railgun_full' : 'railgun_ready');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      if (isFull) {
+        this.scheduleTone('triangle', 1567.98, 1567.98, t, 0.13, 0.13, 0.004);
+        this.scheduleTone('sine', 2349.32, 2349.32, t + 0.02, 0.14, 0.1, 0.004);
+      } else {
+        this.scheduleTone('sine', 1174.66, 1244.51, t, 0.09, 0.1, 0.004);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 50. Dry-Fire / Low-Fizz Trigger Click
+  public playDryFire(): void {
+    this.recordCue('dry_fire');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      this.scheduleTone('triangle', 680, 280, t, 0.032, 0.16, 0.0035);
+      const click = this.createNoiseSource(0.022, t);
+      if (click) {
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.setValueAtTime(2.2, t);
+        bp.frequency.setValueAtTime(2200, t);
+        const cGain = this.ctx.createGain();
+        cGain.gain.setValueAtTime(0.0001, t);
+        cGain.gain.linearRampToValueAtTime(0.14, t + 0.0035);
+        cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+        click.connect(bp);
+        bp.connect(cGain);
+        cGain.connect(this.masterGain);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 51. Subtle UI Button Click
+  public playUiClick(): void {
+    this.recordCue('ui_click');
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      this.scheduleTone('triangle', 920, 640, t, 0.028, 0.11, 0.0035);
+      const tick = this.createNoiseSource(0.014, t);
+      if (tick) {
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.setValueAtTime(2.0, t);
+        bp.frequency.setValueAtTime(2600, t);
+        const tGain = this.ctx.createGain();
+        tGain.gain.setValueAtTime(0.0001, t);
+        tGain.gain.linearRampToValueAtTime(0.07, t + 0.0035);
+        tGain.gain.exponentialRampToValueAtTime(0.001, t + 0.014);
+        tick.connect(bp);
+        bp.connect(tGain);
+        tGain.connect(this.masterGain);
+      }
+    } catch {
+      // Headless-safe
+    }
+  }
+
+  // 52. Spatial Boss Telegraph Cues
+  public playBossTelegraph(
+    kind: 'frost' | 'inhale' | 'prism' | 'divine' | 'dash' | 'phase2',
+    volume: number = 1.0,
+    pan: number = 0
+  ): void {
+    this.recordCue(`boss_${kind}`);
+    if (!this.canSynthesize() || !this.ctx || !this.masterGain) return;
+
+    const v = this.clampVolume(volume);
+    if (v <= 0.002) return;
+
+    try {
+      const t = this.ctx.currentTime;
+      const dest = this.getDestination(pan);
+
+      if (kind === 'frost') {
+        this.scheduleTone('triangle', 1480, 2240, t, 0.24, 0.18 * v, 0.01, dest);
+        this.scheduleTone('sine', 2960, 2080, t + 0.04, 0.22, 0.12 * v, 0.008, dest);
+      } else if (kind === 'inhale') {
+        this.scheduleTone('sine', 120, 340, t, 0.32, 0.26 * v, 0.02, dest);
+        const hiss = this.createNoiseSource(0.28, t);
+        if (hiss) {
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.setValueAtTime(2.0, t);
+          bp.frequency.setValueAtTime(650, t);
+          bp.frequency.exponentialRampToValueAtTime(1900, t + 0.28);
+          const hGain = this.ctx.createGain();
+          hGain.gain.setValueAtTime(0.0001, t);
+          hGain.gain.linearRampToValueAtTime(0.2 * v, t + 0.06);
+          hGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+          hiss.connect(bp);
+          bp.connect(hGain);
+          hGain.connect(dest);
+        }
+      } else if (kind === 'prism') {
+        this.scheduleTone('triangle', 1174.66, 1760, t, 0.18, 0.18 * v, 0.008, dest);
+        this.scheduleTone('sine', 1567.98, 2349.32, t + 0.045, 0.18, 0.14 * v, 0.008, dest);
+      } else if (kind === 'divine') {
+        this.scheduleTone('triangle', 587.33, 880, t, 0.26, 0.22 * v, 0.01, dest);
+        this.scheduleTone('sine', 1174.66, 1760, t + 0.03, 0.26, 0.15 * v, 0.01, dest);
+      } else if (kind === 'dash') {
+        const whoosh = this.createNoiseSource(0.16, t);
+        if (whoosh) {
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.setValueAtTime(1.5, t);
+          bp.frequency.setValueAtTime(1800, t);
+          bp.frequency.exponentialRampToValueAtTime(480, t + 0.16);
+          const wGain = this.ctx.createGain();
+          wGain.gain.setValueAtTime(0.0001, t);
+          wGain.gain.linearRampToValueAtTime(0.24 * v, t + 0.015);
+          wGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+          whoosh.connect(bp);
+          bp.connect(wGain);
+          wGain.connect(dest);
+        }
+        this.scheduleTone('triangle', 460, 210, t, 0.12, 0.15 * v, 0.005, dest);
+      } else {
+        this.scheduleTone('sine', 140, 52, t, 0.35, 0.34 * v, 0.01, dest);
+        this.scheduleTone('triangle', 330, 660, t, 0.28, 0.18 * v, 0.015, dest);
       }
     } catch {
       // Headless-safe

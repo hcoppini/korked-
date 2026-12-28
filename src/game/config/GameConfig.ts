@@ -222,7 +222,7 @@ export const GameConfig = {
     wingGlideGravity: 2.8,
     wingGlideMaxFallSpeed: -2.0,
     awningBounceVelY: 12.0,
-    maxUpwardVelY: 14.0,
+    maxUpwardVelY: 22.0,
     perchAntiCampSec: 3.0,
     // v2.2 Focus Slow-Mo (Prada Infrared + Railgun Aim)
     focusSlowMoDuration: 3.0,
@@ -260,7 +260,7 @@ export const GameConfig = {
     snapPopCost: 25, // 4 crisp shots per 100% tank
     railgunFizzCost: 50, // Flat 2 pips = 50% tank per Railgun shot
     snapPopSpeed: 54.0,
-    snapPopMaxBounces: 0,
+    snapPopMaxBounces: 1,
     snapPopCooldown: 0.10,
     snapPopFloorGrazes: 1,
     snapPopBonusBounces: 0,

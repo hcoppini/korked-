@@ -18,6 +18,9 @@ import {
 } from '../src/shared/MultiplayerTypes.js';
 import {
   SERVER_MAP_SPAWNS,
+  hasServerLineOfSight,
+  isBlockedByServerCover,
+  isMapHazardPos,
   pickSafestSpawn,
   pickTeamSpawn,
 } from './MapSpawns.js';
@@ -39,11 +42,28 @@ export interface ServerPlayerState extends MpPlayerInfo {
   spawnProtectedUntilMs: number;
   respawnAtMs: number;
   lastHitClaimMs: number;
+  lastDamagedAtMs: number;
+  streakCount: number;
+  multiKillCount: number;
+  lastKillAtMs: number;
   // Bot AI fields
   botStrafeDir: number;
   botStrafeFlipAtMs: number;
   botNextShotAtMs: number;
   botRushEndAtMs: number;
+}
+
+interface PendingBotShot {
+  attackerId: string;
+  targetId: string;
+  source: MpKillSource;
+  weaponSlot: MpWeaponSlot;
+  originX: number;
+  originZ: number;
+  dirX: number;
+  dirZ: number;
+  impactAtMs: number;
+  accuracy: number;
 }
 
 export interface MatchEngineCallbacks {
@@ -55,7 +75,11 @@ const TICK_RATE_HZ = 20;
 const TICK_INTERVAL_MS = 1000 / TICK_RATE_HZ;
 const COUNTDOWN_DURATION_SEC = 3;
 const ROUND_END_DELAY_SEC = 2.5;
-const RESPAWN_DELAY_MS = 2000;
+const RESPAWN_DELAY_MS = 2200;
+const REGEN_DELAY_MS = 3200;
+const REGEN_RATE_PER_SEC = 32;
+const MULTI_KILL_WINDOW_MS = 4500;
+const BOT_CORK_SPEED = 52;
 const MIN_HIT_CLAIM_INTERVAL_MS = 25;
 
 export class MatchEngine {
@@ -78,6 +102,7 @@ export class MatchEngine {
   private lastCountdownWhole = -1;
   private callbacks: MatchEngineCallbacks;
   private botProjCounter = 0;
+  private pendingBotShots: PendingBotShot[] = [];
 
   constructor(
     roomId: string,
@@ -105,7 +130,7 @@ export class MatchEngine {
         isHost: p.id === this.hostId,
         team: p.team,
         alive: p.alive,
-        hp: p.hp,
+        hp: Math.round(p.hp),
         maxHp: p.maxHp,
         spawnProtected: now < p.spawnProtectedUntilMs,
         kills: p.kills,
@@ -155,6 +180,7 @@ export class MatchEngine {
     this.teamScores = { red: 0, blue: 0 };
     this.winnerLabel = null;
     this.winnerTeam = null;
+    this.pendingBotShots.length = 0;
     for (const p of this.players.values()) {
       p.kills = 0;
       p.deaths = 0;
@@ -166,6 +192,10 @@ export class MatchEngine {
       p.hasCork = true;
       p.isRushing = false;
       p.respawnAtMs = 0;
+      p.lastDamagedAtMs = 0;
+      p.streakCount = 0;
+      p.multiKillCount = 0;
+      p.lastKillAtMs = 0;
     }
 
     this.state = 'countdown';
@@ -192,6 +222,7 @@ export class MatchEngine {
     this.countdownSec = 0;
     this.winnerLabel = null;
     this.winnerTeam = null;
+    this.pendingBotShots.length = 0;
     for (const p of this.players.values()) {
       p.alive = true;
       p.hp = MP_MAX_HP;
@@ -203,11 +234,16 @@ export class MatchEngine {
       p.deaths = 0;
       p.score = 0;
       p.respawnAtMs = 0;
+      p.lastDamagedAtMs = 0;
+      p.streakCount = 0;
+      p.multiKillCount = 0;
+      p.lastKillAtMs = 0;
     }
     this.callbacks.broadcast({ type: 'room:state', room: this.getSnapshot() });
   }
 
   public dispose(): void {
+    this.pendingBotShots.length = 0;
     this.stopTickLoop();
   }
 
@@ -393,11 +429,15 @@ export class MatchEngine {
     }
 
     const baseDamage = getBaseWeaponDamage(source, weaponSlot);
-    const reboundMultiplier = getReboundDamageMultiplier(bounceCount);
+    const effectiveBounce = source === 'ricochet' ? Math.max(1, bounceCount) : bounceCount;
+    const reboundMultiplier = getReboundDamageMultiplier(effectiveBounce);
     const headshotMultiplier = isHeadshot ? 2.0 : 1.0;
     const damage = Math.round(baseDamage * reboundMultiplier * headshotMultiplier);
 
-    victim.hp = Math.max(0, victim.hp - damage);
+    victim.hp = Math.max(0, Math.round(victim.hp - damage));
+    if (damage > 0) {
+      victim.lastDamagedAtMs = now;
+    }
 
     const damageEvent: MpDamageEvent = {
       attackerId: attacker ? attacker.id : null,
@@ -457,9 +497,28 @@ export class MatchEngine {
     victim.deaths += 1;
     victim.isRushing = false;
     victim.hasCork = false;
+    victim.streakCount = 0;
+    victim.multiKillCount = 0;
+    victim.lastKillAtMs = 0;
 
+    let streakLabel: string | undefined;
     if (attacker && attacker.id !== victim.id) {
       attacker.kills += 1;
+      attacker.streakCount += 1;
+      attacker.multiKillCount =
+        attacker.lastKillAtMs > 0 && now - attacker.lastKillAtMs <= MULTI_KILL_WINDOW_MS
+          ? attacker.multiKillCount + 1
+          : 1;
+      attacker.lastKillAtMs = now;
+
+      if (attacker.multiKillCount >= 4 || attacker.streakCount >= 5) {
+        streakLabel = 'UNCORKED STREAK!';
+      } else if (attacker.multiKillCount === 3 || attacker.streakCount === 3) {
+        streakLabel = 'TRIPLE POP';
+      } else if (attacker.multiKillCount === 2) {
+        streakLabel = 'DOUBLE POP';
+      }
+
       let scoreGain = 1;
       if (source === 'ricochet' || bounceCount > 0) scoreGain += 1;
       if (isHeadshot) scoreGain += 1;
@@ -481,6 +540,7 @@ export class MatchEngine {
     if (isHeadshot) tags.push('HEADSHOT');
     if (bounceCount > 0) tags.push(`BANK x${bounceCount}`);
     if (source === 'toothpick') tags.push('SHIV');
+    if (source === 'railgun') tags.push('RAILGUN');
 
     const killEvent: MpKillEvent = {
       killerId: attacker ? attacker.id : null,
@@ -497,6 +557,7 @@ export class MatchEngine {
       isHeadshot,
       weaponSlot,
       tags,
+      ...(streakLabel ? { streakLabel } : {}),
     };
 
     this.callbacks.broadcast({
@@ -525,6 +586,7 @@ export class MatchEngine {
     const modeMeta = MP_MODE_META[this.config.mode];
     this.roundNumber += 1;
     this.state = 'playing';
+    this.pendingBotShots.length = 0;
     this.timeRemainingSec = modeMeta.roundBased
       ? this.config.roundTimeSec || modeMeta.defaultRoundTimeSec
       : this.config.matchTimeSec || modeMeta.defaultMatchTimeSec;
@@ -579,6 +641,8 @@ export class MatchEngine {
     p.isSliding = false;
     p.isGrounded = true;
     p.respawnAtMs = 0;
+    p.lastDamagedAtMs = 0;
+    p.streakCount = 0;
     p.botNextShotAtMs = now + 900 + Math.random() * 800;
   }
 
@@ -711,7 +775,19 @@ export class MatchEngine {
     if (this.state !== 'playing') return;
 
     const modeMeta = MP_MODE_META[this.config.mode];
+    const dtSec = TICK_INTERVAL_MS / 1000;
     this.timeRemainingSec = Math.max(0, (this.phaseEndAtMs - now) / 1000);
+
+    // CoD-style auto health regeneration (after 3.2s out of combat, +32 HP/s up to 100 HP)
+    for (const p of this.players.values()) {
+      if (!p.alive || p.hp >= p.maxHp) continue;
+      if (p.lastDamagedAtMs === 0 || now - p.lastDamagedAtMs >= REGEN_DELAY_MS) {
+        p.hp = Math.min(p.maxHp, p.hp + REGEN_RATE_PER_SEC * dtSec);
+      }
+    }
+
+    // Resolve delayed bot projectile flights with LOS & dodge fairness
+    this.resolvePendingBotShots(now);
 
     // Process respawns for respawn-based modes (FFA / TDM)
     if (!modeMeta.roundBased) {
@@ -736,7 +812,7 @@ export class MatchEngine {
     }
 
     // Step optional server bots
-    this.stepBots(now, TICK_INTERVAL_MS / 1000);
+    this.stepBots(now, dtSec);
 
     // Check timer expiration
     if (now >= this.phaseEndAtMs) {
@@ -796,7 +872,7 @@ export class MatchEngine {
         isRushing: p.isRushing,
         hasCork: p.hasCork,
         alive: p.alive,
-        hp: p.hp,
+        hp: Math.round(p.hp),
         maxHp: p.maxHp,
         weaponSlot: p.weaponSlot,
         spawnProtected: now < p.spawnProtectedUntilMs,
@@ -812,9 +888,55 @@ export class MatchEngine {
     });
   }
 
+  private resolvePendingBotShots(now: number): void {
+    for (let i = this.pendingBotShots.length - 1; i >= 0; i--) {
+      const shot = this.pendingBotShots[i];
+      if (now < shot.impactAtMs) continue;
+      this.pendingBotShots.splice(i, 1);
+
+      const attacker = this.players.get(shot.attackerId);
+      const victim = this.players.get(shot.targetId);
+      if (!attacker || !victim || !victim.alive) continue;
+      if (now < victim.spawnProtectedUntilMs) continue;
+
+      // Never damage targets that moved behind cover or dodged out of the projectile lane
+      const hasLos = hasServerLineOfSight(
+        this.config.mapId,
+        shot.originX,
+        shot.originZ,
+        victim.x,
+        victim.z
+      );
+      if (!hasLos) continue;
+
+      const relX = victim.x - shot.originX;
+      const relZ = victim.z - shot.originZ;
+      const along = relX * shot.dirX + relZ * shot.dirZ;
+      if (along < 0) continue;
+      const perpSq = relX * relX + relZ * relZ - along * along;
+      const hitRadius = shot.source === 'toothpick' ? 1.15 : 0.78;
+      if (perpSq > hitRadius * hitRadius) continue;
+
+      if (Math.random() <= shot.accuracy) {
+        this.applyDamage(
+          attacker,
+          victim,
+          shot.source,
+          0,
+          victim.x,
+          victim.y + 0.9,
+          victim.z,
+          shot.weaponSlot,
+          false
+        );
+      }
+    }
+  }
+
   private stepBots(now: number, dt: number): void {
     const modeMeta = MP_MODE_META[this.config.mode];
     const bounds = SERVER_MAP_SPAWNS[this.config.mapId].botBounds;
+    const mapId = this.config.mapId;
 
     for (const bot of this.players.values()) {
       if (!bot.isBot || !bot.alive) continue;
@@ -822,17 +944,19 @@ export class MatchEngine {
       bot.isRushing = false;
       bot.hasCork = true;
 
-      // Find nearest alive enemy
+      // Prefer nearest alive enemy with line-of-sight; fallback to nearest alive enemy
       let target: ServerPlayerState | null = null;
-      let bestDistSq = Infinity;
+      let bestScore = Infinity;
       for (const other of this.players.values()) {
         if (other.id === bot.id || !other.alive) continue;
         if (modeMeta.teamBased && other.team === bot.team) continue;
         const dx = other.x - bot.x;
         const dz = other.z - bot.z;
         const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
+        const losBonus = hasServerLineOfSight(mapId, bot.x, bot.z, other.x, other.z) ? 0.4 : 1.0;
+        const score = dSq * losBonus;
+        if (score < bestScore) {
+          bestScore = score;
           target = other;
         }
       }
@@ -842,102 +966,149 @@ export class MatchEngine {
       const dx = target.x - bot.x;
       const dz = target.z - bot.z;
       const dist = Math.max(0.01, Math.sqrt(dx * dx + dz * dz));
-      const nx = dx / dist;
-      const nz = dz / dist;
+      let nx = dx / dist;
+      let nz = dz / dist;
+      const hasLos = hasServerLineOfSight(mapId, bot.x, bot.z, target.x, target.z);
+
+      // On canal/canyon duel maps, steer toward bridges (x = -8 / +8) before crossing z = 0
+      if (
+        (mapId === 'venice_duel' || mapId === 'newyork_duel') &&
+        Math.sign(bot.z) !== Math.sign(target.z) &&
+        Math.abs(bot.z) < 6.0
+      ) {
+        const bridgeX = Math.abs(bot.x + 8) <= Math.abs(bot.x - 8) ? -8 : 8;
+        if (Math.abs(bot.x - bridgeX) > 1.3) {
+          const bdx = bridgeX - bot.x;
+          const bdz = 0 - bot.z;
+          const bLen = Math.hypot(bdx, bdz) || 1;
+          nx = bdx / bLen;
+          nz = bdz / bLen;
+        }
+      }
 
       // Face target
-      bot.yaw = Math.atan2(-nx, -nz);
+      bot.yaw = Math.atan2(-(dx / dist), -(dz / dist));
       bot.pitch = 0;
 
       if (now >= bot.botStrafeFlipAtMs) {
         bot.botStrafeDir = Math.random() < 0.5 ? -1 : 1;
-        bot.botStrafeFlipAtMs = now + 900 + Math.random() * 1400;
+        bot.botStrafeFlipAtMs = now + 800 + Math.random() * 1200;
       }
 
-      const moveSpeed = 5.4;
-      const forwardBias = dist > 14 ? 0.65 : dist < 6 ? -0.35 : 0.15;
+      const moveSpeed = 5.6;
+      const forwardBias = !hasLos ? 0.72 : dist > 14 ? 0.65 : dist < 5.5 ? -0.35 : 0.15;
       const strafeX = -nz * bot.botStrafeDir;
       const strafeZ = nx * bot.botStrafeDir;
 
-      const vx = (nx * forwardBias + strafeX * 0.65) * moveSpeed;
-      const vz = (nz * forwardBias + strafeZ * 0.65) * moveSpeed;
+      const vx = (nx * forwardBias + strafeX * (hasLos ? 0.7 : 0.85)) * moveSpeed;
+      const vz = (nz * forwardBias + strafeZ * (hasLos ? 0.7 : 0.85)) * moveSpeed;
 
-      bot.vx = vx;
-      bot.vz = vz;
-      bot.x = Math.max(-bounds, Math.min(bounds, bot.x + vx * dt));
-      bot.z = Math.max(-bounds, Math.min(bounds, bot.z + vz * dt));
+      const nextX = Math.max(-bounds, Math.min(bounds, bot.x + vx * dt));
+      const nextZ = Math.max(-bounds, Math.min(bounds, bot.z + vz * dt));
+      if (!isBlockedByServerCover(mapId, nextX, nextZ) && !isMapHazardPos(mapId, nextX, nextZ)) {
+        bot.vx = vx;
+        bot.vz = vz;
+        bot.x = nextX;
+        bot.z = nextZ;
+      } else {
+        // Slide along unblocked axis and flip strafe around cover
+        let moved = false;
+        if (!isBlockedByServerCover(mapId, nextX, bot.z) && !isMapHazardPos(mapId, nextX, bot.z)) {
+          bot.vx = vx;
+          bot.vz = 0;
+          bot.x = nextX;
+          moved = true;
+        } else if (
+          !isBlockedByServerCover(mapId, bot.x, nextZ) &&
+          !isMapHazardPos(mapId, bot.x, nextZ)
+        ) {
+          bot.vx = 0;
+          bot.vz = vz;
+          bot.z = nextZ;
+          moved = true;
+        }
+        if (!moved) {
+          bot.vx = 0;
+          bot.vz = 0;
+        }
+        bot.botStrafeDir *= -1;
+        bot.botStrafeFlipAtMs = now + 700;
+      }
       bot.y = 0.1;
 
-      // Bot attack decision (repeatable shots without 1-chamber lock)
-      if (now >= bot.botNextShotAtMs) {
-        if (dist <= 2.7) {
-          bot.botNextShotAtMs = now + 950;
-          this.callbacks.broadcast({
-            type: 'combat:stab',
-            event: {
-              ownerId: bot.id,
-              x: bot.x,
-              y: bot.y + 1.0,
-              z: bot.z,
-              dx: nx,
-              dy: 0,
-              dz: nz,
-            },
-          });
-          if (now >= target.spawnProtectedUntilMs && Math.random() < 0.65) {
-            this.applyDamage(
-              bot,
-              target,
-              'toothpick',
-              0,
-              target.x,
-              target.y + 0.9,
-              target.z,
-              'shiv',
-              false
-            );
-          }
-        } else if (dist <= 26) {
-          bot.botNextShotAtMs = now + 1100 + Math.random() * 900;
+      // Never fire blindly through cover; only attack with clear line-of-sight
+      if (!hasLos || now < bot.botNextShotAtMs) continue;
 
-          const spread = 0.08;
-          const sdx = nx + (Math.random() - 0.5) * spread;
-          const sdz = nz + (Math.random() - 0.5) * spread;
-          const len = Math.hypot(sdx, sdz) || 1;
-          const projId = `bot_cork_${++this.botProjCounter}`;
-          const botWeapon = sanitizeWeaponSlot(bot.weaponSlot);
+      const aimX = dx / dist;
+      const aimZ = dz / dist;
+      if (dist <= 2.3) {
+        bot.botNextShotAtMs = now + 1150;
+        this.callbacks.broadcast({
+          type: 'combat:stab',
+          event: {
+            ownerId: bot.id,
+            x: bot.x,
+            y: bot.y + 1.0,
+            z: bot.z,
+            dx: aimX,
+            dy: 0,
+            dz: aimZ,
+          },
+        });
+        this.pendingBotShots.push({
+          attackerId: bot.id,
+          targetId: target.id,
+          source: 'toothpick',
+          weaponSlot: 'shiv',
+          originX: bot.x,
+          originZ: bot.z,
+          dirX: aimX,
+          dirZ: aimZ,
+          impactAtMs: now + 180,
+          accuracy: 0.65,
+        });
+      } else if (dist <= 26) {
+        bot.botNextShotAtMs = now + 950 + Math.random() * 850;
 
-          this.callbacks.broadcast({
-            type: 'combat:fire',
-            event: {
-              projId,
-              ownerId: bot.id,
-              x: bot.x,
-              y: bot.y + 1.15,
-              z: bot.z,
-              dx: sdx / len,
-              dy: 0,
-              dz: sdz / len,
-              weaponSlot: botWeapon,
-            },
-          });
+        const spread = 0.09;
+        const sdx = aimX + (Math.random() - 0.5) * spread;
+        const sdz = aimZ + (Math.random() - 0.5) * spread;
+        const len = Math.hypot(sdx, sdz) || 1;
+        const dirX = sdx / len;
+        const dirZ = sdz / len;
+        const projId = `bot_cork_${++this.botProjCounter}`;
+        const botWeapon = sanitizeWeaponSlot(bot.weaponSlot);
 
-          // Fair probabilistic hit check for bot shots at close/medium range
-          const hitChance = dist < 10 ? 0.38 : dist < 18 ? 0.22 : 0.12;
-          if (now >= target.spawnProtectedUntilMs && Math.random() < hitChance) {
-            this.applyDamage(
-              bot,
-              target,
-              'direct',
-              0,
-              target.x,
-              target.y + 0.9,
-              target.z,
-              botWeapon,
-              false
-            );
-          }
-        }
+        this.callbacks.broadcast({
+          type: 'combat:fire',
+          event: {
+            projId,
+            ownerId: bot.id,
+            x: bot.x,
+            y: bot.y + 1.15,
+            z: bot.z,
+            dx: dirX,
+            dy: 0,
+            dz: dirZ,
+            weaponSlot: botWeapon,
+            speed: BOT_CORK_SPEED,
+          },
+        });
+
+        const travelMs = Math.max(60, Math.round((dist / BOT_CORK_SPEED) * 1000));
+        const accuracy = dist < 10 ? 0.55 : dist < 18 ? 0.36 : 0.2;
+        this.pendingBotShots.push({
+          attackerId: bot.id,
+          targetId: target.id,
+          source: 'direct',
+          weaponSlot: botWeapon,
+          originX: bot.x,
+          originZ: bot.z,
+          dirX,
+          dirZ,
+          impactAtMs: now + travelMs,
+          accuracy,
+        });
       }
     }
   }
@@ -960,18 +1131,19 @@ function sanitizeWeaponSlot(slot?: MpWeaponSlot): MpWeaponSlot {
 
 function getBaseWeaponDamage(source: MpKillSource, weaponSlot?: MpWeaponSlot): number {
   if (source === 'hazard') return 100;
-  if (source === 'toothpick' || weaponSlot === 'shiv') return 55;
+  if (source === 'toothpick' || weaponSlot === 'shiv') return 100;
+  if (source === 'railgun') return 100;
   switch (weaponSlot) {
     case 'scatter':
-      return 22;
+      return 28;
     case 'seltzer':
-      return 26;
+      return 34;
     case 'glacier':
-      return 42;
+      return 50;
     case 'prism':
-      return 40;
+      return 50;
     case 'popgun':
     default:
-      return 38;
+      return 50;
   }
 }

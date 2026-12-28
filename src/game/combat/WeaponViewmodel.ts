@@ -3726,26 +3726,32 @@ export function createPlayerWorldModel(
   };
 
   // --- Plumage & Anatomy Materials ---
-  const bodyMat = new THREE.MeshLambertMaterial({ color: 0x7c8590 });
-  const breastMat = new THREE.MeshLambertMaterial({ color: 0x9aa3ae });
-  const headMat = new THREE.MeshLambertMaterial({ color: 0x646e7a });
-  const wingMat = new THREE.MeshLambertMaterial({ color: 0x747e8a });
-  const wingTipMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-  const wingBarLightMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
-  const tailMat = new THREE.MeshLambertMaterial({ color: 0x5f6874 });
-  const neckEmeraldMat = new THREE.MeshLambertMaterial({
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x7c8590, roughness: 0.82, metalness: 0.04 });
+  const breastMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ae, roughness: 0.82, metalness: 0.04 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x646e7a, roughness: 0.82, metalness: 0.04 });
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x747e8a, roughness: 0.82, metalness: 0.04 });
+  const wingTipMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82, metalness: 0.04 });
+  const wingBarLightMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.82, metalness: 0.04 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x5f6874, roughness: 0.82, metalness: 0.04 });
+  const neckEmeraldMat = new THREE.MeshStandardMaterial({
     color: 0x3f7d6b,
     emissive: 0x1e473c,
     emissiveIntensity: 0.24,
+    roughness: 0.82,
+    metalness: 0.04,
   });
-  const neckVioletMat = new THREE.MeshLambertMaterial({
+  const neckVioletMat = new THREE.MeshStandardMaterial({
     color: 0x7e4c94,
     emissive: 0x3b1e54,
     emissiveIntensity: 0.24,
+    roughness: 0.82,
+    metalness: 0.04,
   });
-  const beakMat = new THREE.MeshLambertMaterial({ color: 0x262b33 });
-  const cereMat = new THREE.MeshLambertMaterial({ color: 0xf1e6df });
-  const footMat = new THREE.MeshLambertMaterial({ color: 0xf06d5b });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.82, metalness: 0.04 });
+  const cereMat = new THREE.MeshStandardMaterial({ color: 0xf1e6df, roughness: 0.82, metalness: 0.04 });
+  const footMat = new THREE.MeshStandardMaterial({ color: 0xf06d5b, roughness: 0.82, metalness: 0.04 });
+  const sneakerRubberMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.04 });
+  const sneakerUpperMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.72, metalness: 0.04 });
   const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
   const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
   const animeGlowMat = new THREE.MeshBasicMaterial({
@@ -3871,7 +3877,7 @@ export function createPlayerWorldModel(
   tailTrim.position.set(0, -0.072, -0.168);
   tailTrim.rotation.x = 0.40;
 
-  // --- 5. Coral Feet & Feathered Legs ---
+  // --- 5. Feathered Legs & Chunky Stylized Street Sneakers ---
   const createLeg = (x: number): THREE.Group => {
     const legGroup = new THREE.Group();
     legGroup.position.set(x, 0.24, 0.02);
@@ -3881,19 +3887,22 @@ export function createPlayerWorldModel(
     const thigh = trackPart(legGroup, thighGeo, bodyMat);
     thigh.position.set(0, -0.04, 0);
 
-    const tarsusGeo = new THREE.CylinderGeometry(0.020, 0.018, 0.14, 6);
+    const tarsusGeo = new THREE.CylinderGeometry(0.020, 0.018, 0.11, 6);
     const tarsus = trackPart(legGroup, tarsusGeo, footMat);
-    tarsus.position.set(0, -0.15, 0.01);
+    tarsus.position.set(0, -0.13, 0.01);
 
-    const toeGeo = new THREE.BoxGeometry(0.022, 0.018, 0.11);
-    for (const spread of [-0.36, 0, 0.36]) {
-      const toe = trackPart(legGroup, toeGeo, footMat);
-      toe.position.set(Math.sin(spread) * 0.035, -0.228, 0.055);
-      toe.rotation.y = spread;
-    }
-    const backToeGeo = new THREE.BoxGeometry(0.020, 0.018, 0.06);
-    const backToe = trackPart(legGroup, backToeGeo, footMat);
-    backToe.position.set(0, -0.228, -0.03);
+    const upperGeo = new THREE.BoxGeometry(0.086, 0.056, 0.136);
+    const upper = trackPart(legGroup, upperGeo, sneakerUpperMat);
+    upper.position.set(0, -0.174, 0.042);
+
+    const midsoleGeo = new THREE.BoxGeometry(0.094, 0.038, 0.168);
+    const midsole = trackPart(legGroup, midsoleGeo, sneakerRubberMat);
+    midsole.position.set(0, -0.214, 0.048);
+
+    const toeCapGeo = new THREE.BoxGeometry(0.084, 0.036, 0.052);
+    const toeCap = trackPart(legGroup, toeCapGeo, sneakerRubberMat);
+    toeCap.position.set(0, -0.186, 0.112);
+
     return legGroup;
   };
   const leftLegGroup = createLeg(-0.11);
@@ -4343,6 +4352,14 @@ export function createPlayerWorldModel(
     neckVioletMat.color.setHex(pal.iridescentSecondary);
     neckVioletMat.emissive.setHex(pal.iridescentSecondaryEmissive);
     footMat.color.setHex(pal.talon);
+    const sneakerColors: Record<PlumageId, number> = {
+      street_grey: 0xe11d48,
+      ivory_dove: 0xd97706,
+      paris_indigo: 0x2563eb,
+      nicobar_prism: 0x10b981,
+      obsidian_crow: 0xdc2626,
+    };
+    sneakerUpperMat.color.setHex(sneakerColors[resolved] ?? 0xe11d48);
     beakMat.color.setHex(pal.beak);
     cereMat.color.setHex(pal.cere);
   };

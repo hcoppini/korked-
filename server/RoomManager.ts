@@ -51,13 +51,13 @@ const BOT_HEADWEARS: readonly HeadwearId[] = ['none', 'beret', 'crown'];
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const BOT_NAMES = [
-  'PICO-BOT',
-  'COBBLE-BOT',
-  'FIZZ-BOT',
-  'GONDOLA-BOT',
-  'CRUST-BOT',
-  'PIAZZA-BOT',
-  'SKYLINE-BOT',
+  'RialtoSlick',
+  'MontmartreAce',
+  'MidtownGhost',
+  'GondolaKid',
+  'FizzBaron',
+  'BistroBlade',
+  'SkylineAce',
 ];
 
 export class RoomManager {
@@ -680,6 +680,10 @@ function createInitialServerPlayer(
     spawnProtectedUntilMs: 0,
     respawnAtMs: 0,
     lastHitClaimMs: 0,
+    lastDamagedAtMs: 0,
+    streakCount: 0,
+    multiKillCount: 0,
+    lastKillAtMs: 0,
     botStrafeDir: 1,
     botStrafeFlipAtMs: 0,
     botNextShotAtMs: 0,

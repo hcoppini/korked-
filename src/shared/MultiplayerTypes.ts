@@ -14,7 +14,7 @@ export type MpRoomVisibility = 'public' | 'private';
 
 export type MpRoomState = 'lobby' | 'countdown' | 'playing' | 'round_end' | 'match_end';
 
-export type MpKillSource = 'direct' | 'ricochet' | 'toothpick' | 'hazard';
+export type MpKillSource = 'direct' | 'ricochet' | 'toothpick' | 'hazard' | 'railgun';
 
 export type PlumageId =
   | 'street_grey'
@@ -46,7 +46,7 @@ export const MP_SPAWN_PROTECTION_MS = 1500;
 
 export function getReboundDamageMultiplier(bounceCount: number): number {
   if (bounceCount <= 0) return 1.0;
-  if (bounceCount === 1) return 1.75;
+  if (bounceCount === 1) return 2.0;
   if (bounceCount === 2) return 2.5;
   return 3.5;
 }
@@ -189,6 +189,7 @@ export interface MpKillEvent {
   isHeadshot?: boolean;
   weaponSlot?: MpWeaponSlot;
   tags?: string[];
+  streakLabel?: string;
 }
 
 export interface MpSpawnAssignment {

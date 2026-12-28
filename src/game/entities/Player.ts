@@ -59,8 +59,6 @@ export class Player {
   public weaponSlot: WeaponSlot = 'popgun';
   public unlockedBottles: Set<WeaponSlot> = new Set([
     'popgun',
-    'scatter',
-    'seltzer',
     'shiv',
   ]);
   private lastBottleSlot: WeaponSlot = 'popgun';
@@ -77,6 +75,9 @@ export class Player {
   public focusSlowMoRemaining: number = GameConfig.player.focusSlowMoDuration;
   public isInfraredActive: boolean = false;
   public worldTimeScale: number = 1.0;
+  private allowSlowMo: boolean = true;
+  private weaponSwitchingBlocked: boolean = false;
+  private explicitLaunchCapY: number = 0;
   public weaponUpgrades: WeaponUpgradeStats = { ...GameConfig.weaponUpgrades };
   public activePerks: Set<FizzPerkId> = new Set();
   public bottomlessFizzTimer: number = 0;
@@ -331,9 +332,30 @@ export class Player {
     vm?.applyWardrobeLoadout?.(this.wardrobeLoadout);
   }
 
+  public setAllowSlowMo(allow: boolean): void {
+    this.allowSlowMo = allow;
+    if (!allow) {
+      this.worldTimeScale = 1.0;
+    }
+  }
+
+  public setWeaponSwitchingBlocked(blocked: boolean): void {
+    this.weaponSwitchingBlocked = blocked;
+  }
+
+  public applyUpwardLaunch(velY: number): void {
+    if (!Number.isFinite(velY)) return;
+    this.velocity.y = Math.max(this.velocity.y, velY);
+    this.explicitLaunchCapY = Math.max(this.explicitLaunchCapY, this.velocity.y);
+    this.isGrounded = false;
+    this.isDiveBombing = false;
+  }
+
   public getWorldTimeScale(): number {
-    this.worldTimeScale = 1.0;
-    return 1.0;
+    if (!this.allowSlowMo) {
+      this.worldTimeScale = 1.0;
+    }
+    return this.worldTimeScale;
   }
 
   public isTouchMode(): boolean {
@@ -765,7 +787,15 @@ export class Player {
 
   private handleAltFireRelease(): void {
     if (this.disposed || (!this.isChargingRailgun && !this.isInfraredActive)) return;
-    // ULTRAKILL-style cancel: releasing RMB without clicking LMB cancels aim/charge at zero pressure cost
+    if (
+      this.isChargingRailgun &&
+      this.railgunCharge >= GameConfig.combat.railgunMinCharge &&
+      this.canAffordRailgun()
+    ) {
+      this.fireRailgun();
+      return;
+    }
+    // Releasing RMB before minCharge cancels aim/charge cleanly at zero fizz cost
     this.isChargingRailgun = false;
     this.isInfraredActive = false;
     this.railgunCharge = 0;
@@ -1265,6 +1295,8 @@ export class Player {
     this.mobileAimDragTimer = 0;
     this.isInfraredActive = false;
     this.worldTimeScale = 1.0;
+    this.weaponSwitchingBlocked = false;
+    this.explicitLaunchCapY = 0;
     this.resetWeaponUpgrades();
     this.resetPerks();
     this.weaponSlot = 'popgun';
@@ -1368,12 +1400,21 @@ export class Player {
 
     // Compact 4-slot arcade switching ([1]..[3] guns, [4]/[Q] Shiv; wheel cycles guns only)
     const loadoutSlots = this.getLoadoutSlots();
-    if (this.input.consumeKeyPress('Digit1')) {
+    if (this.weaponSwitchingBlocked) {
+      this.input.consumeKeyPress('Digit1');
+      this.input.consumeKeyPress('Digit2');
+      this.input.consumeKeyPress('Digit3');
+      this.input.consumeKeyPress('Digit4');
+    } else if (this.input.consumeKeyPress('Digit1')) {
       this.selectWeaponSlot(loadoutSlots[0]);
     } else if (this.input.consumeKeyPress('Digit2')) {
-      this.selectWeaponSlot(loadoutSlots[1]);
+      if (this.isWeaponUnlocked(loadoutSlots[1])) {
+        this.selectWeaponSlot(loadoutSlots[1]);
+      }
     } else if (this.input.consumeKeyPress('Digit3')) {
-      this.selectWeaponSlot(loadoutSlots[2]);
+      if (this.isWeaponUnlocked(loadoutSlots[2])) {
+        this.selectWeaponSlot(loadoutSlots[2]);
+      }
     } else if (this.input.consumeKeyPress('Digit4')) {
       this.toggleWeaponSlot();
     } else if (this.input.consumeKeyPress('Digit5')) {
@@ -1534,6 +1575,7 @@ export class Player {
       slideJustPressed &&
       !this.isGrounded &&
       this.hasMeteorDiveBomb &&
+      this.pitch < -0.45 &&
       footY > 1.6
     ) {
       this.isDiveBombing = true;
@@ -1728,19 +1770,21 @@ export class Player {
       }
     }
 
-    // Apex-Only Mid-Air Wing-Glide & Personal Wing-Brake Hover (Multiplayer-safe: zero global slow-mo)
+    // Apex-Only Mid-Air Wing-Glide & Personal Wing-Brake Hover (SP Focus Slow-Mo; 1.0 in MP)
     // Rule: Gliding/Wing-Brake NEVER add upward velocity or reduce upward gravity when vy > 0.
     const isAiming = this.isChargingRailgun;
     const isWingBraking =
       !this.isGrounded && isAiming && this.focusSlowMoRemaining > 0;
-    if (isWingBraking && this.velocity.y <= 0) {
-      this.isDiveBombing = false;
-      this.isGliding = false;
+    if (isWingBraking) {
       const drainRate = this.hasChronoPerch ? 0.5 : 1.0;
       this.focusSlowMoRemaining = Math.max(
         0,
         this.focusSlowMoRemaining - clampedDt * drainRate
       );
+    }
+    if (isWingBraking && this.velocity.y <= 0) {
+      this.isDiveBombing = false;
+      this.isGliding = false;
       if (this.velocity.y < 0) {
         this.velocity.y *= Math.pow(
           GameConfig.player.wingBrakeFallMultiplier,
@@ -1779,8 +1823,15 @@ export class Player {
     }
     this.wasGliding = this.isGliding;
 
-    if (this.velocity.y > GameConfig.player.maxUpwardVelY) {
-      this.velocity.y = GameConfig.player.maxUpwardVelY;
+    const effectiveMaxUpwardVelY = Math.max(
+      GameConfig.player.maxUpwardVelY,
+      this.explicitLaunchCapY
+    );
+    if (this.velocity.y > effectiveMaxUpwardVelY) {
+      this.velocity.y = effectiveMaxUpwardVelY;
+    }
+    if (this.velocity.y <= GameConfig.player.maxUpwardVelY) {
+      this.explicitLaunchCapY = 0;
     }
 
     // 5. Corner-Safe Cylinder-vs-AABB Sliding & Vertical Prop / Perch / Bounce-Pad Collision
@@ -1788,7 +1839,7 @@ export class Player {
     this.integrateAndCollide(clampedDt, colliderSet);
     this.syncBodyMesh();
 
-    // 5b. Aggression-Tied Wing-Brake Stamina Recharge (Multiplayer-safe: worldTimeScale always 1.0)
+    // 5b. Aggression-Tied Wing-Brake Stamina Recharge & SP Focus Slow-Mo worldTimeScale
     const maxFocusDuration = this.getMaxFocusSlowMoDuration();
     if (!isWingBraking && this.focusSlowMoRemaining < maxFocusDuration) {
       const speedForFocus = Math.hypot(this.velocity.x, this.velocity.z);
@@ -1809,7 +1860,27 @@ export class Player {
       );
     }
 
-    this.worldTimeScale = 1.0;
+    if (this.allowSlowMo) {
+      const targetTimeScale = isWingBraking
+        ? this.hasChronoPerch
+          ? GameConfig.player.chronoPerchSlowMoScale
+          : GameConfig.player.focusSlowMoScale
+        : 1.0;
+      const lerpAlpha = Math.min(
+        1,
+        clampedDt * GameConfig.player.focusTimeScaleLerpSpeed
+      );
+      this.worldTimeScale = THREE.MathUtils.lerp(
+        this.worldTimeScale,
+        targetTimeScale,
+        lerpAlpha
+      );
+      if (Math.abs(this.worldTimeScale - targetTimeScale) < 0.005) {
+        this.worldTimeScale = targetTimeScale;
+      }
+    } else {
+      this.worldTimeScale = 1.0;
+    }
 
     // Anti-camp elevated perch tracker
     const postFootY = this.position.y - GameConfig.player.cameraHeight;
@@ -2369,9 +2440,18 @@ export class Player {
         if (landedBox?.isBouncePad) {
           nextFootY = supportY + 0.05;
           const diminishScale = Math.max(0.65, 1.0 - this.consecutiveAwningBounces * 0.12);
+          const hasExplicitBounce = typeof landedBox.bounceVelocity === 'number';
           const rawBounce =
             (landedBox.bounceVelocity ?? GameConfig.player.awningBounceVelY) * diminishScale;
-          this.velocity.y = Math.min(GameConfig.player.maxUpwardVelY, rawBounce);
+          if (hasExplicitBounce) {
+            this.velocity.y = rawBounce;
+            this.explicitLaunchCapY = Math.max(
+              GameConfig.player.maxUpwardVelY,
+              rawBounce
+            );
+          } else {
+            this.velocity.y = Math.min(GameConfig.player.maxUpwardVelY, rawBounce);
+          }
           this.isGrounded = false;
           this.isSliding = false;
           this.isDiveBombing = false;

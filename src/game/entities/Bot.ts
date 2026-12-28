@@ -34,16 +34,20 @@ export interface BotSpawnOptions {
   isPassive?: boolean;
 }
 
+const MATTE_PLUMAGE_ROUGHNESS = 0.82;
+const MATTE_PLUMAGE_METALNESS = 0.04;
+
 interface PlumageMaterials {
-  body: THREE.MeshLambertMaterial;
-  head: THREE.MeshLambertMaterial;
-  breast: THREE.MeshLambertMaterial;
-  wing: THREE.MeshLambertMaterial;
-  wingBar: THREE.MeshLambertMaterial;
-  tail: THREE.MeshLambertMaterial;
-  neck: THREE.MeshLambertMaterial;
-  neckHighlight: THREE.MeshLambertMaterial;
-  beak: THREE.MeshLambertMaterial;
+  body: THREE.MeshStandardMaterial;
+  head: THREE.MeshStandardMaterial;
+  breast: THREE.MeshStandardMaterial;
+  wing: THREE.MeshStandardMaterial;
+  wingBar: THREE.MeshStandardMaterial;
+  tail: THREE.MeshStandardMaterial;
+  neck: THREE.MeshStandardMaterial;
+  neckHighlight: THREE.MeshStandardMaterial;
+  beak: THREE.MeshStandardMaterial;
+  sneakerUpper: THREE.MeshStandardMaterial;
 }
 
 interface SharedBotAssets {
@@ -61,6 +65,16 @@ interface SharedBotAssets {
   wingSmearGeo: THREE.BoxGeometry;
   tailGeo: THREE.BoxGeometry;
   tailBandGeo: THREE.BoxGeometry;
+  thighGeo: THREE.CylinderGeometry;
+  tarsusGeo: THREE.CylinderGeometry;
+  sneakerMidsoleGeo: THREE.BoxGeometry;
+  sneakerUpperGeo: THREE.BoxGeometry;
+  sneakerToeCapGeo: THREE.BoxGeometry;
+  helmetBodyGeo: THREE.CylinderGeometry;
+  helmetRimGeo: THREE.TorusGeometry;
+  helmetLabelGeo: THREE.CylinderGeometry;
+  helmetLidGeo: THREE.CylinderGeometry;
+  contactShadowGeo: THREE.PlaneGeometry;
   // Sniper: Brass ocular monocle scope geometries
   plagueLensGeo: THREE.CylinderGeometry;
   plagueLensRimGeo: THREE.TorusGeometry;
@@ -89,59 +103,111 @@ interface SharedBotAssets {
   };
   // Sniper ocular scope & barrel materials
   plagueLensMat: THREE.MeshBasicMaterial;
-  plagueBrassMat: THREE.MeshLambertMaterial;
-  sniperBarrelMat: THREE.MeshLambertMaterial;
+  plagueBrassMat: THREE.MeshStandardMaterial;
+  sniperBarrelMat: THREE.MeshStandardMaterial;
   sniperGlintMat: THREE.MeshBasicMaterial;
-  // Shared anatomy & weapon materials
+  // Shared anatomy, sneakers, helmet & weapon materials
   eyeMat: THREE.MeshBasicMaterial;
   pupilMat: THREE.MeshBasicMaterial;
-  cereMat: THREE.MeshLambertMaterial;
-  wingSmearMat: THREE.MeshLambertMaterial;
-  tailBandMat: THREE.MeshLambertMaterial;
-  popgunMat: THREE.MeshLambertMaterial;
-  popgunRingMat: THREE.MeshLambertMaterial;
-  popgunCorkMat: THREE.MeshLambertMaterial;
-  toothpickMat: THREE.MeshLambertMaterial;
-  toothpickBandMat: THREE.MeshLambertMaterial;
-  oliveMat: THREE.MeshLambertMaterial;
-  bottleLabelMat: THREE.MeshLambertMaterial;
+  cereMat: THREE.MeshStandardMaterial;
+  wingSmearMat: THREE.MeshStandardMaterial;
+  tailBandMat: THREE.MeshStandardMaterial;
+  legSkinMat: THREE.MeshStandardMaterial;
+  sneakerRubberMat: THREE.MeshStandardMaterial;
+  helmetMetalMat: THREE.MeshStandardMaterial;
+  helmetLabelMat: THREE.MeshStandardMaterial;
+  helmetDarkMat: THREE.MeshStandardMaterial;
+  contactShadowMat: THREE.MeshBasicMaterial;
+  baseSilhouetteRimMat: THREE.MeshBasicMaterial;
+  popgunMat: THREE.MeshStandardMaterial;
+  popgunRingMat: THREE.MeshStandardMaterial;
+  popgunCorkMat: THREE.MeshStandardMaterial;
+  toothpickMat: THREE.MeshStandardMaterial;
+  toothpickBandMat: THREE.MeshStandardMaterial;
+  oliveMat: THREE.MeshStandardMaterial;
+  bottleLabelMat: THREE.MeshStandardMaterial;
   hitProxyMat: THREE.MeshBasicMaterial;
   // Shared Prada Infrared & Railgun Lock thermal materials
-  thermalBodyMat: THREE.MeshLambertMaterial;
-  thermalWingMat: THREE.MeshLambertMaterial;
-  thermalAccentMat: THREE.MeshLambertMaterial;
+  thermalBodyMat: THREE.MeshStandardMaterial;
+  thermalWingMat: THREE.MeshStandardMaterial;
+  thermalAccentMat: THREE.MeshStandardMaterial;
   thermalRimMat: THREE.MeshBasicMaterial;
-  lockedBodyMat: THREE.MeshLambertMaterial;
-  lockedWingMat: THREE.MeshLambertMaterial;
-  lockedAccentMat: THREE.MeshLambertMaterial;
+  lockedBodyMat: THREE.MeshStandardMaterial;
+  lockedWingMat: THREE.MeshStandardMaterial;
+  lockedAccentMat: THREE.MeshStandardMaterial;
   lockedRimMat: THREE.MeshBasicMaterial;
   carbonatedRimMat: THREE.MeshBasicMaterial;
 }
 
 let sharedAssets: SharedBotAssets | null = null;
 
+function createMattePlumageMaterial(
+  params: THREE.MeshStandardMaterialParameters
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    roughness: MATTE_PLUMAGE_ROUGHNESS,
+    metalness: MATTE_PLUMAGE_METALNESS,
+    ...params,
+  });
+}
+
 function createPlumageMaterials(spec: {
-  body: THREE.MeshLambertMaterialParameters;
-  head: THREE.MeshLambertMaterialParameters;
-  breast: THREE.MeshLambertMaterialParameters;
-  wing: THREE.MeshLambertMaterialParameters;
-  wingBar: THREE.MeshLambertMaterialParameters;
-  tail: THREE.MeshLambertMaterialParameters;
-  neck: THREE.MeshLambertMaterialParameters;
-  neckHighlight: THREE.MeshLambertMaterialParameters;
-  beak: THREE.MeshLambertMaterialParameters;
+  body: THREE.MeshStandardMaterialParameters;
+  head: THREE.MeshStandardMaterialParameters;
+  breast: THREE.MeshStandardMaterialParameters;
+  wing: THREE.MeshStandardMaterialParameters;
+  wingBar: THREE.MeshStandardMaterialParameters;
+  tail: THREE.MeshStandardMaterialParameters;
+  neck: THREE.MeshStandardMaterialParameters;
+  neckHighlight: THREE.MeshStandardMaterialParameters;
+  beak: THREE.MeshStandardMaterialParameters;
+  sneakerUpper: THREE.MeshStandardMaterialParameters;
 }): PlumageMaterials {
   return {
-    body: new THREE.MeshLambertMaterial(spec.body),
-    head: new THREE.MeshLambertMaterial(spec.head),
-    breast: new THREE.MeshLambertMaterial(spec.breast),
-    wing: new THREE.MeshLambertMaterial(spec.wing),
-    wingBar: new THREE.MeshLambertMaterial(spec.wingBar),
-    tail: new THREE.MeshLambertMaterial(spec.tail),
-    neck: new THREE.MeshLambertMaterial(spec.neck),
-    neckHighlight: new THREE.MeshLambertMaterial(spec.neckHighlight),
-    beak: new THREE.MeshLambertMaterial(spec.beak),
+    body: createMattePlumageMaterial(spec.body),
+    head: createMattePlumageMaterial(spec.head),
+    breast: createMattePlumageMaterial(spec.breast),
+    wing: createMattePlumageMaterial(spec.wing),
+    wingBar: createMattePlumageMaterial(spec.wingBar),
+    tail: createMattePlumageMaterial(spec.tail),
+    neck: createMattePlumageMaterial(spec.neck),
+    neckHighlight: createMattePlumageMaterial(spec.neckHighlight),
+    beak: createMattePlumageMaterial(spec.beak),
+    sneakerUpper: createMattePlumageMaterial({ roughness: 0.72, ...spec.sneakerUpper }),
   };
+}
+
+function createContactShadowMaterial(): THREE.MeshBasicMaterial {
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grad.addColorStop(0.0, 'rgba(9, 13, 20, 0.56)');
+      grad.addColorStop(0.55, 'rgba(9, 13, 20, 0.28)');
+      grad.addColorStop(1.0, 'rgba(9, 13, 20, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.needsUpdate = true;
+      return new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      });
+    }
+  }
+  return new THREE.MeshBasicMaterial({
+    color: 0x090d14,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
 }
 
 function getSharedAssets(): SharedBotAssets {
@@ -174,6 +240,26 @@ function getSharedAssets(): SharedBotAssets {
   const wingSmearGeo = new THREE.BoxGeometry(0.112, 0.14, 0.16);
   const tailGeo = new THREE.BoxGeometry(0.28, 0.06, 0.36);
   const tailBandGeo = new THREE.BoxGeometry(0.288, 0.066, 0.10);
+
+  // Articulated legs & chunky stylized street sneakers
+  const thighGeo = new THREE.CylinderGeometry(0.048, 0.032, 0.10, 6);
+  const tarsusGeo = new THREE.CylinderGeometry(0.020, 0.018, 0.11, 6);
+  const sneakerMidsoleGeo = new THREE.BoxGeometry(0.092, 0.038, 0.168);
+  const sneakerUpperGeo = new THREE.BoxGeometry(0.084, 0.056, 0.136);
+  const sneakerToeCapGeo = new THREE.BoxGeometry(0.082, 0.036, 0.052);
+
+  // Enforcer crushed tin-can helmet geometries
+  const helmetBodyGeo = new THREE.CylinderGeometry(0.245, 0.235, 0.22, 10);
+  helmetBodyGeo.scale(1.06, 1.0, 0.94);
+  const helmetRimGeo = new THREE.TorusGeometry(0.24, 0.022, 6, 12);
+  helmetRimGeo.rotateX(Math.PI / 2);
+  const helmetLabelGeo = new THREE.CylinderGeometry(0.252, 0.246, 0.105, 10, 1, true);
+  helmetLabelGeo.scale(1.06, 1.0, 0.94);
+  const helmetLidGeo = new THREE.CylinderGeometry(0.21, 0.23, 0.026, 10);
+  helmetLidGeo.scale(1.06, 1.0, 0.94);
+
+  const contactShadowGeo = new THREE.PlaneGeometry(1.18, 1.18);
+  contactShadowGeo.rotateX(-Math.PI / 2);
 
   // Sniper: Brass ocular monocle scope
   const plagueLensGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.028, 12);
@@ -225,6 +311,7 @@ function getSharedAssets(): SharedBotAssets {
     neck: { color: 0x3f7d6b, emissive: 0x1e473c, emissiveIntensity: 0.16 },
     neckHighlight: { color: 0x6b4c7a, emissive: 0x3b2647, emissiveIntensity: 0.16 },
     beak: { color: 0x2f353d },
+    sneakerUpper: { color: 0xe11d48 },
   });
 
   const runnerPlumage = createPlumageMaterials({
@@ -237,6 +324,7 @@ function getSharedAssets(): SharedBotAssets {
     neck: { color: 0x3f7d6b, emissive: 0x1e473c, emissiveIntensity: 0.18 },
     neckHighlight: { color: 0x6b4c7a, emissive: 0x3b2647, emissiveIntensity: 0.18 },
     beak: { color: 0x2f353d },
+    sneakerUpper: { color: 0xf97316 },
   });
 
   // Crisp bright white v2 shotgunner pigeons (high combat readability against gray flock)
@@ -250,6 +338,7 @@ function getSharedAssets(): SharedBotAssets {
     neck: { color: 0xd97706, emissive: 0x92400e, emissiveIntensity: 0.18 },
     neckHighlight: { color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.16 },
     beak: { color: 0x475569 },
+    sneakerUpper: { color: 0xdc2626 },
   });
 
   const enforcerPlumage = createPlumageMaterials({
@@ -262,6 +351,7 @@ function getSharedAssets(): SharedBotAssets {
     neck: { color: 0x7e22ce, emissive: 0x3b0764, emissiveIntensity: 0.26 },
     neckHighlight: { color: 0x10b981, emissive: 0x065f46, emissiveIntensity: 0.28 },
     beak: { color: 0x334155 },
+    sneakerUpper: { color: 0x10b981 },
   });
 
   const sniperPlumage = createPlumageMaterials({
@@ -274,6 +364,7 @@ function getSharedAssets(): SharedBotAssets {
     neck: { color: 0x1d4ed8, emissive: 0x1e3a8a, emissiveIntensity: 0.24 },
     neckHighlight: { color: 0x38bdf8, emissive: 0x0c4a6e, emissiveIntensity: 0.26 },
     beak: { color: 0x0f172a },
+    sneakerUpper: { color: 0x38bdf8 },
   });
 
   sharedAssets = {
@@ -291,6 +382,16 @@ function getSharedAssets(): SharedBotAssets {
     wingSmearGeo,
     tailGeo,
     tailBandGeo,
+    thighGeo,
+    tarsusGeo,
+    sneakerMidsoleGeo,
+    sneakerUpperGeo,
+    sneakerToeCapGeo,
+    helmetBodyGeo,
+    helmetRimGeo,
+    helmetLabelGeo,
+    helmetLidGeo,
+    contactShadowGeo,
     plagueLensGeo,
     plagueLensRimGeo,
     sniperScopeHousingGeo,
@@ -316,15 +417,19 @@ function getSharedAssets(): SharedBotAssets {
       sniper: sniperPlumage,
     },
     plagueLensMat: new THREE.MeshBasicMaterial({ color: 0x090d16 }),
-    plagueBrassMat: new THREE.MeshLambertMaterial({
+    plagueBrassMat: new THREE.MeshStandardMaterial({
       color: 0xd97706,
       emissive: 0x78350f,
       emissiveIntensity: 0.3,
+      roughness: 0.38,
+      metalness: 0.55,
     }),
-    sniperBarrelMat: new THREE.MeshLambertMaterial({
+    sniperBarrelMat: new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       emissive: 0x0f172a,
       emissiveIntensity: 0.2,
+      roughness: 0.42,
+      metalness: 0.48,
     }),
     sniperGlintMat: new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
@@ -332,32 +437,65 @@ function getSharedAssets(): SharedBotAssets {
     }),
     eyeMat: new THREE.MeshBasicMaterial({ color: 0xf59e0b }),
     pupilMat: new THREE.MeshBasicMaterial({ color: 0x111111 }),
-    cereMat: new THREE.MeshLambertMaterial({ color: 0xece4d4 }),
-    wingSmearMat: new THREE.MeshLambertMaterial({ color: 0xe5e7eb }),
-    tailBandMat: new THREE.MeshLambertMaterial({ color: 0x2f353d }),
-    popgunMat: new THREE.MeshLambertMaterial({
+    cereMat: createMattePlumageMaterial({ color: 0xece4d4 }),
+    wingSmearMat: createMattePlumageMaterial({ color: 0xe5e7eb }),
+    tailBandMat: createMattePlumageMaterial({ color: 0x2f353d }),
+    legSkinMat: createMattePlumageMaterial({ color: 0xe87a5d }),
+    sneakerRubberMat: new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.78,
+      metalness: 0.04,
+    }),
+    helmetMetalMat: new THREE.MeshStandardMaterial({
+      color: 0xb8c2cc,
+      roughness: 0.36,
+      metalness: 0.76,
+    }),
+    helmetLabelMat: new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      roughness: 0.78,
+      metalness: 0.04,
+    }),
+    helmetDarkMat: new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.55,
+      metalness: 0.45,
+    }),
+    contactShadowMat: createContactShadowMaterial(),
+    baseSilhouetteRimMat: new THREE.MeshBasicMaterial({
+      color: 0x0f172a,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    }),
+    popgunMat: createMattePlumageMaterial({
       color: 0x1e5631,
       emissive: 0x10b981,
       emissiveIntensity: 0.35,
     }),
-    popgunRingMat: new THREE.MeshLambertMaterial({ color: 0xf1c40f }),
-    popgunCorkMat: new THREE.MeshLambertMaterial({ color: GameConfig.colors.cork }),
-    toothpickMat: new THREE.MeshLambertMaterial({ color: GameConfig.colors.toothpick }),
-    toothpickBandMat: new THREE.MeshLambertMaterial({ color: 0xe74c3c }),
-    oliveMat: new THREE.MeshLambertMaterial({ color: 0x6b8e23 }),
-    bottleLabelMat: new THREE.MeshLambertMaterial({ color: 0xf7ebd2 }),
+    popgunRingMat: new THREE.MeshStandardMaterial({
+      color: 0xf1c40f,
+      roughness: 0.4,
+      metalness: 0.45,
+    }),
+    popgunCorkMat: createMattePlumageMaterial({ color: GameConfig.colors.cork }),
+    toothpickMat: createMattePlumageMaterial({ color: GameConfig.colors.toothpick }),
+    toothpickBandMat: createMattePlumageMaterial({ color: 0xe74c3c }),
+    oliveMat: createMattePlumageMaterial({ color: 0x6b8e23 }),
+    bottleLabelMat: createMattePlumageMaterial({ color: 0xf7ebd2 }),
     hitProxyMat: new THREE.MeshBasicMaterial({ visible: false }),
-    thermalBodyMat: new THREE.MeshLambertMaterial({
+    thermalBodyMat: createMattePlumageMaterial({
       color: 0xff4d2e,
       emissive: 0xff2400,
       emissiveIntensity: 1.05,
     }),
-    thermalWingMat: new THREE.MeshLambertMaterial({
+    thermalWingMat: createMattePlumageMaterial({
       color: 0xff7a1a,
       emissive: 0xd93800,
       emissiveIntensity: 0.9,
     }),
-    thermalAccentMat: new THREE.MeshLambertMaterial({
+    thermalAccentMat: createMattePlumageMaterial({
       color: 0xffbe2e,
       emissive: 0xf97316,
       emissiveIntensity: 0.85,
@@ -369,17 +507,17 @@ function getSharedAssets(): SharedBotAssets {
       opacity: 0.92,
       depthWrite: false,
     }),
-    lockedBodyMat: new THREE.MeshLambertMaterial({
+    lockedBodyMat: createMattePlumageMaterial({
       color: 0xffd32a,
       emissive: 0xff5500,
       emissiveIntensity: 1.45,
     }),
-    lockedWingMat: new THREE.MeshLambertMaterial({
+    lockedWingMat: createMattePlumageMaterial({
       color: 0xff3b1f,
       emissive: 0xff2200,
       emissiveIntensity: 1.35,
     }),
-    lockedAccentMat: new THREE.MeshLambertMaterial({
+    lockedAccentMat: createMattePlumageMaterial({
       color: 0xfff066,
       emissive: 0xffb703,
       emissiveIntensity: 1.35,
@@ -538,11 +676,14 @@ export class Bot {
   private browMeshes: THREE.Mesh[] = [];
   private wingLeftPivot!: THREE.Group;
   private wingRightPivot!: THREE.Group;
+  private legLeftPivot!: THREE.Group;
+  private legRightPivot!: THREE.Group;
+  private helmetGroup: THREE.Group | null = null;
   private popgunGroup!: THREE.Group;
   private popgunCorkMesh!: THREE.Mesh;
   private toothpickGroup!: THREE.Group;
-  private muzzleRingMat!: THREE.MeshLambertMaterial;
-  private lobberBottleMat: THREE.MeshLambertMaterial | null = null;
+  private muzzleRingMat!: THREE.MeshStandardMaterial;
+  private lobberBottleMat: THREE.MeshStandardMaterial | null = null;
   private sniperGlintMesh: THREE.Mesh | null = null;
   private thermalHighlight: ThermalHighlightState = 'none';
   private readonly thermalEntries: Array<{
@@ -550,7 +691,11 @@ export class Bot {
     baseMat: THREE.Material;
     slot: 'body' | 'wing' | 'accent';
   }> = [];
-  private readonly thermalRimMeshes: THREE.Mesh[] = [];
+  private readonly thermalRimMeshes: Array<{
+    mesh: THREE.Mesh;
+    baseScale: number;
+    highlightScale: number;
+  }> = [];
 
   private cachedTarget: ProjectileTarget;
 
@@ -726,6 +871,17 @@ export class Bot {
     this.visualRoot = new THREE.Group();
     root.add(this.visualRoot);
 
+    const contactShadow = new THREE.Mesh(assets.contactShadowGeo, assets.contactShadowMat);
+    contactShadow.position.set(0, 0.015, 0.02);
+    if (activeRole === 'enforcer') {
+      contactShadow.scale.setScalar(1.32);
+    }
+    contactShadow.castShadow = false;
+    contactShadow.receiveShadow = false;
+    contactShadow.raycast = NOOP_RAYCAST;
+    contactShadow.renderOrder = 1;
+    root.add(contactShadow);
+
     const hitProxy = new THREE.Mesh(assets.hitProxyGeo, assets.hitProxyMat);
     hitProxy.name = 'bot_hitbox';
     hitProxy.position.set(0, 0.41, 0);
@@ -743,14 +899,14 @@ export class Bot {
     }
     body.castShadow = true;
     this.registerThermalMesh(body, plumage.body, 'body');
-    const bodyRim = new THREE.Mesh(assets.bodyGeo, assets.thermalRimMat);
-    bodyRim.scale.setScalar(1.08);
-    bodyRim.visible = false;
+    const bodyRim = new THREE.Mesh(assets.bodyGeo, assets.baseSilhouetteRimMat);
+    bodyRim.scale.setScalar(1.045);
+    bodyRim.visible = true;
     bodyRim.castShadow = false;
     bodyRim.receiveShadow = false;
     bodyRim.raycast = NOOP_RAYCAST;
     body.add(bodyRim);
-    this.thermalRimMeshes.push(bodyRim);
+    this.thermalRimMeshes.push({ mesh: bodyRim, baseScale: 1.045, highlightScale: 1.08 });
     this.visualRoot.add(body);
 
     const breast = new THREE.Mesh(assets.breastGeo, plumage.breast);
@@ -780,15 +936,51 @@ export class Bot {
     head.userData.isHeadshot = true;
     this.headMesh = head;
     this.registerThermalMesh(head, plumage.head, 'body');
-    const headRim = new THREE.Mesh(assets.headGeo, assets.thermalRimMat);
-    headRim.scale.setScalar(1.1);
-    headRim.visible = false;
+    const headRim = new THREE.Mesh(assets.headGeo, assets.baseSilhouetteRimMat);
+    headRim.scale.setScalar(1.058);
+    headRim.visible = true;
     headRim.castShadow = false;
     headRim.receiveShadow = false;
     headRim.raycast = NOOP_RAYCAST;
     head.add(headRim);
-    this.thermalRimMeshes.push(headRim);
+    this.thermalRimMeshes.push({ mesh: headRim, baseScale: 1.058, highlightScale: 1.1 });
     this.visualRoot.add(head);
+
+    if (activeRole === 'enforcer') {
+      const helmet = new THREE.Group();
+      helmet.name = 'enforcer_tin_helmet';
+      helmet.position.set(0, 0.11, -0.02);
+      helmet.rotation.set(-0.16, 0.12, -0.14);
+
+      const canBody = new THREE.Mesh(assets.helmetBodyGeo, assets.helmetMetalMat);
+      canBody.position.y = 0.06;
+      canBody.castShadow = true;
+      canBody.userData.isHeadshot = true;
+      this.registerThermalMesh(canBody, assets.helmetMetalMat, 'accent');
+      helmet.add(canBody);
+
+      const canLabel = new THREE.Mesh(assets.helmetLabelGeo, assets.helmetLabelMat);
+      canLabel.position.y = 0.065;
+      canLabel.userData.isHeadshot = true;
+      this.registerThermalMesh(canLabel, assets.helmetLabelMat, 'wing');
+      helmet.add(canLabel);
+
+      const canRim = new THREE.Mesh(assets.helmetRimGeo, assets.helmetDarkMat);
+      canRim.position.y = -0.045;
+      canRim.userData.isHeadshot = true;
+      helmet.add(canRim);
+
+      const canLid = new THREE.Mesh(assets.helmetLidGeo, assets.helmetMetalMat);
+      canLid.position.set(0.015, 0.168, -0.01);
+      canLid.rotation.set(0.18, 0, 0.22);
+      canLid.userData.isHeadshot = true;
+      this.registerThermalMesh(canLid, assets.helmetMetalMat, 'accent');
+      helmet.add(canLid);
+
+      helmet.visible = this.hasHelmet;
+      head.add(helmet);
+      this.helmetGroup = helmet;
+    }
 
     const headHitbox = new THREE.Mesh(assets.headHitboxGeo, assets.hitProxyMat);
     headHitbox.name = 'bot_head_hitbox';
@@ -966,12 +1158,58 @@ export class Bot {
       this.visualRoot.add(tailBand);
     }
 
+    // 4b. Articulated legs with chunky stylized street sneakers
+    const legOffsetX = isEnforcer ? 0.21 : 0.125;
+    const createLeg = (x: number): THREE.Group => {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, 0.24, 0.03);
+      if (isEnforcer) {
+        pivot.scale.setScalar(1.12);
+      }
+
+      const thigh = new THREE.Mesh(assets.thighGeo, plumage.body);
+      thigh.position.set(0, -0.04, 0);
+      thigh.castShadow = true;
+      this.registerThermalMesh(thigh, plumage.body, 'body');
+      pivot.add(thigh);
+
+      const tarsus = new THREE.Mesh(assets.tarsusGeo, assets.legSkinMat);
+      tarsus.position.set(0, -0.125, 0.01);
+      tarsus.castShadow = true;
+      this.registerThermalMesh(tarsus, assets.legSkinMat, 'accent');
+      pivot.add(tarsus);
+
+      const sneakerUpper = new THREE.Mesh(assets.sneakerUpperGeo, plumage.sneakerUpper);
+      sneakerUpper.position.set(0, -0.172, 0.042);
+      sneakerUpper.castShadow = true;
+      this.registerThermalMesh(sneakerUpper, plumage.sneakerUpper, 'accent');
+      pivot.add(sneakerUpper);
+
+      const sneakerMidsole = new THREE.Mesh(assets.sneakerMidsoleGeo, assets.sneakerRubberMat);
+      sneakerMidsole.position.set(0, -0.212, 0.048);
+      sneakerMidsole.castShadow = true;
+      this.registerThermalMesh(sneakerMidsole, assets.sneakerRubberMat, 'wing');
+      pivot.add(sneakerMidsole);
+
+      const sneakerToeCap = new THREE.Mesh(assets.sneakerToeCapGeo, assets.sneakerRubberMat);
+      sneakerToeCap.position.set(0, -0.184, 0.112);
+      sneakerToeCap.castShadow = true;
+      this.registerThermalMesh(sneakerToeCap, assets.sneakerRubberMat, 'wing');
+      pivot.add(sneakerToeCap);
+
+      this.visualRoot.add(pivot);
+      return pivot;
+    };
+
+    this.legLeftPivot = createLeg(-legOffsetX);
+    this.legRightPivot = createLeg(legOffsetX);
+
     // 5. Held Mortar / Ranged Launcher (compact bottle launcher for Lobber; barrel for Sniper)
     this.popgunGroup = new THREE.Group();
     this.popgunGroup.position.set(0.28, 0.58, 0.24);
     if (activeRole === 'lobber') {
       this.popgunGroup.scale.setScalar(1.22);
-      this.lobberBottleMat = new THREE.MeshLambertMaterial({
+      this.lobberBottleMat = createMattePlumageMaterial({
         color: 0xff6b1a,
         emissive: 0xea580c,
         emissiveIntensity: 0.78,
@@ -1009,10 +1247,12 @@ export class Bot {
     this.popgunCorkMesh.position.set(0, 0, 0.30);
     this.popgunGroup.add(this.popgunCorkMesh);
 
-    this.muzzleRingMat = new THREE.MeshLambertMaterial({
+    this.muzzleRingMat = new THREE.MeshStandardMaterial({
       color: GameConfig.colors.enemyOrbColor,
       emissive: 0xfacc15,
       emissiveIntensity: 0,
+      roughness: 0.5,
+      metalness: 0.1,
     });
     const muzzleGlow = new THREE.Mesh(assets.muzzleGlowGeo, this.muzzleRingMat);
     muzzleGlow.position.set(0, 0, 0.29);
@@ -1156,19 +1396,23 @@ export class Bot {
     const assets = getSharedAssets();
     const effectiveThermal: ThermalHighlightState = this.isDead ? 'none' : this.thermalHighlight;
     const showCarbonated = !this.isDead && effectiveThermal === 'none' && this._isCarbonated;
-    const showRim = effectiveThermal !== 'none' || showCarbonated;
+    const showHighlightRim = effectiveThermal !== 'none' || showCarbonated;
+    const showAnyRim = !this.isDead;
     const rimMat =
       effectiveThermal === 'locked'
         ? assets.lockedRimMat
         : effectiveThermal === 'infrared'
           ? assets.thermalRimMat
-          : assets.carbonatedRimMat;
+          : showCarbonated
+            ? assets.carbonatedRimMat
+            : assets.baseSilhouetteRimMat;
 
     for (let i = 0; i < this.thermalRimMeshes.length; i++) {
-      const rim = this.thermalRimMeshes[i];
-      rim.visible = showRim;
-      if (showRim) {
-        rim.material = rimMat;
+      const entry = this.thermalRimMeshes[i];
+      entry.mesh.visible = showAnyRim;
+      if (showAnyRim) {
+        entry.mesh.material = rimMat;
+        entry.mesh.scale.setScalar(showHighlightRim ? entry.highlightScale : entry.baseScale);
       }
     }
 
@@ -1381,7 +1625,10 @@ export class Bot {
         if (frontDot < -0.22) {
           armorClanged = true;
           effectiveDamage = damage * 0.5;
-          audioSynth.playArmorClang();
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playArmorClang(sp.gain, sp.pan);
+          }
         }
       }
     }
@@ -1396,6 +1643,9 @@ export class Bot {
     if (this.role === 'enforcer' && this.hasHelmet) {
       this.hasHelmet = false;
       armorBroken = true;
+      if (this.helmetGroup) {
+        this.helmetGroup.visible = false;
+      }
     }
 
     const prevHp = this.hp;
@@ -1427,7 +1677,10 @@ export class Bot {
     }
     this.flinchTimer = armorBroken ? 0.25 : 0.20;
     if (armorBroken) {
-      audioSynth.playFeatherBreak();
+      const sp = audioSynth.computeSpatial(this.position);
+      if (sp.gain > 0.004) {
+        audioSynth.playFeatherBreak(sp.gain, sp.pan);
+      }
     }
     this.updateHpBarVisuals();
 
@@ -1745,10 +1998,10 @@ export class Bot {
       this.hasLineOfSight = this.checkLineOfSight(playerPos, aimY, colliderSet);
       if (this.hasLineOfSight && !prevLos && this.outOfSightTimer >= 4.0) {
         this.spotReactTimer = 0.22;
-        const dist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
-        const vol = audioSynth.computeDistanceVolume(dist, 28) * 0.55;
+        const sp = audioSynth.computeSpatial(this.position, 32);
+        const vol = sp.gain * 0.55;
         if (vol > 0.04) {
-          audioSynth.playPigeonCoo(this.voicePitch, vol);
+          audioSynth.playPigeonCoo(this.voicePitch, vol, sp.pan);
         }
       }
       this.wasInSight = this.hasLineOfSight;
@@ -1817,7 +2070,10 @@ export class Bot {
           pDist > 0.2 ? Math.min(14.5, Math.max(5.5, pDist / Math.max(0.35, flightTime))) : 0;
         this.pounceVelX = pDist > 1e-4 ? (pdx / pDist) * hSpeed : 0;
         this.pounceVelZ = pDist > 1e-4 ? (pdz / pDist) * hSpeed : 0;
-        audioSynth.playFlap();
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playFlap(sp.gain * 0.85, sp.pan);
+        }
       }
     } else if (this.role === 'enforcer' && this.isSlamWindingUp) {
       this.velocity.set(0, 0, 0);
@@ -1937,7 +2193,10 @@ export class Bot {
           ) {
             this.stabTimer = 0.24;
             this.meleeCooldownTimer = GameConfig.bots.meleeCooldown;
-            audioSynth.playToothpickStab();
+            const sp = audioSynth.computeSpatial(this.position);
+            if (sp.gain > 0.004) {
+              audioSynth.playToothpickStab(sp.gain, sp.pan);
+            }
             onMeleePlayer?.(GameConfig.combat.toothpickDamage);
           }
         }
@@ -1967,7 +2226,10 @@ export class Bot {
       ) {
         this.isSlamWindingUp = true;
         this.slamWindupTimer = GameConfig.bots.enforcerSlamTelegraphSec;
-        audioSynth.playBottleShake(audioSynth.computeDistanceVolume(postHorizDist));
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBottleShake(sp.gain * 0.85, sp.pan);
+        }
       }
 
       if (this.role === 'lobber' && this.isRushing) {
@@ -1988,7 +2250,10 @@ export class Bot {
           this.lockedAimTarget.set(playerPos.x, aimY, playerPos.z);
         } else if (!this.sniperAimLocked) {
           this.sniperAimLocked = true;
-          audioSynth.playHitmarker(true);
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playSniperLock(sp.gain, sp.pan);
+          }
         }
 
         this.computeSafeMuzzle(this.lockedAimTarget, this.lockedAimTarget.y, colliderSet);
@@ -2140,8 +2405,10 @@ export class Bot {
               this.windupTimer = GameConfig.bots.lobberTelegraphSec;
               // Lock aim target at telegraph start so slides/air-dodges beat it cleanly!
               this.lockedAimTarget.set(playerPos.x, aimY, playerPos.z);
-              const distVol = audioSynth.computeDistanceVolume(postHorizDist);
-              audioSynth.playBottleShake(distVol);
+              const sp = audioSynth.computeSpatial(this.position);
+              if (sp.gain > 0.004) {
+                audioSynth.playBottleShake(sp.gain * 0.8, sp.pan);
+              }
             } else {
               this.shootCooldown = 0.18;
             }
@@ -2247,6 +2514,8 @@ export class Bot {
       this.visualRoot.rotation.x = 0.42;
       this.wingLeftPivot.rotation.z = -1.15;
       this.wingRightPivot.rotation.z = 1.15;
+      this.legLeftPivot.rotation.set(-0.45, 0, 0);
+      this.legRightPivot.rotation.set(-0.45, 0, 0);
     } else if (this.isSlamWindingUp) {
       const slamT =
         1.0 - Math.max(0, this.slamWindupTimer / GameConfig.bots.enforcerSlamTelegraphSec);
@@ -2256,6 +2525,8 @@ export class Bot {
       this.visualRoot.rotation.x = -0.22 * Math.sin(slamT * Math.PI);
       this.wingLeftPivot.rotation.z = -(0.88 + slamT * 0.35);
       this.wingRightPivot.rotation.z = 0.88 + slamT * 0.35;
+      this.legLeftPivot.rotation.set(0.55 * slamT, 0, 0);
+      this.legRightPivot.rotation.set(0.55 * slamT, 0, 0);
     } else {
       if (isEnforcer) {
         const waddleBounce = Math.abs(stride) * Math.min(1, speedRatio);
@@ -2297,6 +2568,17 @@ export class Bot {
             Math.sin(idleClock * 2.0) * 0.04;
       this.wingLeftPivot.rotation.z = -(wingBase + wingFlap);
       this.wingRightPivot.rotation.z = wingBase + wingFlap;
+
+      if (this.isPouncingAirborne) {
+        this.legLeftPivot.rotation.set(0.75, 0, -0.08);
+        this.legRightPivot.rotation.set(0.75, 0, 0.08);
+      } else {
+        const strideAmp = (isRunner ? 0.96 : isEnforcer ? 0.72 : 0.84) * Math.min(1.15, speedRatio);
+        const legSwing = stride * strideAmp;
+        const waddleSplay = Math.abs(stride) * 0.07 * Math.min(1, speedRatio);
+        this.legLeftPivot.rotation.set(legSwing, 0, -waddleSplay);
+        this.legRightPivot.rotation.set(-legSwing, 0, waddleSplay);
+      }
     }
 
     // Piazza Spritz Mortar shake & glow telegraph (0.45s) / Sniper laser charge

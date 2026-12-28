@@ -52,6 +52,7 @@ interface ParticleSlot {
   drag: number;
   gravity: number;
   bounce: number;
+  spawnFloorY: number;
   flutterAmp: number;
   flutterFreq: number;
   flutterPhase: number;
@@ -128,6 +129,7 @@ function createSlot(): ParticleSlot {
     drag: 0,
     gravity: 0,
     bounce: 0,
+    spawnFloorY: 0.03,
     flutterAmp: 0,
     flutterFreq: 0,
     flutterPhase: 0,
@@ -152,6 +154,8 @@ function createRingSlot(): RingSlot {
     spawnOrder: 0,
   };
 }
+
+const DEFAULT_MAX_ACTIVE_PARTICLES = 420;
 
 export class ParticleSystem implements IParticleSystem {
   private readonly scene: THREE.Scene;
@@ -193,12 +197,24 @@ export class ParticleSystem implements IParticleSystem {
 
   constructor(
     scene: THREE.Scene,
-    maxParticles: number = GameConfig.vfx.maxActiveParticles
+    maxParticles: number = Math.max(
+      DEFAULT_MAX_ACTIVE_PARTICLES,
+      GameConfig.vfx.maxActiveParticles
+    )
   ) {
     this.scene = scene;
-    this.maxParticles = Number.isFinite(maxParticles)
+    const defaultBudget = Math.max(
+      DEFAULT_MAX_ACTIVE_PARTICLES,
+      GameConfig.vfx.maxActiveParticles
+    );
+    const requested = Number.isFinite(maxParticles)
       ? Math.max(1, Math.floor(maxParticles))
-      : GameConfig.vfx.maxActiveParticles;
+      : defaultBudget;
+    this.maxParticles =
+      requested === GameConfig.vfx.maxActiveParticles &&
+      requested < DEFAULT_MAX_ACTIVE_PARTICLES
+        ? DEFAULT_MAX_ACTIVE_PARTICLES
+        : requested;
 
     this.slots = new Array<ParticleSlot>(this.maxParticles);
     for (let i = 0; i < this.maxParticles; i++) {
@@ -453,6 +469,13 @@ export class ParticleSystem implements IParticleSystem {
     this._bitangent.crossVectors(dir, this._tangent).normalize();
   }
 
+  private computeSpawnFloorY(spawnY: number, clearance: number = 0.03): number {
+    if (!Number.isFinite(spawnY) || spawnY <= 1.45) {
+      return clearance;
+    }
+    return Math.max(clearance, spawnY - 0.9);
+  }
+
   public emitFeatherBurst(
     position: THREE.Vector3,
     count: number = 14,
@@ -492,6 +515,7 @@ export class ParticleSystem implements IParticleSystem {
       slot.drag = 3.4;
       slot.gravity = 2.9;
       slot.bounce = 0;
+      slot.spawnFloorY = this.computeSpawnFloorY(position.y, 0.03);
       slot.flutterAmp = 3.0 + Math.random() * 1.9;
       slot.flutterFreq = 7.5 + Math.random() * 4.5;
       slot.flutterPhase = Math.random() * Math.PI * 2;
@@ -580,6 +604,7 @@ export class ParticleSystem implements IParticleSystem {
       slot.drag = 1.15;
       slot.gravity = 18.5;
       slot.bounce = 0.45;
+      slot.spawnFloorY = this.computeSpawnFloorY(position.y, 0.04);
       slot.flutterAmp = 0;
       slot.flutterFreq = 0;
       slot.flutterPhase = 0;
@@ -802,6 +827,7 @@ export class ParticleSystem implements IParticleSystem {
       slot.drag = 2.5;
       slot.gravity = 12.0;
       slot.bounce = 0.3;
+      slot.spawnFloorY = this.computeSpawnFloorY(position.y, 0.04);
       slot.flutterAmp = 0;
       slot.flutterFreq = 0;
       slot.flutterPhase = 0;
@@ -964,6 +990,7 @@ export class ParticleSystem implements IParticleSystem {
       slot.drag = 3.5;
       slot.gravity = 2.2;
       slot.bounce = 0;
+      slot.spawnFloorY = this.computeSpawnFloorY(position.y, 0.03);
       slot.flutterAmp = 2.2;
       slot.flutterFreq = 8.0;
       slot.flutterPhase = Math.random() * Math.PI * 2;
@@ -1006,6 +1033,7 @@ export class ParticleSystem implements IParticleSystem {
       slot.drag = 2.1;
       slot.gravity = 13.5;
       slot.bounce = 0.32;
+      slot.spawnFloorY = this.computeSpawnFloorY(pos.y, 0.04);
       slot.flutterAmp = 0;
       slot.flutterFreq = 0;
       slot.flutterPhase = 0;
@@ -1499,7 +1527,7 @@ export class ParticleSystem implements IParticleSystem {
       slot.vy = slot.vy * damp - slot.gravity * step;
       slot.vz *= damp;
 
-      if (slot.kind === PARTICLE_KIND.FEATHER && slot.py > 0.035) {
+      if (slot.kind === PARTICLE_KIND.FEATHER && slot.py > slot.spawnFloorY + 0.005) {
         const flutter =
           Math.sin(slot.age * slot.flutterFreq + slot.flutterPhase) *
           slot.flutterAmp *
@@ -1513,8 +1541,8 @@ export class ParticleSystem implements IParticleSystem {
       slot.pz += slot.vz * step;
 
       if (slot.kind === PARTICLE_KIND.FEATHER) {
-        if (slot.py <= 0.03) {
-          slot.py = 0.03;
+        if (slot.py <= slot.spawnFloorY) {
+          slot.py = slot.spawnFloorY;
           slot.vy = 0;
           slot.vx *= 0.85;
           slot.vz *= 0.85;
@@ -1524,8 +1552,8 @@ export class ParticleSystem implements IParticleSystem {
           slot.rz += slot.avz * step;
         }
       } else if (slot.kind === PARTICLE_KIND.CRUMB) {
-        if (slot.py <= 0.04) {
-          slot.py = 0.04;
+        if (slot.py <= slot.spawnFloorY) {
+          slot.py = slot.spawnFloorY;
           slot.vy = Math.abs(slot.vy) * slot.bounce;
           slot.vx *= 0.65;
           slot.vz *= 0.65;
@@ -1534,8 +1562,8 @@ export class ParticleSystem implements IParticleSystem {
         slot.ry += slot.avy * step;
         slot.rz += slot.avz * step;
       } else if (slot.kind === PARTICLE_KIND.SHARD) {
-        if (slot.py <= 0.04) {
-          slot.py = 0.04;
+        if (slot.py <= slot.spawnFloorY) {
+          slot.py = slot.spawnFloorY;
           slot.vy = Math.abs(slot.vy) * slot.bounce;
           slot.vx *= 0.68;
           slot.vz *= 0.68;

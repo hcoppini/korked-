@@ -4,6 +4,12 @@ export interface VeniceWaterMaterialHandle {
   material: THREE.ShaderMaterial;
   update(elapsedSec: number): void;
   setFreezeAmount(amount: number): void;
+  syncAtmosphere(
+    fogColor: THREE.ColorRepresentation,
+    fogDensity: number,
+    skyColor?: THREE.ColorRepresentation,
+    sunColor?: THREE.ColorRepresentation
+  ): void;
   dispose(): void;
 }
 
@@ -365,6 +371,23 @@ export function createVeniceWaterMaterial(
     setFreezeAmount(amount: number): void {
       const clamped = Number.isFinite(amount) ? Math.max(0, Math.min(1, amount)) : 0;
       material.uniforms.uFreezeAmount.value = clamped;
+    },
+    syncAtmosphere(
+      fogColor: THREE.ColorRepresentation,
+      fogDensity: number,
+      skyColor?: THREE.ColorRepresentation,
+      sunColor?: THREE.ColorRepresentation
+    ): void {
+      material.uniforms.uFogColor.value.set(fogColor);
+      if (Number.isFinite(fogDensity)) {
+        material.uniforms.uFogDensity.value = Math.max(0, fogDensity);
+      }
+      if (skyColor !== undefined) {
+        material.uniforms.uSkyColor.value.set(skyColor);
+      }
+      if (sunColor !== undefined) {
+        material.uniforms.uSunColor.value.set(sunColor);
+      }
     },
     dispose(): void {
       material.dispose();

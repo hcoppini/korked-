@@ -5,6 +5,7 @@ import type { ArenaBox, ColliderSet, HazardZone } from '../types/WorldTypes.js';
 import type { RunnerTactic } from '../types/CombatTypes.js';
 import {
   evalRampSurfaceY,
+  getHazardLaunchDir,
   getNearestDryBankPoint,
   getRampMeta,
   sampleRampSurfaceY,
@@ -770,11 +771,20 @@ export class BotSteering {
       }
     }
 
-    // 4b. Smart Water & Hazard Avoidance (route along bank toward nearest bridge crossing)
+    // 4b. Smart Water, Steam Vent & Hazard Avoidance (route along bank/roof edge toward nearest bridge/skybridge crossing)
     const hazards = colliderSet.hazardZones;
     if (hazards && hazards.length > 0 && !this.isSupportedOverHazard(pos.x, pos.z, groundY, boxes)) {
       const standingHazard = this.findHazardAtXZ(pos.x, pos.z, groundY, hazards);
-      if (standingHazard && (standingHazard.kind === 'canal_water' || standingHazard.kind === 'rooftop_abyss')) {
+      if (standingHazard && standingHazard.kind === 'metro_updraft') {
+        const launchDir = getHazardLaunchDir(standingHazard);
+        if (launchDir) {
+          steerX = launchDir.x;
+          steerZ = launchDir.z;
+          speed = Math.max(speed, standingHazard.pushForce ?? 13.0);
+          this.wantsWaterJump = true;
+          this.waterJumpVelY = standingHazard.updraftVelY ?? 17.5;
+        }
+      } else if (standingHazard && (standingHazard.kind === 'canal_water' || standingHazard.kind === 'rooftop_abyss')) {
         // Already inside water: steer immediately back toward nearest dry bank & hop out
         const dry = getNearestDryBankPoint(pos, colliderSet, this.tmpDryBank);
         const bx = dry.x - pos.x;
@@ -814,24 +824,31 @@ export class BotSteering {
           }
 
           if (
-            aheadHz.kind === 'canal_water' &&
+            (aheadHz.kind === 'canal_water' || aheadHz.kind === 'rooftop_abyss') &&
             this.findNearestBridgeEntry(
               pos.x,
               pos.z,
               playerPos.x,
               playerPos.z,
               hb,
+              hnxOut,
+              hnzOut,
               boxes,
+              hazards,
               this.tmpBridgeEntry
             )
           ) {
-            // Steer strongly along the dry bank toward the nearest bridge X/Z crossing
+            // Steer strongly along the dry bank / roof edge toward the nearest bridge or skybridge entry
             const toBx = this.tmpBridgeEntry.x - pos.x;
             const toBz = this.tmpBridgeEntry.z - pos.z;
-            if (Math.abs(toBz) > 1.2) {
+            if (Math.abs(hnxOut) >= Math.abs(hnzOut) && Math.abs(toBz) > 1.2) {
               const bankDirZ = toBz > 0 ? 1 : -1;
               steerX = hnxOut * 0.42;
               steerZ = bankDirZ * 0.92 + hnzOut * 0.25;
+            } else if (Math.abs(hnzOut) > Math.abs(hnxOut) && Math.abs(toBx) > 1.2) {
+              const bankDirX = toBx > 0 ? 1 : -1;
+              steerX = bankDirX * 0.92 + hnxOut * 0.25;
+              steerZ = hnzOut * 0.42;
             } else {
               const bDist = Math.hypot(toBx, toBz);
               if (bDist > 1e-4) {
@@ -947,12 +964,16 @@ export class BotSteering {
     pz: number,
     targetX: number,
     targetZ: number,
-    canalBounds: THREE.Box3,
+    hazardBounds: THREE.Box3,
+    hnxOut: number,
+    hnzOut: number,
     boxes: ArenaBox[],
+    hazards: readonly HazardZone[],
     outEntry: THREE.Vector3
   ): boolean {
-    const canalMidX = (canalBounds.min.x + canalBounds.max.x) * 0.5;
-    const onWestBank = px < canalMidX;
+    const crossAlongX = Math.abs(hnxOut) >= Math.abs(hnzOut);
+    const gapMidX = (hazardBounds.min.x + hazardBounds.max.x) * 0.5;
+    const gapMidZ = (hazardBounds.min.z + hazardBounds.max.z) * 0.5;
     let bestScore = Infinity;
     let found = false;
 
@@ -964,16 +985,40 @@ export class BotSteering {
       if (rampMeta && rampMeta.minY > 0.5) continue;
       if (!rampMeta && b.min.y > 0.5) continue;
 
+      const spanX = b.max.x - b.min.x;
+      const spanZ = b.max.z - b.min.z;
+      const bridgeAlongX = spanX >= spanZ;
+      if (crossAlongX !== bridgeAlongX) continue;
+
       let entryX: number;
-      if (onWestBank) {
-        if (b.min.x >= canalBounds.min.x - 1.0) continue;
-        entryX = b.min.x - 0.8;
+      let entryZ: number;
+      if (crossAlongX) {
+        if (px < gapMidX) {
+          if (b.min.x >= hazardBounds.min.x - 1.0) continue;
+          entryX = b.min.x - 0.8;
+        } else {
+          if (b.max.x <= hazardBounds.max.x + 1.0) continue;
+          entryX = b.max.x + 0.8;
+        }
+        entryZ = (b.min.z + b.max.z) * 0.5;
       } else {
-        if (b.max.x <= canalBounds.max.x + 1.0) continue;
-        entryX = b.max.x + 0.8;
+        if (pz < gapMidZ) {
+          if (b.min.z >= hazardBounds.min.z - 1.0) continue;
+          entryZ = b.min.z - 0.8;
+        } else {
+          if (b.max.z <= hazardBounds.max.z + 1.0) continue;
+          entryZ = b.max.z + 0.8;
+        }
+        entryX = (b.min.x + b.max.x) * 0.5;
       }
 
-      const entryZ = (b.min.z + b.max.z) * 0.5;
+      // Skip bridges separated from the bot by another abyss/water hazard
+      const midX = (px + entryX) * 0.5;
+      const midZ = (pz + entryZ) * 0.5;
+      if (this.findHazardAtXZ(entryX, entryZ, 0, hazards) || this.findHazardAtXZ(midX, midZ, 0, hazards)) {
+        continue;
+      }
+
       const distBot = Math.hypot(entryX - px, entryZ - pz);
       const distTarget = Math.hypot(targetX - entryX, targetZ - entryZ);
       const score = distBot + distTarget * 0.35;

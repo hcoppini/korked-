@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audioSynth } from '../../engine/audio/AudioSynth.js';
 import { BotSteering } from '../ai/BotSteering.js';
 import type {
   BotRole,
@@ -583,6 +584,10 @@ export class BossBot implements ProjectileTarget {
       if (!bypassesHood && frontalDot > 0.2) {
         damage *= 0.22;
         armorClanged = true;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playArmorClang(sp.gain, sp.pan);
+        }
       } else {
         damage *= 1.45;
         armorBroken = true;
@@ -605,6 +610,12 @@ export class BossBot implements ProjectileTarget {
         this.isStaggered = true;
         this.staggerTimer = 2.0;
         armorBroken = true;
+        {
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playIceShatter(sp.gain, sp.pan);
+          }
+        }
         this.particles?.emitBounceSpark(
           hitPoint,
           new THREE.Vector3(0, 1, 0),
@@ -613,6 +624,10 @@ export class BossBot implements ProjectileTarget {
       } else {
         damage *= 0.45;
         armorClanged = true;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playArmorClang(sp.gain, sp.pan);
+        }
       }
     }
 
@@ -630,6 +645,12 @@ export class BossBot implements ProjectileTarget {
       this.staggerTimer = 1.6;
       this.attackTimer = this.phase === 2 ? 2.2 : 3.2;
       this.syncChestVisual();
+      {
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playFeatherBreak(sp.gain, sp.pan);
+        }
+      }
 
       if (this.lastCallbacks) {
         this.lastCallbacks.onGroundWave({
@@ -658,6 +679,12 @@ export class BossBot implements ProjectileTarget {
         this.isStaggered = true;
         this.staggerTimer = 2.5;
         armorBroken = true;
+        {
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playIceShatter(sp.gain, sp.pan);
+          }
+        }
         this.particles?.emitBounceSpark(
           hitPoint,
           new THREE.Vector3(0, 1, 0),
@@ -666,6 +693,10 @@ export class BossBot implements ProjectileTarget {
       } else {
         damage *= 0.35;
         armorClanged = true;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playArmorClang(sp.gain, sp.pan);
+        }
       }
     }
 
@@ -683,6 +714,12 @@ export class BossBot implements ProjectileTarget {
         this.spearVolleyRemaining = 0;
         this.haloFlare = 0;
         armorBroken = true;
+        {
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playFeatherBreak(sp.gain, sp.pan);
+          }
+        }
         this.particles?.emitBounceSpark(
           hitPoint,
           new THREE.Vector3(0, 1, 0),
@@ -906,6 +943,10 @@ export class BossBot implements ProjectileTarget {
       Math.abs(playerPos.y - this.position.y) <= 2.4
     ) {
       this.meleeCooldown = this.phase === 2 ? 0.95 : 1.3;
+      const sp = audioSynth.computeSpatial(this.position);
+      if (sp.gain > 0.004) {
+        audioSynth.playToothpickStab(sp.gain, sp.pan);
+      }
       callbacks.onMeleeHitPlayer(1);
     }
 
@@ -1087,6 +1128,10 @@ export class BossBot implements ProjectileTarget {
       if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
         this.phase = 2;
         this.phaseTransitionTimer = 1.6;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('phase2', sp.gain, sp.pan);
+        }
       }
       return;
     }
@@ -1094,6 +1139,10 @@ export class BossBot implements ProjectileTarget {
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
       this.phase = 2;
       this.phaseTransitionTimer = 1.6;
+      const sp = audioSynth.computeSpatial(this.position);
+      if (sp.gain > 0.004) {
+        audioSynth.playBossTelegraph('phase2', sp.gain, sp.pan);
+      }
     }
   }
 
@@ -1124,6 +1173,12 @@ export class BossBot implements ProjectileTarget {
       this.velocity.z = 0;
     }
     this.dodgeSign *= -1;
+    {
+      const sp = audioSynth.computeSpatial(this.position);
+      if (sp.gain > 0.004) {
+        audioSynth.playBossTelegraph('dash', sp.gain, sp.pan);
+      }
+    }
     this.particles?.emitFeatherBurst(
       this.getTargetCenter(_tmpOrigin),
       8,
@@ -1280,6 +1335,10 @@ export class BossBot implements ProjectileTarget {
       this.attackTimer -= stepDt;
       if (this.attackTimer <= 0.35 && this.wingFlareTimer <= 0) {
         this.wingFlareTimer = 0.35;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playPigeonCoo(0.72, sp.gain * 0.75, sp.pan);
+        }
       }
       if (this.attackTimer <= 0) {
         this.attackTimer = this.phase === 2 ? 1.5 : 2.3;
@@ -1352,6 +1411,10 @@ export class BossBot implements ProjectileTarget {
           this.frostNovaTelegraphMesh.visible = true;
           this.frostNovaTelegraphMesh.scale.setScalar(1.0);
         }
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('frost', sp.gain, sp.pan);
+        }
         this.particles?.emitFrostBurst?.(
           this.getTargetCenter(_tmpOrigin),
           10
@@ -1371,6 +1434,10 @@ export class BossBot implements ProjectileTarget {
           this.iceSwoopCooldown = this.phase === 2 ? 4.4 : 6.2;
           this.velocity.y = 7.2;
           this.position.y = Math.max(this.position.y, this.groundY + 0.06);
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playBossTelegraph('dash', sp.gain, sp.pan);
+          }
           this.particles?.emitFrostBurst?.(this.position, 12);
           return;
         }
@@ -1380,6 +1447,10 @@ export class BossBot implements ProjectileTarget {
       if (this.attackTimer <= 0) {
         this.attackTimer = this.phase === 2 ? 1.65 : 2.35;
         this.iceWindupTimer = this.phase === 2 ? 0.38 : 0.55;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('frost', sp.gain * 0.85, sp.pan);
+        }
       }
       return;
     }
@@ -1414,6 +1485,10 @@ export class BossBot implements ProjectileTarget {
         if (this.attackTimer <= 0) {
           this.isInhaling = true;
           this.inhaleProgress = 0;
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playBossTelegraph('inhale', sp.gain, sp.pan);
+          }
         }
       }
       return;
@@ -1424,6 +1499,10 @@ export class BossBot implements ProjectileTarget {
       if (this.attackTimer <= 0.4 && this.wingFlareTimer <= 0) {
         this.wingFlareTimer = 0.4;
         this.prismAttackFlare = Math.max(this.prismAttackFlare, 0.75);
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('prism', sp.gain, sp.pan);
+        }
       }
       if (this.attackTimer <= 0) {
         this.attackTimer = this.phase === 2 ? 1.8 : 2.45;
@@ -1471,6 +1550,10 @@ export class BossBot implements ProjectileTarget {
         this.rollerDashCooldown = this.phase === 2 ? 2.5 : ROLLER_DASH_COOLDOWN;
         this.velocity.y = 5.5;
         this.position.y = Math.max(this.position.y, this.groundY + 0.05);
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('dash', sp.gain, sp.pan);
+        }
         this.particles?.emitFeatherBurst(
           this.getTargetCenter(_tmpOrigin),
           8,
@@ -1577,6 +1660,12 @@ export class BossBot implements ProjectileTarget {
           summonPositions.push(new THREE.Vector3(sx, this.groundY, sz));
         }
         callbacks.onSummonDecoys(summonPositions);
+        {
+          const sp = audioSynth.computeSpatial(this.position);
+          if (sp.gain > 0.004) {
+            audioSynth.playPigeonCoo(0.82, sp.gain * 0.8, sp.pan);
+          }
+        }
         this.particles?.emitFeatherBurst(
           this.getTargetCenter(_tmpOrigin),
           20,
@@ -1599,9 +1688,17 @@ export class BossBot implements ProjectileTarget {
         this.swordHasFiredCrescent = false;
         this.haloFlare = 1.0;
         this.wingFlareTimer = 0.6;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('divine', sp.gain, sp.pan);
+        }
       } else if (cycle === 1) {
         // Spinning Golden Halo Chakrams
         this.wingFlareTimer = 0.45;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('prism', sp.gain, sp.pan);
+        }
         const angles = this.phase === 2 ? [-26, 0, 26] : [-18, 18];
         this.emitSpreadVolley(playerPos, callbacks, 'boss_chakram', angles);
       } else if (cycle === 2) {
@@ -1610,6 +1707,11 @@ export class BossBot implements ProjectileTarget {
         this.orbitalTimer = 0.85;
         this.haloFlare = 1.0;
         this.wingFlareTimer = 0.9;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playFlap(sp.gain, sp.pan);
+          audioSynth.playBossTelegraph('divine', sp.gain * 0.85, sp.pan);
+        }
       } else {
         // Sweeping Golden Divine Lance Volley (parry window!)
         this.spearVolleyTotal = this.phase === 2 ? 5 : 3;
@@ -1617,6 +1719,10 @@ export class BossBot implements ProjectileTarget {
         this.spearShotTimer = 0;
         this.haloFlare = 1.0;
         this.wingFlareTimer = 0.5;
+        const sp = audioSynth.computeSpatial(this.position);
+        if (sp.gain > 0.004) {
+          audioSynth.playBossTelegraph('divine', sp.gain * 0.9, sp.pan);
+        }
       }
     }
   }

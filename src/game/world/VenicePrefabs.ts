@@ -2124,13 +2124,12 @@ export function buildVeniceBridge(ctx: VenicePrefabContext, spec: VeniceBridgeSp
         }
       );
     }
-    const ironArchGeo = getArchRingGeo(ctx, railZOff, 1.25, 0.12, 0.12, 10);
+    const ironArchGeo = getArchRingGeo(ctx, railZOff, 1.25, 0.14, 0.14, 12);
     addMesh(group, ironArchGeo, mats.iron, crownX, crownY + archH - 0.1, cz, { ry: Math.PI * 0.5 });
 
-    // Hanging central iron & amber lantern at crown apex
-    addMesh(group, ctx.getBoxGeo(0.08, 0.45, 0.08), mats.iron, crownX, crownY + archH + 0.9, cz);
-    addMesh(group, ctx.getBoxGeo(0.36, 0.48, 0.36), mats.amberGlow, crownX, crownY + archH + 0.52, cz);
-    addMesh(group, ctx.getBoxGeo(0.46, 0.1, 0.46), mats.brass, crownX, crownY + archH + 0.78, cz);
+    // Forged iron keystone bracket & brass medallion at crown apex (hosts the Murano chandelier at y = 6.8m)
+    addMesh(group, ctx.getBoxGeo(0.32, 0.18, 0.32), mats.iron, crownX, crownY + archH + 1.15, cz);
+    addMesh(group, ctx.getBoxGeo(0.42, 0.1, 0.42), mats.brass, crownX, crownY + archH + 1.04, cz);
   }
 }
 
@@ -2954,8 +2953,8 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
   const colW = sinA > 0.35 && cosA > 0.35 ? Math.min(rawW, rawD) * 1.15 : rawW * cosA + rawD * sinA;
   const colD = sinA > 0.35 && cosA > 0.35 ? Math.min(rawW, rawD) * 1.15 : rawW * sinA + rawD * cosA;
 
-  // Walkable wooden/marble counter & glass vitrine collider
-  const counterColH = hasGlassDisplay ? 1.42 : 0.88;
+  // Walkable wooden/marble counter & glass vitrine collider (kept <= 0.92m for 1.25m pigeon-eye shooting lines)
+  const counterColH = hasGlassDisplay ? 0.92 : 0.88;
   ctx.addBoxCollider(`${spec.id}_counter`, cx, spec.y, cz, colW, counterColH, colD, mats.proxy, {
     isBankWall: false,
     isLowProp: true,
@@ -2975,55 +2974,62 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
   // Wooden/Marble Counter Base (Istrian marble plinth, carved wood body, marble countertop slab)
   const ctrW = width * 0.74;
   const ctrD = depth * 0.66;
-  addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.08, 0.12, ctrD + 0.08), mats.istrian, 0, 0.06, 0);
-  addMesh(frameGroup, ctx.getBoxGeo(ctrW, 0.72, ctrD), mats.woodDark, 0, 0.48, 0, { castShadow: true });
-  addMesh(frameGroup, ctx.getBoxGeo(ctrW - 0.16, 0.6, ctrD + 0.03), mats.woodCrate, 0, 0.48, 0);
-  addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.14, 0.1, ctrD + 0.14), mats.piazzaInlay, 0, 0.87, 0, { receiveShadow: true });
+  if (hasGlassDisplay) {
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.08, 0.08, ctrD + 0.08), mats.istrian, 0, 0.04, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW, 0.42, ctrD), mats.woodDark, 0, 0.29, 0, { castShadow: true });
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW - 0.16, 0.34, ctrD + 0.03), mats.woodCrate, 0, 0.29, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.14, 0.08, ctrD + 0.14), mats.piazzaInlay, 0, 0.54, 0, { receiveShadow: true });
+  } else {
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.08, 0.12, ctrD + 0.08), mats.istrian, 0, 0.06, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW, 0.72, ctrD), mats.woodDark, 0, 0.48, 0, { castShadow: true });
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW - 0.16, 0.6, ctrD + 0.03), mats.woodCrate, 0, 0.48, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(ctrW + 0.14, 0.1, ctrD + 0.14), mats.piazzaInlay, 0, 0.87, 0, { receiveShadow: true });
+  }
 
   if (hasGlassDisplay) {
-    // Translucent Glass Display Case (opacity: 0.45) showcasing gelato, pastries, & chilled champagne bottles
+    // Translucent Glass Display Case (top = 0.92m) showcasing gelato, pastries, & chilled champagne bottles
     const caseW = ctrW * 0.9;
     const caseD = ctrD * 0.76;
-    const caseH = 0.54;
-    const caseBaseY = 0.92;
+    const caseH = 0.34;
+    const caseBaseY = 0.58;
     const caseCenterY = caseBaseY + caseH * 0.5;
 
     // Marble display bed + inner warm light bar
-    addMesh(frameGroup, ctx.getBoxGeo(caseW - 0.04, 0.04, caseD - 0.04), mats.istrian, 0, caseBaseY + 0.02, 0);
-    addMesh(frameGroup, ctx.getBoxGeo(caseW - 0.14, 0.03, 0.06), mats.amberGlow, 0, caseBaseY + caseH - 0.04, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(caseW - 0.04, 0.03, caseD - 0.04), mats.istrian, 0, caseBaseY + 0.015, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(caseW - 0.14, 0.025, 0.05), mats.amberGlow, 0, caseBaseY + caseH - 0.03, 0);
 
     // Brass display frame mullions & top/bottom trim rails
     for (const bx of [-caseW * 0.5 + 0.02, caseW * 0.5 - 0.02]) {
       for (const bz of [-caseD * 0.5 + 0.02, caseD * 0.5 - 0.02]) {
-        addMesh(frameGroup, ctx.getBoxGeo(0.045, caseH, 0.045), mats.brass, bx, caseCenterY, bz);
+        addMesh(frameGroup, ctx.getBoxGeo(0.04, caseH, 0.04), mats.brass, bx, caseCenterY, bz);
       }
     }
-    addMesh(frameGroup, ctx.getBoxGeo(caseW + 0.02, 0.035, caseD + 0.02), mats.brass, 0, caseBaseY + caseH, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(caseW + 0.02, 0.03, caseD + 0.02), mats.brass, 0, caseBaseY + caseH, 0);
 
     // Interior Display Goodies (Gelato scoops/tubs, Venetian pastries, and Champagne bottles)
-    const gelatoGeo = getCachedGeo(ctx, 'stall_gelato_scoop', () => new THREE.SphereGeometry(0.082, 8, 6));
-    const bottleGeo = getCachedGeo(ctx, 'stall_bottle_low', () => new THREE.CylinderGeometry(0.045, 0.055, 0.28, 6));
-    const bottleCapGeo = getCachedGeo(ctx, 'stall_bottle_cap', () => new THREE.CylinderGeometry(0.028, 0.032, 0.08, 6));
-    const pastryGeo = getCachedGeo(ctx, 'stall_pastry_bun', () => new THREE.CylinderGeometry(0.075, 0.09, 0.065, 7));
+    const gelatoGeo = getCachedGeo(ctx, 'stall_gelato_scoop_low', () => new THREE.SphereGeometry(0.062, 8, 6));
+    const bottleGeo = getCachedGeo(ctx, 'stall_bottle_vitrine', () => new THREE.CylinderGeometry(0.038, 0.046, 0.18, 6));
+    const bottleCapGeo = getCachedGeo(ctx, 'stall_bottle_cap_vitrine', () => new THREE.CylinderGeometry(0.024, 0.028, 0.05, 6));
+    const pastryGeo = getCachedGeo(ctx, 'stall_pastry_bun_low', () => new THREE.CylinderGeometry(0.065, 0.078, 0.05, 7));
 
-    // Left section: Colorful Gelato Tubs & Scoops (Strawberry, Pistachio, Stracciatella, Lemon)
+    // Left section: Colorful Gelato Tubs & Scoops
     const gelatoMats = [mats.gelatoPink, mats.gelatoMint, mats.gelatoCream, mats.citrusLemon];
     for (let g = 0; g < 4; g++) {
       const gxOff = -caseW * 0.34 + (g % 2) * 0.22;
       const gzOff = g < 2 ? -0.14 : 0.14;
-      addMesh(frameGroup, ctx.getBoxGeo(0.18, 0.06, 0.2), mats.ferroSilver, gxOff, caseBaseY + 0.07, gzOff);
-      addMesh(frameGroup, gelatoGeo, gelatoMats[g], gxOff, caseBaseY + 0.13, gzOff);
+      addMesh(frameGroup, ctx.getBoxGeo(0.16, 0.04, 0.18), mats.ferroSilver, gxOff, caseBaseY + 0.05, gzOff);
+      addMesh(frameGroup, gelatoGeo, gelatoMats[g], gxOff, caseBaseY + 0.09, gzOff);
     }
 
     // Center section: Tiered Brass Pastry Stand with Artisanal Pastries & Citrus Tarts
-    addMesh(frameGroup, ctx.getBoxGeo(0.38, 0.025, 0.36), mats.brass, 0, caseBaseY + 0.08, 0);
-    addMesh(frameGroup, ctx.getBoxGeo(0.05, 0.18, 0.05), mats.brass, 0, caseBaseY + 0.17, 0);
-    addMesh(frameGroup, ctx.getBoxGeo(0.28, 0.025, 0.26), mats.brass, 0, caseBaseY + 0.26, 0);
-    for (const [px, pz] of [[-0.1, -0.08], [0.1, -0.08], [-0.08, 0.09], [0.09, 0.09]] as const) {
-      addMesh(frameGroup, pastryGeo, mats.pastryGold, px, caseBaseY + 0.125, pz);
+    addMesh(frameGroup, ctx.getBoxGeo(0.36, 0.02, 0.34), mats.brass, 0, caseBaseY + 0.05, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(0.04, 0.1, 0.04), mats.brass, 0, caseBaseY + 0.1, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(0.26, 0.02, 0.24), mats.brass, 0, caseBaseY + 0.15, 0);
+    for (const [px, pz] of [[-0.09, -0.07], [0.09, -0.07], [-0.07, 0.08], [0.08, 0.08]] as const) {
+      addMesh(frameGroup, pastryGeo, mats.pastryGold, px, caseBaseY + 0.085, pz);
     }
-    addMesh(frameGroup, pastryGeo, mats.pastryGold, -0.05, caseBaseY + 0.305, 0);
-    addMesh(frameGroup, gelatoGeo, mats.citrusOrange, 0.07, caseBaseY + 0.3, 0.02);
+    addMesh(frameGroup, pastryGeo, mats.pastryGold, -0.05, caseBaseY + 0.185, 0);
+    addMesh(frameGroup, gelatoGeo, mats.citrusOrange, 0.07, caseBaseY + 0.18, 0.02);
 
     // Right section: Chilled Champagne / Prosecco Bottles with Gold Foil Necks
     for (const [bx, bz] of [
@@ -3032,12 +3038,12 @@ export function buildVeniceMarketStall(ctx: VenicePrefabContext, spec: VeniceMar
       [caseW * 0.23, 0.14],
       [caseW * 0.36, -0.14],
     ] as const) {
-      addMesh(frameGroup, bottleGeo, mats.wineBottle, bx, caseBaseY + 0.18, bz);
-      addMesh(frameGroup, bottleCapGeo, mats.gold, bx, caseBaseY + 0.34, bz);
+      addMesh(frameGroup, bottleGeo, mats.wineBottle, bx, caseBaseY + 0.12, bz);
+      addMesh(frameGroup, bottleCapGeo, mats.gold, bx, caseBaseY + 0.225, bz);
     }
 
     // Translucent Glass Display Case Enclosure (opacity: 0.45)
-    addMesh(frameGroup, ctx.getBoxGeo(caseW, caseH - 0.03, caseD), mats.displayGlassMat, 0, caseCenterY, 0);
+    addMesh(frameGroup, ctx.getBoxGeo(caseW, caseH - 0.02, caseD), mats.displayGlassMat, 0, caseCenterY, 0);
   } else if (!ctx.isLowPowerGpu) {
     const fruitGeo = getCachedGeo(ctx, 'stall_fruit_low', () => new THREE.OctahedronGeometry(0.088, 0));
     const bottleGeo = getCachedGeo(ctx, 'stall_bottle_low', () => new THREE.CylinderGeometry(0.045, 0.055, 0.28, 5));
@@ -3242,6 +3248,23 @@ export function buildMooredGondola(ctx: VenicePrefabContext, spec: VeniceGondola
 
   ctx.rootGroup.add(g);
   ctx.registerGondolaAnim?.(g, -0.22, hashString(spec.id) * 0.01);
+
+  // Solid walkable low-cover collider so moored gondolas act as canal cover
+  const sinA = Math.abs(Math.sin(spec.yaw));
+  const cosA = Math.abs(Math.cos(spec.yaw));
+  const rawW = 1.32;
+  const rawD = 5.4;
+  const colW = rawW * cosA + rawD * sinA;
+  const colD = rawW * sinA + rawD * cosA;
+  ctx.addBoxCollider(`${spec.id}_hull`, spec.x, -0.52, spec.z, colW, 1.15, colD, mats.proxy, {
+    isBankWall: true,
+    isLowProp: true,
+    isWalkable: true,
+    registerArenaBox: true,
+    district: 'canal',
+    castShadow: false,
+    receiveShadow: false,
+  });
 }
 
 // ============================================================================
